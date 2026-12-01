@@ -129,6 +129,7 @@ export async function seedOnboardedProfile(uid: string): Promise<void> {
         weeklyGainLb: { doubleValue: 0.5 },
         timezone: { stringValue: "UTC" },
         currency: { stringValue: "USD" },
+        activeDayDate: { stringValue: now.slice(0, 10) },
         onboarded: { booleanValue: true },
         nutritionSetupComplete: { booleanValue: true },
         createdAt: { timestampValue: now },
