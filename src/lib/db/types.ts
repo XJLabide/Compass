@@ -1,4 +1,5 @@
 import type { Timestamp } from "firebase/firestore";
+import type { NutritionTargetProfile } from "@/lib/nutrition/targets";
 
 /**
  * Canonical Firestore schema for Compass.
@@ -217,6 +218,10 @@ export interface Profile {
   customCategories?: string[];
   /** True once the user has completed the onboarding wizard. */
   onboarded?: boolean;
+  /** True once the required nutrition target setup has been completed. */
+  nutritionSetupComplete?: boolean;
+  /** Profile inputs and method used to derive the current nutrition targets. */
+  nutritionTargetProfile?: NutritionTargetProfile;
   /** True when the user has opted in to daily reminder notifications. */
   notificationsEnabled?: boolean;
   /** "HH:MM" 24-hour local time for the daily check-in nudge. Defaults to "21:00". */

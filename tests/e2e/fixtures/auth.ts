@@ -130,6 +130,7 @@ export async function seedOnboardedProfile(uid: string): Promise<void> {
         timezone: { stringValue: "UTC" },
         currency: { stringValue: "USD" },
         onboarded: { booleanValue: true },
+        nutritionSetupComplete: { booleanValue: true },
         createdAt: { timestampValue: now },
         updatedAt: { timestampValue: now },
       },
@@ -219,7 +220,7 @@ export async function signInWithoutOnboarding(
  * Finish the onboarding wizard with defaults. Use in tests where we need a
  * seeded profile so the dashboard renders against real data.
  *
- * Walks the three steps using the visible "Step N of 3" text as a sync barrier
+ * Walks the six steps using the visible "Step N of 6" text as a sync barrier
  * between clicks — Playwright otherwise races React's re-render and ends up
  * clicking the same Step 1 Next button repeatedly.
  */
@@ -227,18 +228,31 @@ export async function completeOnboarding(
   page: Page,
   options: { requireWizard?: boolean; currency?: string } = {},
 ): Promise<void> {
-  const wizard = page.getByText(/welcome to compass/i);
+  const wizard = page.getByRole("dialog", { name: /welcome to compass|nutrition setup/i });
   if (!options.requireWizard && !(await wizard.count())) return;
   await expect(wizard).toBeVisible({ timeout: 10_000 });
 
-  for (let step = 1; step <= 2; step++) {
-    await expect(page.getByText(new RegExp(`step ${step} of 3`, "i"))).toBeVisible();
+  for (let step = 1; step <= 5; step++) {
+    await expect(page.getByText(new RegExp(`step ${step} of 6`, "i"))).toBeVisible();
     if (step === 2 && options.currency) {
       await page.getByLabel(/reporting currency/i).selectOption(options.currency);
     }
+    if (step === 3) {
+      await page.getByRole("button", { name: /build muscle/i }).click();
+      await page.getByRole("button", { name: /steady gain/i }).click();
+    }
+    if (step === 4) {
+      await page.getByLabel(/^age/i).fill("30");
+      await page.getByRole("button", { name: /^male$/i }).click();
+      await page.getByLabel(/^height/i).fill("71");
+      await page.getByLabel(/^current weight/i).fill("176.4");
+    }
+    if (step === 5) {
+      await page.getByRole("button", { name: /^active\b/i }).click();
+    }
     await page.getByRole("button", { name: /^next$/i }).click();
   }
-  await expect(page.getByText(/step 3 of 3/i)).toBeVisible();
-  await page.getByRole("button", { name: /finish setup/i }).click();
+  await expect(page.getByText(/step 6 of 6/i)).toBeVisible();
+  await page.getByRole("button", { name: /start today/i }).click();
   await expect(wizard).not.toBeVisible({ timeout: 10_000 });
 }

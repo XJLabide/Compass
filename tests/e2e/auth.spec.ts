@@ -40,7 +40,7 @@ test("signed-in user can complete onboarding", async ({ page }) => {
   );
   const profilePath = `users/${uid}/profile/profile`;
   expect(await readFirestoreFields(page, profilePath)).toBeNull();
-  await expect(page.getByText(/step 1 of 3/i)).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText(/step 1 of 6/i)).toBeVisible({ timeout: 10_000 });
 
   await completeOnboarding(page, { requireWizard: true, currency: "EUR" });
   await expect(page.getByText(/welcome to compass/i)).not.toBeVisible();
@@ -53,9 +53,16 @@ test("signed-in user can complete onboarding", async ({ page }) => {
   expect(profile?.currency?.stringValue).toBe("EUR");
   expect(profile?.createdAt?.timestampValue).toEqual(expect.any(String));
   expect(profile?.routineTimeBlocks).toBeTruthy();
-  // The owner can set these later in Settings; first-run setup leaves them unset.
-  expect(profile?.proteinTargetG?.integerValue).toBe("0");
-  expect(profile?.calorieTargetKcal).toBeUndefined();
+  expect(profile?.nutritionSetupComplete?.booleanValue).toBe(true);
+  expect(profile?.activeDayDate?.stringValue).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  expect(profile?.calorieTargetKcal?.integerValue).toBe("3440");
+  expect(profile?.proteinTargetG?.integerValue).toBe("128");
+  expect(profile?.carbTargetG?.integerValue).toBe("516");
+  expect(profile?.fatTargetG?.integerValue).toBe("96");
+  const savedTargetProfile = profile?.nutritionTargetProfile as unknown as
+    | { mapValue?: { fields?: Record<string, Record<string, unknown>> } }
+    | undefined;
+  expect(savedTargetProfile?.mapValue?.fields?.method?.stringValue).toBe("nasem_eer_2023");
   expect(profile?.wakeTime).toBeUndefined();
   expect(profile?.bedTime).toBeUndefined();
 

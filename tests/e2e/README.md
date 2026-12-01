@@ -15,8 +15,9 @@ and the [Firebase Local Emulator Suite](https://firebase.google.com/docs/emulato
    state is isolated between tests.
 4. `signIn()` REST-creates the test user on the auth emulator (idempotent),
    then drives the login form.
-5. `completeOnboarding()` walks the wizard with defaults so the dashboard
-   renders against a seeded profile.
+5. `completeOnboarding()` walks profile setup and the required Nutrition target
+   steps with deterministic defaults so the dashboard renders against a seeded
+   profile.
 
 ## Running
 
