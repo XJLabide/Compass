@@ -2,7 +2,6 @@
 
 import {
   useEffect,
-  useMemo,
   useRef,
   useState,
   type ComponentType,
@@ -28,46 +27,43 @@ import { detectTimezone } from "@/components/settings/TimezoneSelect";
 import TargetInput from "@/components/settings/TargetInput";
 import { REPORTING_CURRENCY_OPTIONS } from "@/lib/money/currency";
 import {
-  calculateNutritionTargets,
+  isPlausibleHeightCm,
+  isPlausibleWeightKg,
+  MAX_HEIGHT_CM,
+  MAX_WEIGHT_KG,
+  MIN_HEIGHT_CM,
+  MIN_WEIGHT_KG,
+} from "@/lib/nutrition/measurements";
+import {
   getNutritionApproaches,
+  NUTRITION_ACTIVITY_FACTORS,
   NUTRITION_GOALS,
   type NutritionActivityLevel,
   type NutritionApproach,
   type NutritionGoal,
+  type NutritionHeightUnit,
   type NutritionMacroTargets,
   type NutritionTargetProfile,
   type NutritionTargetValues,
   type NutritionSexForEquation,
+  type NutritionWeightUnit,
 } from "@/lib/nutrition/targets";
 import { useAuth } from "@/lib/auth/useAuth";
 import { useUserData } from "@/lib/data/UserDataProvider";
 import { profilePath } from "@/lib/db/paths";
 import type { Profile, UnitSystem } from "@/lib/db/types";
-import { displayToKg, kgToDisplay, weightUnitLabel } from "@/lib/workout/units";
 import { computeLocalDate } from "@/lib/workout/scheduling";
 import { useBodyScrollLock } from "@/lib/ui/useBodyScrollLock";
+import {
+  isValidTimezone,
+  useNutritionOnboardingState,
+  type NutritionOnboardingData,
+  type NutritionOnboardingStep,
+} from "@/components/onboarding/useNutritionOnboardingState";
 
-type Step = 1 | 2 | 3 | 4 | 5 | 6;
 const STEP_COUNT = 6;
-const INCHES_PER_CM = 1 / 2.54;
 const DIALOG_FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
-interface WizardData {
-  displayName: string;
-  unitSystem: UnitSystem;
-  timezone: string;
-  currency: string;
-  nutritionGoal: NutritionGoal | null;
-  nutritionApproach: NutritionApproach | null;
-  ageYears: string;
-  sexForEquation: NutritionSexForEquation | null;
-  heightDisplay: string;
-  weightDisplay: string;
-  activityLevel: NutritionActivityLevel | null;
-  existingTargets: NutritionMacroTargets;
-  targetOverrides: NutritionMacroTargets | null;
-}
 
 const ACTIVITY_CHOICES: {
   value: NutritionActivityLevel;
@@ -92,73 +88,14 @@ const ACTIVITY_CHOICES: {
   {
     value: "very_active",
     label: "Very active",
-    description: "Physically active work or frequent demanding training most days.",
+    description: "Training or activity on most days of the week.",
+  },
+  {
+    value: "extra_active",
+    label: "Extra active",
+    description: "Very physically demanding work or training most days.",
   },
 ];
-
-function numberText(value: number, decimals = 1): string {
-  if (!Number.isFinite(value)) return "";
-  const factor = 10 ** decimals;
-  return String(Math.round(value * factor) / factor);
-}
-
-function heightToDisplay(heightCm: number, unitSystem: UnitSystem): string {
-  return numberText(unitSystem === "imperial" ? heightCm * INCHES_PER_CM : heightCm);
-}
-
-function displayToHeightCm(height: number, unitSystem: UnitSystem): number {
-  return unitSystem === "imperial" ? height / INCHES_PER_CM : height;
-}
-
-function savedTargets(profile: Profile): NutritionMacroTargets {
-  return {
-    calorieTargetKcal: profile.calorieTargetKcal ?? 0,
-    proteinTargetG: profile.proteinTargetG ?? 0,
-    carbTargetG: profile.carbTargetG ?? 0,
-    fatTargetG: profile.fatTargetG ?? 0,
-  };
-}
-
-function createInitialData(
-  profile: Profile,
-  userDisplayName: string | undefined,
-  userEmail: string | undefined,
-): WizardData {
-  const targetProfile = profile.nutritionTargetProfile;
-  const unitSystem = profile.unitSystem ?? "imperial";
-  return {
-    displayName:
-      profile.displayName?.trim() ||
-      userDisplayName ||
-      userEmail?.split("@")[0] ||
-      "",
-    unitSystem,
-    timezone: profile.timezone || detectTimezone(),
-    currency: profile.currency ?? "PHP",
-    nutritionGoal: targetProfile?.goal ?? null,
-    nutritionApproach: targetProfile?.approach ?? null,
-    ageYears: targetProfile ? String(targetProfile.ageYears) : "",
-    sexForEquation: targetProfile?.sexForEquation ?? null,
-    heightDisplay:
-      targetProfile?.heightCm !== undefined
-        ? heightToDisplay(targetProfile.heightCm, unitSystem)
-        : "",
-    weightDisplay:
-      targetProfile?.currentWeightKg !== undefined
-        ? numberText(kgToDisplay(targetProfile.currentWeightKg, unitSystem))
-        : "",
-    activityLevel: targetProfile?.activityLevel ?? null,
-    existingTargets: savedTargets(profile),
-    targetOverrides: null,
-  };
-}
-
-function targetsAreValid(targets: NutritionMacroTargets | null): boolean {
-  if (!targets) return false;
-  return Object.values(targets).every(
-    (value) => Number.isFinite(value) && value > 0,
-  );
-}
 
 function displayGoal(goal: NutritionGoal | null): string {
   return NUTRITION_GOALS.find((option) => option.value === goal)?.label ?? "";
@@ -172,63 +109,57 @@ function displayApproach(
   return getNutritionApproaches(goal).find((option) => option.value === approach)?.label ?? "";
 }
 
-function isValidTimezone(timezone: string): boolean {
-  if (!timezone.trim()) return false;
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone: timezone }).format();
-    return true;
-  } catch {
-    return false;
-  }
+function heightDescription(data: NutritionOnboardingData): string {
+  return data.heightUnit === "cm"
+    ? `${data.heightCmInput} cm`
+    : `${data.heightFeetInput} ft ${data.heightInchesInput} in`;
+}
+
+function weightDescription(data: NutritionOnboardingData): string {
+  return `${data.weightInput} ${data.weightUnit}`;
 }
 
 export default function OnboardingWizard() {
   const { user } = useAuth();
   const { profile, profileLoaded } = useUserData();
   const router = useRouter();
-
-  const [step, setStep] = useState<Step>(1);
-  const [data, setData] = useState<WizardData>({
-    displayName: "",
-    unitSystem: "imperial",
-    timezone: "UTC",
-    currency: "PHP",
-    nutritionGoal: null,
-    nutritionApproach: null,
-    ageYears: "",
-    sexForEquation: null,
-    heightDisplay: "",
-    weightDisplay: "",
-    activityLevel: null,
-    existingTargets: {
-      calorieTargetKcal: 0,
-      proteinTargetG: 0,
-      carbTargetG: 0,
-      fatTargetG: 0,
-    },
-    targetOverrides: null,
+  const {
+    step,
+    setStep,
+    data,
+    update: updateDraft,
+    changeUnitSystem,
+    changeHeightUnit,
+    changeWeightUnit,
+    changeTarget,
+    initialized,
+    ageYears,
+    hasAge,
+    isManualTargetMode,
+    isAdultTargetMode,
+    heightCm,
+    currentWeightKg,
+    calculation,
+    targetValues,
+    manualTargetsValid,
+    canContinue,
+  } = useNutritionOnboardingState({
+    profile,
+    profileLoaded,
+    userId: user?.uid,
+    userDisplayName: user?.displayName ?? undefined,
+    userEmail: user?.email ?? undefined,
   });
   const [saving, setSaving] = useState(false);
   const [completed, setCompleted] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const initializedUser = useRef<string | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!profileLoaded || !user || !profile || initializedUser.current === user.uid) {
-      return;
-    }
-    initializedUser.current = user.uid;
-    setData(createInitialData(profile, user.displayName ?? undefined, user.email ?? undefined));
-    setStep(profile.onboarded === true ? 3 : 1);
-  }, [profile, profileLoaded, user]);
 
   const profileSetupComplete = profile?.onboarded === true;
   const nutritionSetupComplete = profile?.nutritionSetupComplete === true;
   const flowComplete =
     completed ||
     (profileSetupComplete && nutritionSetupComplete && !saving && !error);
-  const initialized = Boolean(user && initializedUser.current === user.uid);
   const shouldShow =
     initialized &&
     profileLoaded &&
@@ -244,6 +175,11 @@ export default function OnboardingWizard() {
         ?.focus();
     }
   }, [shouldShow]);
+
+  const update = (patch: Partial<NutritionOnboardingData>) => {
+    setError(null);
+    updateDraft(patch);
+  };
 
   const trapDialogFocus = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "Tab") return;
@@ -274,155 +210,9 @@ export default function OnboardingWizard() {
     }
   };
 
-  const ageYears = Number(data.ageYears);
-  const hasAge = data.ageYears.trim() !== "" && Number.isInteger(ageYears) && ageYears >= 1;
-  const isManualTargetMode = hasAge && ageYears < 19;
-  const isAdultTargetMode = hasAge && ageYears >= 19;
-  const heightCm = displayToHeightCm(Number(data.heightDisplay), data.unitSystem);
-  const currentWeightKg = displayToKg(Number(data.weightDisplay), data.unitSystem);
-  const hasAutomaticInputs =
-    isAdultTargetMode &&
-    data.sexForEquation !== null &&
-    Number.isFinite(heightCm) &&
-    heightCm > 0 &&
-    Number.isFinite(currentWeightKg) &&
-    currentWeightKg > 0 &&
-    data.activityLevel !== null &&
-    data.nutritionGoal !== null &&
-    data.nutritionApproach !== null;
+  const setupStartsAt: NutritionOnboardingStep = profileSetupComplete ? 3 : 1;
 
-  const calculation = useMemo(() => {
-    if (
-      !hasAutomaticInputs ||
-      !data.sexForEquation ||
-      !data.activityLevel ||
-      !data.nutritionGoal ||
-      !data.nutritionApproach
-    ) {
-      return { targets: null as NutritionTargetValues | null, error: null as string | null };
-    }
-    try {
-      return {
-        targets: calculateNutritionTargets({
-          ageYears,
-          sexForEquation: data.sexForEquation,
-          heightCm,
-          currentWeightKg,
-          activityLevel: data.activityLevel,
-          goal: data.nutritionGoal,
-          approach: data.nutritionApproach,
-        }),
-        error: null,
-      };
-    } catch (calculationError) {
-      return {
-        targets: null,
-        error:
-          calculationError instanceof Error
-            ? calculationError.message
-            : "Could not calculate targets from these details.",
-      };
-    }
-  }, [
-    ageYears,
-    currentWeightKg,
-    data.activityLevel,
-    data.nutritionApproach,
-    data.nutritionGoal,
-    data.sexForEquation,
-    hasAutomaticInputs,
-    heightCm,
-  ]);
-
-  const targetValues =
-    data.targetOverrides ??
-    (isManualTargetMode ? data.existingTargets : calculation.targets);
-  const setupStartsAt: Step = profileSetupComplete ? 3 : 1;
-
-  const update = (patch: Partial<WizardData>) => {
-    const calculationFields: (keyof WizardData)[] = [
-      "nutritionGoal",
-      "nutritionApproach",
-      "ageYears",
-      "sexForEquation",
-      "heightDisplay",
-      "weightDisplay",
-      "activityLevel",
-    ];
-    const recalculatesTargets = Object.keys(patch).some((key) =>
-      calculationFields.includes(key as keyof WizardData),
-    );
-    setError(null);
-    setData((current) => ({
-      ...current,
-      ...patch,
-      ...(recalculatesTargets ? { targetOverrides: null } : {}),
-    }));
-  };
-
-  const changeUnitSystem = (unitSystem: UnitSystem) => {
-    if (unitSystem === data.unitSystem) return;
-    const weightKg =
-      data.weightDisplay.trim() === ""
-        ? null
-        : displayToKg(Number(data.weightDisplay), data.unitSystem);
-    const heightInCm =
-      data.heightDisplay.trim() === ""
-        ? null
-        : displayToHeightCm(Number(data.heightDisplay), data.unitSystem);
-    setData((current) => ({
-      ...current,
-      unitSystem,
-      weightDisplay:
-        weightKg === null ? "" : numberText(kgToDisplay(weightKg, unitSystem)),
-      heightDisplay:
-        heightInCm === null ? "" : heightToDisplay(heightInCm, unitSystem),
-      targetOverrides: null,
-    }));
-  };
-
-  const changeTarget = (field: keyof NutritionMacroTargets, value: number) => {
-    setData((current) => {
-      const startingValues =
-        current.targetOverrides ??
-        (isManualTargetMode ? current.existingTargets : calculation.targets);
-      if (!startingValues) return current;
-      return {
-        ...current,
-        targetOverrides: { ...startingValues, [field]: value },
-      };
-    });
-  };
-
-  const manualTargetsValid = targetsAreValid(targetValues);
-  const canContinue = (() => {
-    switch (step) {
-      case 1:
-        return true;
-      case 2:
-        return isValidTimezone(data.timezone) && data.currency.trim().length > 0;
-      case 3:
-        return Boolean(data.nutritionGoal && data.nutritionApproach);
-      case 4:
-        return (
-          hasAge &&
-          ageYears <= 120 &&
-          (isManualTargetMode ||
-            (isAdultTargetMode &&
-              Boolean(data.sexForEquation) &&
-              Number.isFinite(heightCm) &&
-              heightCm > 0 &&
-              Number.isFinite(currentWeightKg) &&
-              currentWeightKg > 0))
-        );
-      case 5:
-        return isManualTargetMode ? manualTargetsValid : Boolean(data.activityLevel);
-      case 6:
-        return manualTargetsValid && (!isAdultTargetMode || calculation.error === null);
-    }
-  })();
-
-  const goTo = (next: Step) => {
+  const goTo = (next: NutritionOnboardingStep) => {
     setError(null);
     setStep(next);
   };
@@ -441,10 +231,12 @@ export default function OnboardingWizard() {
           ageYears,
         }
       : {
-          method: "nasem_eer_2023",
+          method: "mifflin_st_jeor_1990",
           goal: data.nutritionGoal,
           approach: data.nutritionApproach,
           ageYears,
+          heightUnit: data.heightUnit,
+          weightUnit: data.weightUnit,
           sexForEquation: data.sexForEquation ?? undefined,
           heightCm,
           currentWeightKg,
@@ -524,7 +316,16 @@ export default function OnboardingWizard() {
           ) : null}
           {step === 2 ? <StepPreferences data={data} onChange={update} /> : null}
           {step === 3 ? <NutritionGoalStep data={data} onChange={update} /> : null}
-          {step === 4 ? <NutritionDetailsStep data={data} onChange={update} /> : null}
+          {step === 4 ? (
+            <NutritionDetailsStep
+              data={data}
+              heightCm={heightCm}
+              currentWeightKg={currentWeightKg}
+              onChange={update}
+              onHeightUnitChange={changeHeightUnit}
+              onWeightUnitChange={changeWeightUnit}
+            />
+          ) : null}
           {step === 5 ? (
             isManualTargetMode ? (
               <ManualTargetStep
@@ -559,7 +360,7 @@ export default function OnboardingWizard() {
             {step > setupStartsAt ? (
               <button
                 type="button"
-                onClick={() => goTo((step - 1) as Step)}
+                onClick={() => goTo((step - 1) as NutritionOnboardingStep)}
                 className="inline-flex h-11 items-center justify-center gap-1 rounded-md border border-border bg-neutral-900 px-3 text-xs font-medium text-neutral-100 hover:bg-neutral-800"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
@@ -570,7 +371,7 @@ export default function OnboardingWizard() {
               <button
                 key="next"
                 type="button"
-                onClick={() => goTo((step + 1) as Step)}
+                onClick={() => goTo((step + 1) as NutritionOnboardingStep)}
                 disabled={!canContinue}
                 className="ml-auto inline-flex h-11 items-center justify-center gap-1 rounded-md bg-accent px-4 text-xs font-semibold text-neutral-900 hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
               >
@@ -600,8 +401,8 @@ function StepProfile({
   onChange,
   onUnitChange,
 }: {
-  data: WizardData;
-  onChange: (patch: Partial<WizardData>) => void;
+  data: NutritionOnboardingData;
+  onChange: (patch: Partial<NutritionOnboardingData>) => void;
   onUnitChange: (unitSystem: UnitSystem) => void;
 }) {
   return (
@@ -645,8 +446,8 @@ function StepPreferences({
   data,
   onChange,
 }: {
-  data: WizardData;
-  onChange: (patch: Partial<WizardData>) => void;
+  data: NutritionOnboardingData;
+  onChange: (patch: Partial<NutritionOnboardingData>) => void;
 }) {
   const detected = detectTimezone();
   return (
@@ -702,8 +503,8 @@ function NutritionGoalStep({
   data,
   onChange,
 }: {
-  data: WizardData;
-  onChange: (patch: Partial<WizardData>) => void;
+  data: NutritionOnboardingData;
+  onChange: (patch: Partial<NutritionOnboardingData>) => void;
 }) {
   const approaches = data.nutritionGoal
     ? getNutritionApproaches(data.nutritionGoal)
@@ -758,16 +559,30 @@ function NutritionGoalStep({
 
 function NutritionDetailsStep({
   data,
+  heightCm,
+  currentWeightKg,
   onChange,
+  onHeightUnitChange,
+  onWeightUnitChange,
 }: {
-  data: WizardData;
-  onChange: (patch: Partial<WizardData>) => void;
+  data: NutritionOnboardingData;
+  heightCm: number;
+  currentWeightKg: number;
+  onChange: (patch: Partial<NutritionOnboardingData>) => void;
+  onHeightUnitChange: (unit: NutritionHeightUnit) => void;
+  onWeightUnitChange: (unit: NutritionWeightUnit) => void;
 }) {
   const parsedAge = Number(data.ageYears);
   const hasAge = data.ageYears.trim() !== "" && Number.isInteger(parsedAge) && parsedAge >= 1;
+  const ageProvided = data.ageYears.trim().length > 0;
   const isManual = hasAge && parsedAge < 19;
-  const heightUnit = data.unitSystem === "imperial" ? "in" : "cm";
-  const weightUnit = weightUnitLabel(data.unitSystem);
+  const heightProvided =
+    data.heightUnit === "cm"
+      ? data.heightCmInput.trim().length > 0
+      : data.heightFeetInput.trim().length > 0 || data.heightInchesInput.trim().length > 0;
+  const weightProvided = data.weightInput.trim().length > 0;
+  const validHeight = isPlausibleHeightCm(heightCm);
+  const validWeight = isPlausibleWeightKg(currentWeightKg);
 
   return (
     <>
@@ -784,6 +599,11 @@ function NutritionDetailsStep({
         step={1}
         onChange={(ageYears) => onChange({ ageYears })}
       />
+      {ageProvided && (!hasAge || parsedAge > 120) ? (
+        <p role="alert" className="text-xs text-red-300">
+          Enter a whole age from 1 to 120 years.
+        </p>
+      ) : null}
 
       {isManual ? (
         <p className="rounded-md border border-border bg-neutral-900 px-3 py-2 text-xs text-muted">
@@ -815,24 +635,109 @@ function NutritionDetailsStep({
                 </button>
               ))}
             </div>
+            {!data.sexForEquation ? (
+              <p className="text-xs text-muted">Choose the equation input that best fits you.</p>
+            ) : null}
           </fieldset>
-          <div className="grid grid-cols-2 gap-3">
-            <NumberField
-              label="Height"
-              value={data.heightDisplay}
-              unit={heightUnit}
-              min={1}
-              step={0.1}
-              onChange={(heightDisplay) => onChange({ heightDisplay })}
-            />
-            <NumberField
-              label="Current weight"
-              value={data.weightDisplay}
-              unit={weightUnit}
-              min={1}
-              step={0.1}
-              onChange={(weightDisplay) => onChange({ weightDisplay })}
-            />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-medium text-neutral-200">Height</legend>
+              <div className="grid grid-cols-2 gap-1 rounded-md border border-border bg-neutral-900 p-1" role="group" aria-label="Height units">
+                {([
+                  ["cm", "cm"],
+                  ["ft_in", "ft + in"],
+                ] as const).map(([unit, label]) => (
+                  <button
+                    key={unit}
+                    type="button"
+                    aria-pressed={data.heightUnit === unit}
+                    onClick={() => onHeightUnitChange(unit)}
+                    className={
+                      data.heightUnit === unit
+                        ? "h-8 rounded bg-accent/20 text-xs font-semibold text-accent"
+                        : "h-8 rounded text-xs text-muted hover:text-neutral-100"
+                    }
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {data.heightUnit === "cm" ? (
+                <NumberField
+                  label="Height"
+                  value={data.heightCmInput}
+                  unit="cm"
+                  min={MIN_HEIGHT_CM}
+                  max={MAX_HEIGHT_CM}
+                  step={0.1}
+                  onChange={(heightCmInput) => onChange({ heightCmInput })}
+                />
+              ) : (
+                <div className="grid grid-cols-2 gap-2">
+                  <NumberField
+                    label="Feet"
+                    value={data.heightFeetInput}
+                    unit="ft"
+                    min={3}
+                    max={8}
+                    step={1}
+                    onChange={(heightFeetInput) => onChange({ heightFeetInput })}
+                  />
+                  <NumberField
+                    label="Inches"
+                    value={data.heightInchesInput}
+                    unit="in"
+                    min={0}
+                    max={11}
+                    step={0.1}
+                    onChange={(heightInchesInput) => onChange({ heightInchesInput })}
+                  />
+                </div>
+              )}
+              {heightProvided && !validHeight ? (
+                <p role="alert" className="text-xs text-red-300">
+                  Enter a height between 90 and 250 cm.
+                </p>
+              ) : null}
+            </fieldset>
+
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-medium text-neutral-200">Current weight</legend>
+              <div className="grid grid-cols-2 gap-1 rounded-md border border-border bg-neutral-900 p-1" role="group" aria-label="Weight units">
+                {([
+                  ["kg", "kg"],
+                  ["lb", "lb"],
+                ] as const).map(([unit, label]) => (
+                  <button
+                    key={unit}
+                    type="button"
+                    aria-pressed={data.weightUnit === unit}
+                    onClick={() => onWeightUnitChange(unit)}
+                    className={
+                      data.weightUnit === unit
+                        ? "h-8 rounded bg-accent/20 text-xs font-semibold text-accent"
+                        : "h-8 rounded text-xs text-muted hover:text-neutral-100"
+                    }
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <NumberField
+                label="Current weight"
+                value={data.weightInput}
+                unit={data.weightUnit}
+                min={data.weightUnit === "kg" ? MIN_WEIGHT_KG : Math.round(MIN_WEIGHT_KG / 0.45359237)}
+                max={data.weightUnit === "kg" ? MAX_WEIGHT_KG : Math.round(MAX_WEIGHT_KG / 0.45359237)}
+                step={0.1}
+                onChange={(weightInput) => onChange({ weightInput })}
+              />
+              {weightProvided && !validWeight ? (
+                <p role="alert" className="text-xs text-red-300">
+                  Enter a weight between 25 and 350 kg.
+                </p>
+              ) : null}
+            </fieldset>
           </div>
         </>
       ) : (
@@ -846,8 +751,8 @@ function ActivityStep({
   data,
   onChange,
 }: {
-  data: WizardData;
-  onChange: (patch: Partial<WizardData>) => void;
+  data: NutritionOnboardingData;
+  onChange: (patch: Partial<NutritionOnboardingData>) => void;
 }) {
   return (
     <>
@@ -868,7 +773,9 @@ function ActivityStep({
                 : "w-full rounded-lg border border-border bg-neutral-900 p-3 text-left hover:bg-neutral-800"
             }
           >
-            <span className="block text-sm font-medium text-neutral-100">{choice.label}</span>
+            <span className="block text-sm font-medium text-neutral-100">
+              {choice.label} ({NUTRITION_ACTIVITY_FACTORS[choice.value]}×)
+            </span>
             <span className="mt-1 block text-xs text-muted">{choice.description}</span>
           </button>
         ))}
@@ -888,7 +795,7 @@ function ManualTargetStep({
     <>
       <SectionHeading icon={Target} title="Your daily targets" />
       <p className="text-xs text-muted">
-        Automatic targets use adult equations from age 19. Enter the targets you already use to finish setup.
+        Automatic targets use Mifflin–St Jeor from age 19. Enter the targets you already use to finish setup.
       </p>
       <TargetFields targets={targets} onCommit={onCommit} />
     </>
@@ -903,7 +810,7 @@ function NutritionTargetReview({
   manual,
   onCommit,
 }: {
-  data: WizardData;
+  data: NutritionOnboardingData;
   targets: NutritionMacroTargets | NutritionTargetValues | null;
   calculation: NutritionTargetValues | null;
   calculationError: string | null;
@@ -938,14 +845,19 @@ function NutritionTargetReview({
       ) : calculation ? (
         <div className="space-y-2 rounded-md border border-border bg-neutral-900/60 px-3 py-2 text-xs text-muted">
           <p>
-            Estimated maintenance: {calculation.maintenanceCaloriesKcal.toLocaleString()} kcal/day.
-            Applying {adjustmentDescription} gives this starting calorie target. You can edit any value before saving.
+            Mifflin–St Jeor estimates resting needs at {calculation.bmrCaloriesKcal.toLocaleString()} kcal/day.
+            Applying the {calculation.activityFactor} activity factor estimates maintenance at{" "}
+            {calculation.maintenanceCaloriesKcal.toLocaleString()} kcal/day. The {adjustmentDescription}{" "}
+            gives this starting calorie target. You can edit any value before saving.
           </p>
           <p>
             Estimate inputs: age {data.ageYears} years, equation sex {data.sexForEquation},
-            height {data.heightDisplay} {data.unitSystem === "imperial" ? "in" : "cm"},
-            weight {data.weightDisplay} {weightUnitLabel(data.unitSystem)}, typical activity{" "}
-            {ACTIVITY_CHOICES.find((choice) => choice.value === data.activityLevel)?.label.toLowerCase()}.
+            height {heightDescription(data)}, weight {weightDescription(data)}, typical activity{" "}
+            {ACTIVITY_CHOICES.find((choice) => choice.value === data.activityLevel)?.label.toLowerCase()}{" "}
+            ({calculation.activityFactor}×).
+          </p>
+          <p>
+            This is a starting estimate. Compare it with your bodyweight trend over the next few weeks and adjust if needed.
           </p>
         </div>
       ) : (
@@ -975,7 +887,7 @@ function TargetFields({
         unit="kcal / day"
         min={0}
         max={20_000}
-        step={10}
+        step={1}
       />
       <TargetInput
         id="nutrition-target-protein"

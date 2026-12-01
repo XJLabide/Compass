@@ -15,31 +15,66 @@ test.beforeEach(async () => {
   await clearEmulators();
 });
 
-async function finishTargetSetup(page: Page, wizard: Locator) {
-  await wizard.getByRole("button", { name: /build muscle/i }).click();
-  await wizard.getByRole("button", { name: /steady gain/i }).click();
-  await wizard.getByRole("button", { name: /^next$/i }).click();
-
-  await expect(wizard.getByText(/step 4 of 6/i)).toBeVisible();
-  await wizard.getByLabel(/^age/i).fill("30");
-  await wizard.getByRole("button", { name: /^male$/i }).click();
-  await wizard.getByLabel(/^height/i).fill("180");
-  await wizard.getByLabel(/^current weight/i).fill("80");
-  await wizard.getByRole("button", { name: /^next$/i }).click();
-
-  await expect(wizard.getByText(/step 5 of 6/i)).toBeVisible();
-  await wizard.getByRole("button", { name: /^active\b/i }).click();
-  await wizard.getByRole("button", { name: /^next$/i }).click();
-
-  await expect(wizard.getByText(/step 6 of 6/i)).toBeVisible();
-  await expect(wizard.getByLabel(/daily calories/i)).toHaveValue("3440");
+async function finishTargetSetup(wizard: Locator) {
+  await enterAdultTargetInputs(wizard, {
+    goal: /^build muscle\b/i,
+    approach: /^steady gain\b/i,
+    age: "30",
+    heightCm: "180",
+    weightKg: "80",
+    activity: /^active\b/i,
+  });
+  await expect(wizard.getByLabel(/daily calories/i)).toHaveValue("3035");
   await expect(wizard.getByLabel(/daily protein/i)).toHaveValue("128");
-  await expect(wizard.getByLabel(/daily carbohydrates/i)).toHaveValue("516");
-  await expect(wizard.getByLabel(/daily fat/i)).toHaveValue("96");
+  await expect(wizard.getByLabel(/daily carbohydrates/i)).toHaveValue("441");
+  await expect(wizard.getByLabel(/daily fat/i)).toHaveValue("84");
 
   await wizard.getByLabel(/daily calories/i).fill("3500");
   await wizard.getByLabel(/daily calories/i).press("Tab");
+  await expect(wizard.getByRole("button", { name: /start today/i })).toBeEnabled();
   await wizard.getByRole("button", { name: /start today/i }).click();
+}
+
+async function startFreshWizard(page: Page, email: string) {
+  const uid = await signInWithoutOnboarding(page, email);
+  const wizard = page.getByRole("dialog", { name: /welcome to compass/i });
+  await expect(wizard).toBeVisible({ timeout: 10_000 });
+  await wizard.getByRole("button", { name: /metric/i }).click();
+  await wizard.getByRole("button", { name: /^next$/i }).click();
+  await expect(wizard.getByText(/step 2 of 6/i)).toBeVisible();
+  await wizard.getByRole("button", { name: /^next$/i }).click();
+  await expect(wizard.getByText(/step 3 of 6/i)).toBeVisible();
+  return { uid, wizard };
+}
+
+async function enterAdultTargetInputs(
+  wizard: Locator,
+  options: {
+    goal: RegExp;
+    approach: RegExp;
+    age: string;
+    heightCm: string;
+    weightKg: string;
+    activity: RegExp;
+    afterMeasurements?: (wizard: Locator) => Promise<void>;
+  },
+) {
+  await wizard.getByRole("button", { name: options.goal }).click();
+  await wizard.getByRole("button", { name: options.approach }).click();
+  await wizard.getByRole("button", { name: /^next$/i }).click();
+
+  await expect(wizard.getByText(/step 4 of 6/i)).toBeVisible();
+  await wizard.getByLabel(/^age/i).fill(options.age);
+  await wizard.getByRole("button", { name: /^male$/i }).click();
+  await wizard.getByRole("spinbutton", { name: /^height cm$/i }).fill(options.heightCm);
+  await wizard.getByRole("spinbutton", { name: /^current weight kg$/i }).fill(options.weightKg);
+  await options.afterMeasurements?.(wizard);
+  await wizard.getByRole("button", { name: /^next$/i }).click();
+
+  await expect(wizard.getByText(/step 5 of 6/i)).toBeVisible();
+  await wizard.getByRole("button", { name: options.activity }).click();
+  await wizard.getByRole("button", { name: /^next$/i }).click();
+  await expect(wizard.getByText(/step 6 of 6/i)).toBeVisible();
 }
 
 test("new profile completes required Nutrition target setup and saves editable targets", async ({
@@ -61,7 +96,7 @@ test("new profile completes required Nutrition target setup and saves editable t
   await wizard.getByRole("button", { name: /^next$/i }).click();
   await expect(wizard.getByText(/step 3 of 6/i)).toBeVisible();
 
-  await finishTargetSetup(page, wizard);
+  await finishTargetSetup(wizard);
   await expect(wizard).not.toBeVisible({ timeout: 10_000 });
   await expect(page).toHaveURL(/\/nutrition$/);
 
@@ -77,13 +112,13 @@ test("new profile completes required Nutrition target setup and saves editable t
   expect(profile?.activeDayDate?.stringValue).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   expect(profile?.calorieTargetKcal?.integerValue).toBe("3500");
   expect(profile?.proteinTargetG?.integerValue).toBe("128");
-  expect(profile?.carbTargetG?.integerValue).toBe("516");
-  expect(profile?.fatTargetG?.integerValue).toBe("96");
+  expect(profile?.carbTargetG?.integerValue).toBe("441");
+  expect(profile?.fatTargetG?.integerValue).toBe("84");
   const savedTargetProfile = profile?.nutritionTargetProfile as unknown as
     | { mapValue?: { fields?: Record<string, Record<string, unknown>> } }
     | undefined;
   expect(savedTargetProfile?.mapValue?.fields).toMatchObject({
-    method: { stringValue: "nasem_eer_2023" },
+    method: { stringValue: "mifflin_st_jeor_1990" },
     goal: { stringValue: "build_muscle" },
     approach: { stringValue: "steady_gain" },
     ageYears: { integerValue: "30" },
@@ -92,6 +127,81 @@ test("new profile completes required Nutrition target setup and saves editable t
     currentWeightKg: { integerValue: "80" },
     activityLevel: { stringValue: "active" },
   });
+});
+
+test("converts height and weight independently and enables fat-loss targets", async ({ page }) => {
+  const { uid, wizard } = await startFreshWizard(
+    page,
+    `nutrition-units-${Date.now()}@compass.test`,
+  );
+  await enterAdultTargetInputs(wizard, {
+    goal: /^lose fat reduce bodyweight/i,
+    approach: /balanced deficit/i,
+    age: "23",
+    heightCm: "165.1",
+    weightKg: "75",
+    activity: /^lightly active\b/i,
+    afterMeasurements: async (measurementWizard) => {
+      await measurementWizard.getByRole("button", { name: /^ft \+ in$/i }).click();
+      await expect(measurementWizard.getByRole("spinbutton", { name: /^feet ft$/i })).toHaveValue("5");
+      await expect(measurementWizard.getByRole("spinbutton", { name: /^inches in$/i })).toHaveValue("5");
+      await measurementWizard.getByRole("button", { name: /^lb$/i }).click();
+      await expect(measurementWizard.getByRole("spinbutton", { name: /^current weight lb$/i })).toHaveValue("165.3");
+      await measurementWizard.getByRole("button", { name: /^cm$/i }).click();
+      await expect(measurementWizard.getByRole("spinbutton", { name: /^height cm$/i })).toHaveValue("165.1");
+      await measurementWizard.getByRole("button", { name: /^kg$/i }).click();
+      await expect(measurementWizard.getByRole("spinbutton", { name: /^current weight kg$/i })).toHaveValue("75");
+    },
+  });
+
+  await expect(
+    wizard.getByText(/mifflin–st jeor estimates resting needs at 1,672 kcal\/day/i),
+  ).toBeVisible();
+  await expect(wizard.getByText(/maintenance at 2,299 kcal\/day/i)).toBeVisible();
+  await expect(
+    wizard.getByText(/height 165.1 cm, weight 75 kg, typical activity lightly active/i),
+  ).toBeVisible();
+  await expect(wizard.getByLabel(/daily calories/i)).toHaveValue("2069");
+  await expect(wizard.getByLabel(/daily protein/i)).toHaveValue("135");
+  await expect(wizard.getByLabel(/daily carbohydrates/i)).toHaveValue("253");
+  await expect(wizard.getByRole("button", { name: /start today/i })).toBeEnabled();
+  await wizard.getByRole("button", { name: /start today/i }).click();
+  await expect(wizard).not.toBeVisible({ timeout: 10_000 });
+  await expect(page).toHaveURL(/\/nutrition$/);
+
+  const profile = await readFirestoreFields(page, `users/${uid}/profile/profile`);
+  const savedTargetProfile = profile?.nutritionTargetProfile as unknown as
+    | { mapValue?: { fields?: Record<string, Record<string, unknown>> } }
+    | undefined;
+  expect(profile?.calorieTargetKcal?.integerValue).toBe("2069");
+  expect(savedTargetProfile?.mapValue?.fields).toMatchObject({
+    method: { stringValue: "mifflin_st_jeor_1990" },
+    heightUnit: { stringValue: "cm" },
+    weightUnit: { stringValue: "kg" },
+    heightCm: { doubleValue: 165.1 },
+    currentWeightKg: { integerValue: "75" },
+  });
+});
+
+test("maintenance targets can also start today", async ({ page }) => {
+  const { wizard } = await startFreshWizard(
+    page,
+    `nutrition-maintenance-${Date.now()}@compass.test`,
+  );
+  await enterAdultTargetInputs(wizard, {
+    goal: /^maintain weight keep your/i,
+    approach: /^maintain keep daily calories/i,
+    age: "30",
+    heightCm: "180",
+    weightKg: "80",
+    activity: /^active\b/i,
+  });
+
+  await expect(wizard.getByLabel(/daily calories/i)).toHaveValue("2759");
+  await expect(wizard.getByRole("button", { name: /start today/i })).toBeEnabled();
+  await wizard.getByRole("button", { name: /start today/i }).click();
+  await expect(wizard).not.toBeVisible({ timeout: 10_000 });
+  await expect(page).toHaveURL(/\/nutrition$/);
 });
 
 test("existing profiles without Nutrition inputs continue at target setup", async ({ page }) => {
@@ -132,7 +242,7 @@ test("existing profiles without Nutrition inputs continue at target setup", asyn
   await expect(wizard.getByText(/step 3 of 6/i)).toBeVisible();
   await expect(wizard.getByRole("heading", { name: /your nutrition goal/i })).toBeVisible();
 
-  await finishTargetSetup(page, wizard);
+  await finishTargetSetup(wizard);
   await expect(wizard).not.toBeVisible({ timeout: 10_000 });
   await expect(page).toHaveURL(/\/nutrition$/);
 

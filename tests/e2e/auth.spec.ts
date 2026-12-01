@@ -48,21 +48,21 @@ test("signed-in user can complete onboarding", async ({ page }) => {
   const profile = await readFirestoreFields(page, profilePath);
   expect(profile?.onboarded?.booleanValue).toBe(true);
   expect(profile?.displayName?.stringValue).toBeTruthy();
-  expect(profile?.unitSystem?.stringValue).toBe("imperial");
+  expect(profile?.unitSystem?.stringValue).toBe("metric");
   expect(profile?.timezone?.stringValue).toEqual(expect.any(String));
   expect(profile?.currency?.stringValue).toBe("EUR");
   expect(profile?.createdAt?.timestampValue).toEqual(expect.any(String));
   expect(profile?.routineTimeBlocks).toBeTruthy();
   expect(profile?.nutritionSetupComplete?.booleanValue).toBe(true);
   expect(profile?.activeDayDate?.stringValue).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-  expect(profile?.calorieTargetKcal?.integerValue).toBe("3440");
+  expect(profile?.calorieTargetKcal?.integerValue).toBe("3035");
   expect(profile?.proteinTargetG?.integerValue).toBe("128");
-  expect(profile?.carbTargetG?.integerValue).toBe("516");
-  expect(profile?.fatTargetG?.integerValue).toBe("96");
+  expect(profile?.carbTargetG?.integerValue).toBe("441");
+  expect(profile?.fatTargetG?.integerValue).toBe("84");
   const savedTargetProfile = profile?.nutritionTargetProfile as unknown as
     | { mapValue?: { fields?: Record<string, Record<string, unknown>> } }
     | undefined;
-  expect(savedTargetProfile?.mapValue?.fields?.method?.stringValue).toBe("nasem_eer_2023");
+  expect(savedTargetProfile?.mapValue?.fields?.method?.stringValue).toBe("mifflin_st_jeor_1990");
   expect(profile?.wakeTime).toBeUndefined();
   expect(profile?.bedTime).toBeUndefined();
 

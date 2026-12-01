@@ -1,25 +1,41 @@
+import {
+  MAX_HEIGHT_CM,
+  MAX_WEIGHT_KG,
+  MIN_HEIGHT_CM,
+  MIN_WEIGHT_KG,
+} from "./measurements";
+
 export type NutritionSexForEquation = "female" | "male";
 
 export type NutritionActivityLevel =
   | "sedentary"
   | "low_active"
   | "active"
-  | "very_active";
+  | "very_active"
+  | "extra_active";
 
 export type NutritionGoal =
   | "lose_fat"
+  | "recomp"
   | "maintain"
   | "build_muscle"
   | "strength";
 
 export type NutritionApproach =
+  | "recomp_small_deficit"
   | "balanced_deficit"
   | "aggressive_deficit"
   | "maintenance"
   | "steady_gain"
   | "aggressive_gain";
 
-export type NutritionTargetMethod = "manual" | "nasem_eer_2023";
+export type NutritionHeightUnit = "cm" | "ft_in";
+export type NutritionWeightUnit = "kg" | "lb";
+
+export type NutritionTargetMethod =
+  | "manual"
+  | "mifflin_st_jeor_1990"
+  | "nasem_eer_2023";
 
 export interface NutritionMacroTargets {
   calorieTargetKcal: number;
@@ -33,6 +49,8 @@ export interface NutritionTargetProfile {
   goal: NutritionGoal;
   approach: NutritionApproach;
   ageYears: number;
+  heightUnit?: NutritionHeightUnit;
+  weightUnit?: NutritionWeightUnit;
   sexForEquation?: NutritionSexForEquation;
   heightCm?: number;
   currentWeightKg?: number;
@@ -50,6 +68,8 @@ export interface NutritionTargetInputs {
 }
 
 export interface NutritionTargetValues {
+  bmrCaloriesKcal: number;
+  activityFactor: number;
   maintenanceCaloriesKcal: number;
   calorieAdjustmentPercent: number;
   calorieTargetKcal: number;
@@ -69,6 +89,11 @@ export const NUTRITION_GOALS: readonly NutritionChoice<NutritionGoal>[] = [
     value: "lose_fat",
     label: "Lose fat",
     description: "Reduce bodyweight while keeping strength training in the plan.",
+  },
+  {
+    value: "recomp",
+    label: "Lose fat + build muscle",
+    description: "Improve body composition while prioritizing strength training and gradual progress.",
   },
   {
     value: "maintain",
@@ -91,6 +116,18 @@ const APPROACHES_BY_GOAL: Record<
   NutritionGoal,
   readonly NutritionChoice<NutritionApproach>[]
 > = {
+  recomp: [
+    {
+      value: "recomp_small_deficit",
+      label: "Small deficit",
+      description: "A modest reduction that leaves room to support strength training and recovery.",
+    },
+    {
+      value: "maintenance",
+      label: "Maintain",
+      description: "Stay near estimated maintenance while training for gradual body recomposition.",
+    },
+  ],
   lose_fat: [
     {
       value: "balanced_deficit",
@@ -138,6 +175,7 @@ export function getNutritionApproaches(
 }
 
 const CALORIE_ADJUSTMENT_PERCENT: Record<NutritionApproach, number> = {
+  recomp_small_deficit: -5,
   balanced_deficit: -10,
   aggressive_deficit: -20,
   maintenance: 0,
@@ -146,30 +184,33 @@ const CALORIE_ADJUSTMENT_PERCENT: Record<NutritionApproach, number> = {
 };
 
 /**
- * Estimates adult maintenance energy using the 2023 National Academies EER
- * equations, then applies the explicitly selected goal approach. Macro values
- * are estimates and remain editable in the onboarding review and Settings.
+ * Estimates resting energy with Mifflin–St Jeor and multiplies it by the
+ * selected activity factor. It then applies the selected goal approach.
+ * Macro values remain estimates and editable in onboarding and Settings.
  *
- * Source: https://www.nationalacademies.org/read/26818/chapter/18
+ * Source: https://pubmed.ncbi.nlm.nih.gov/2305711/
  */
 export function calculateNutritionTargets(
   input: NutritionTargetInputs,
 ): NutritionTargetValues {
   validateInputs(input);
 
-  const maintenanceCaloriesKcal = roundToNearestTen(
-    estimateAdultEnergyRequirement(input),
-  );
+  const estimatedBmr = estimateMifflinStJeorBmr(input);
+  const bmrCaloriesKcal = roundCalories(estimatedBmr);
+  const activityFactor = NUTRITION_ACTIVITY_FACTORS[input.activityLevel];
+  const maintenanceCaloriesKcal = roundCalories(estimatedBmr * activityFactor);
   const calorieAdjustmentPercent = CALORIE_ADJUSTMENT_PERCENT[input.approach];
-  const calorieTargetKcal = roundToNearestTen(
+  const calorieTargetKcal = roundCalories(
     maintenanceCaloriesKcal * (1 + calorieAdjustmentPercent / 100),
   );
 
-  const proteinPerKg = input.goal === "lose_fat" ? 1.8 : 1.6;
+  const proteinPerKg =
+    input.goal === "lose_fat" || input.goal === "recomp" ? 1.8 : 1.6;
   const proteinTargetG = Math.round(input.currentWeightKg * proteinPerKg);
-  const fatTargetG = Math.round((calorieTargetKcal * 0.25) / 9);
+  const fatCalories = calorieTargetKcal * 0.25;
+  const fatTargetG = Math.round(fatCalories / 9);
   const remainingCalories =
-    calorieTargetKcal - proteinTargetG * 4 - fatTargetG * 9;
+    calorieTargetKcal - proteinTargetG * 4 - fatCalories;
 
   if (remainingCalories < 0) {
     throw new RangeError(
@@ -178,6 +219,8 @@ export function calculateNutritionTargets(
   }
 
   return {
+    bmrCaloriesKcal,
+    activityFactor,
     maintenanceCaloriesKcal,
     calorieTargetKcal,
     proteinTargetG,
@@ -187,61 +230,58 @@ export function calculateNutritionTargets(
   };
 }
 
-function estimateAdultEnergyRequirement({
+function estimateMifflinStJeorBmr({
   ageYears,
   sexForEquation,
   heightCm,
   currentWeightKg,
-  activityLevel,
 }: NutritionTargetInputs): number {
-  const level = ACTIVITY_LEVEL_INDEX[activityLevel];
-
-  if (sexForEquation === "female") {
-    const intercepts = [584.9, 575.77, 710.25, 511.83];
-    const heightCoefficients = [5.72, 6.6, 6.54, 9.07];
-    const weightCoefficients = [11.71, 12.14, 12.34, 12.56];
-    return (
-      intercepts[level] -
-      7.01 * ageYears +
-      heightCoefficients[level] * heightCm +
-      weightCoefficients[level] * currentWeightKg
-    );
-  }
-
-  const intercepts = [753.07, 581.47, 1004.82, -517.88];
-  const heightCoefficients = [6.5, 8.3, 6.52, 15.61];
-  const weightCoefficients = [14.1, 14.94, 15.91, 19.11];
   return (
-    intercepts[level] -
-    10.83 * ageYears +
-    heightCoefficients[level] * heightCm +
-    weightCoefficients[level] * currentWeightKg
+    10 * currentWeightKg +
+    6.25 * heightCm -
+    5 * ageYears +
+    (sexForEquation === "male" ? 5 : -161)
   );
 }
 
-const ACTIVITY_LEVEL_INDEX: Record<NutritionActivityLevel, number> = {
-  sedentary: 0,
-  low_active: 1,
-  active: 2,
-  very_active: 3,
+export const NUTRITION_ACTIVITY_FACTORS: Readonly<
+  Record<NutritionActivityLevel, number>
+> = {
+  sedentary: 1.2,
+  low_active: 1.375,
+  active: 1.55,
+  very_active: 1.725,
+  extra_active: 1.9,
 };
 
 function validateInputs(input: NutritionTargetInputs): void {
-  if (!Number.isInteger(input.ageYears) || input.ageYears < 19) {
+  if (!Number.isInteger(input.ageYears) || input.ageYears < 19 || input.ageYears > 120) {
     throw new RangeError(
       "Automatic nutrition targets currently support adults aged 19 and older.",
     );
   }
-  if (!Number.isFinite(input.heightCm) || input.heightCm <= 0) {
-    throw new RangeError("Height must be a positive number of centimeters.");
+  if (
+    !Number.isFinite(input.heightCm) ||
+    input.heightCm < MIN_HEIGHT_CM ||
+    input.heightCm > MAX_HEIGHT_CM
+  ) {
+    throw new RangeError(
+      `Height must be between ${MIN_HEIGHT_CM} and ${MAX_HEIGHT_CM} centimeters.`,
+    );
   }
-  if (!Number.isFinite(input.currentWeightKg) || input.currentWeightKg <= 0) {
-    throw new RangeError("Weight must be a positive number of kilograms.");
+  if (
+    !Number.isFinite(input.currentWeightKg) ||
+    input.currentWeightKg < MIN_WEIGHT_KG ||
+    input.currentWeightKg > MAX_WEIGHT_KG
+  ) {
+    throw new RangeError(
+      `Weight must be between ${MIN_WEIGHT_KG} and ${MAX_WEIGHT_KG} kilograms.`,
+    );
   }
   if (input.sexForEquation !== "female" && input.sexForEquation !== "male") {
     throw new RangeError("Select the sex used by the energy equation.");
   }
-  if (!(input.activityLevel in ACTIVITY_LEVEL_INDEX)) {
+  if (!(input.activityLevel in NUTRITION_ACTIVITY_FACTORS)) {
     throw new RangeError("Select a valid activity level.");
   }
   if (!Number.isFinite(CALORIE_ADJUSTMENT_PERCENT[input.approach])) {
@@ -252,11 +292,11 @@ function validateInputs(input: NutritionTargetInputs): void {
   }
 }
 
-function roundToNearestTen(value: number): number {
+function roundCalories(value: number): number {
   if (!Number.isFinite(value) || value <= 0) {
     throw new RangeError(
       "These details do not produce a valid calorie estimate. Review the inputs or enter targets manually.",
     );
   }
-  return Math.round(value / 10) * 10;
+  return Math.round(value);
 }

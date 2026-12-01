@@ -235,18 +235,21 @@ export async function completeOnboarding(
 
   for (let step = 1; step <= 5; step++) {
     await expect(page.getByText(new RegExp(`step ${step} of 6`, "i"))).toBeVisible();
+    if (step === 1) {
+      await page.getByRole("button", { name: /metric/i }).click();
+    }
     if (step === 2 && options.currency) {
       await page.getByLabel(/reporting currency/i).selectOption(options.currency);
     }
     if (step === 3) {
-      await page.getByRole("button", { name: /build muscle/i }).click();
+      await page.getByRole("button", { name: /^build muscle\b/i }).click();
       await page.getByRole("button", { name: /steady gain/i }).click();
     }
     if (step === 4) {
       await page.getByLabel(/^age/i).fill("30");
       await page.getByRole("button", { name: /^male$/i }).click();
-      await page.getByLabel(/^height/i).fill("71");
-      await page.getByLabel(/^current weight/i).fill("176.4");
+      await page.getByRole("spinbutton", { name: /^height cm$/i }).fill("180");
+      await page.getByRole("spinbutton", { name: /^current weight kg$/i }).fill("80");
     }
     if (step === 5) {
       await page.getByRole("button", { name: /^active\b/i }).click();
