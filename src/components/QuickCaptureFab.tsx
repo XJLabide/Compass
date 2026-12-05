@@ -21,6 +21,7 @@ import {
   Wallet,
   X,
 } from "lucide-react";
+import { usePathname } from "next/navigation";
 
 import { useUserData } from "@/lib/data/UserDataProvider";
 import { useActiveDay } from "@/lib/day/ActiveDayProvider";
@@ -59,6 +60,7 @@ const MOOD_LABELS: Record<number, string> = {
 };
 
 export default function QuickCaptureFab() {
+  const pathname = usePathname();
   const { uid, profile, effectiveProfile } = useUserData();
   const {
     activeDate: today,
@@ -89,7 +91,7 @@ export default function QuickCaptureFab() {
 
   useBodyScrollLock(open);
 
-  if (!uid) return null;
+  if (!uid || pathname === "/money") return null;
 
   return (
     <>

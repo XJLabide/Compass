@@ -661,6 +661,8 @@ export interface BudgetDoc {
   mode: BudgetMode;
   /** Budget amount in minor units of the currency (e.g. cents). */
   amountMinor: number;
+  /** Per-category spending limits in minor units, scoped to this budget period. */
+  categoryBudgetsMinor?: Record<string, number>;
   /** ISO 4217 currency code, e.g. "USD", "PHP". */
   currency: string;
   /** Client-computed `YYYY-MM-DD` start of this budget period. */

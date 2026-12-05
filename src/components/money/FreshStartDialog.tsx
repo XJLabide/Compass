@@ -31,6 +31,7 @@ interface FreshStartDialogProps {
   hideAmounts: boolean;
   budgets: BudgetRow[];
   activeBudget: BudgetRow | null;
+  defaultCategoryBudgets?: Record<string, number>;
   onClose: () => void;
   onComplete: () => void;
 }
@@ -66,6 +67,7 @@ export default function FreshStartDialog({
   hideAmounts,
   budgets,
   activeBudget,
+  defaultCategoryBudgets,
   onClose,
   onComplete,
 }: FreshStartDialogProps) {
@@ -186,6 +188,14 @@ export default function FreshStartDialog({
       const batch = writeBatch(getFirebaseDb());
       const now = serverTimestamp();
       const previousEndDate = addDays(startDate, -1);
+      const inheritedCategoryBudgets = activeBudget?.data.categoryBudgetsMinor ?? defaultCategoryBudgets;
+      const categoryBudgetsMinor = inheritedCategoryBudgets
+        ? Object.fromEntries(
+            Object.entries(inheritedCategoryBudgets).filter(
+              ([categoryId, amount]) => categoryId !== "__monthly_total" && Number.isFinite(amount) && amount > 0,
+            ),
+          )
+        : undefined;
 
       for (const budget of budgets) {
         if (!budget.data.active) continue;
@@ -207,6 +217,7 @@ export default function FreshStartDialog({
         startDate,
         endDate,
         active: true,
+        ...(inheritedCategoryBudgets ? { categoryBudgetsMinor: categoryBudgetsMinor ?? {} } : {}),
         createdAt: now,
         updatedAt: now,
       } as BudgetDoc);

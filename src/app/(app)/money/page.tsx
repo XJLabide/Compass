@@ -13,8 +13,6 @@ import {
   where,
 } from "firebase/firestore";
 import {
-  ArrowDownRight,
-  ArrowUpRight,
   CalendarDays,
   TrendingUp,
   Wallet,
@@ -37,21 +35,15 @@ import {
 import type { BudgetDoc, ExpenseDoc } from "@/lib/db/types";
 import Skeleton from "@/components/ui/Skeleton";
 import StartDayPrompt from "@/components/day/StartDayPrompt";
-import RecurringFeesSection, {
-  type RecurringSummary,
-} from "@/components/money/RecurringFeesSection";
+import RecurringFeesSection from "@/components/money/RecurringFeesSection";
 import FreshStartDialog from "@/components/money/FreshStartDialog";
-import { displayCategory, listExpenseCategories } from "@/lib/money/categories";
+import CategoryBudgetSection from "@/components/money/CategoryBudgetSection";
+import { listExpenseCategories } from "@/lib/money/categories";
 import PortfolioTab from "@/components/money/PortfolioTab";
 import BalancesTab from "@/components/money/BalancesTab";
 import TransactionRow from "@/components/money/TransactionRow";
 import { formatCurrencyAmount, getCurrencySymbol } from "@/lib/money/currency";
 
-const EMPTY_RECURRING_SUMMARY: RecurringSummary = {
-  monthlyCommitted: 0,
-  activeCount: 0,
-  dueSoonCount: 0,
-};
 const WRITE_ACK_GUARD_MS = 1200;
 const TRANSACTION_LOAD_TIMEOUT_MS = 10_000;
 
@@ -92,11 +84,14 @@ function addDays(localDate: string, days: number): string {
   return date.toISOString().slice(0, 10);
 }
 
-function diffDaysInclusive(startDate: string, endDate: string): number {
-  const start = new Date(`${startDate}T00:00:00Z`).getTime();
-  const end = new Date(`${endDate}T00:00:00Z`).getTime();
-  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return 0;
-  return Math.floor((end - start) / 86_400_000) + 1;
+function formatShortDate(localDate: string): string {
+  const [year, month, day] = localDate.split("-").map(Number);
+  if (!year || !month || !day) return localDate;
+  return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
 }
 
 function defaultBudgetName(mode: BudgetMode, startDate: string, endDate: string): string {
@@ -112,7 +107,7 @@ export default function FinancePage() {
   const currentMonthStart = useMemo(() => monthStartFor(today), [today]);
   const currentMonthEnd = useMemo(() => monthEndFor(today), [today]);
 
-  const [activeTab, setActiveTab] = useState<"spending" | "accounts" | "investments">("spending");
+  const [activeTab, setActiveTab] = useState<"spending" | "budget" | "accounts" | "investments">("spending");
   const [hideAmounts, setHideAmounts] = useState<boolean>(() => {
     if (typeof window === "undefined") return false;
     return localStorage.getItem("compass_finances_privacy_mode") === "true";
@@ -142,7 +137,6 @@ export default function FinancePage() {
   const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null);
   const [deletedExpense, setDeletedExpense] = useState<ExpenseRow | null>(null);
   const [transactionReloadKey, setTransactionReloadKey] = useState(0);
-  const [recurringSummary, setRecurringSummary] = useState<RecurringSummary>(EMPTY_RECURRING_SUMMARY);
   const [adding, setAdding] = useState(false);
   const [savingBudget, setSavingBudget] = useState(false);
   const [budgetFormOpen, setBudgetFormOpen] = useState(false);
@@ -182,6 +176,10 @@ export default function FinancePage() {
     setBudgetStartDate(currentMonthStart);
     setBudgetEndDate(currentMonthEnd);
   }, [budgetMode, currentMonthEnd, currentMonthStart]);
+
+  useEffect(() => {
+    if (!editingExpenseId) setEntryDate(today);
+  }, [editingExpenseId, today]);
 
   useEffect(() => {
     setBudgets(null);
@@ -241,15 +239,13 @@ export default function FinancePage() {
     };
   }, [uid, periodEnd, periodStart, transactionReloadKey]);
 
-  const { periodIncomeMinor, periodExpenseMinor } = useMemo(() => {
-    if (!rows) return { periodIncomeMinor: 0, periodExpenseMinor: 0 };
-    let inc = 0;
+  const periodExpenseMinor = useMemo(() => {
+    if (!rows) return 0;
     let exp = 0;
     for (const r of rows) {
-      if (r.data.kind === "income") inc += r.data.amountMinor;
-      else exp += r.data.amountMinor;
+      if (r.data.kind === "expense") exp += r.data.amountMinor;
     }
-    return { periodIncomeMinor: inc, periodExpenseMinor: exp };
+    return exp;
   }, [rows]);
 
   const spendByCategory = useMemo(() => {
@@ -264,21 +260,9 @@ export default function FinancePage() {
     return map;
   }, [rows]);
 
-  const categoryBreakdown = useMemo(
-    () =>
-      Array.from(spendByCategory.entries())
-        .map(([categoryId, spentMinor]) => ({ categoryId, spentMinor }))
-        .sort((a, b) => b.spentMinor - a.spentMinor),
-    [spendByCategory],
-  );
-
   const budgetAmountMinor = activeBudget?.data.amountMinor ?? 0;
   const budgetRemainingMinor = Math.max(0, budgetAmountMinor - periodExpenseMinor);
   const budgetOverMinor = Math.max(0, periodExpenseMinor - budgetAmountMinor);
-  const rawDaysLeft = diffDaysInclusive(today, periodEnd);
-  const daysLeft = activeBudget ? rawDaysLeft : diffDaysInclusive(today, currentMonthEnd);
-  const safePerDayMinor =
-    activeBudget && rawDaysLeft > 0 ? Math.floor(budgetRemainingMinor / rawDaysLeft) : 0;
   const spentPercent =
     budgetAmountMinor > 0 ? Math.min(100, Math.round((periodExpenseMinor / budgetAmountMinor) * 100)) : 0;
 
@@ -532,72 +516,6 @@ export default function FinancePage() {
         </p>
       </div>
 
-      {/* Spending Overview */}
-      <div className="rounded-xl border border-border bg-neutral-900/40 p-4 sm:p-5">
-        <div className="grid gap-4 lg:grid-cols-[1.2fr_1fr] lg:items-center">
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
-              <CalendarDays className="h-4 w-4 text-accent" />
-              <span>
-                {activeBudget
-                  ? `${activeBudget.data.mode === "monthly" ? "Monthly" : "Allowance"} budget`
-                  : "No active budget"}
-              </span>
-              <span>{periodStart} to {periodEnd}</span>
-            </div>
-            <div>
-              <p className="text-xs text-muted">Left to spend</p>
-              <h2 className="mt-1 text-3xl font-extrabold tracking-tight text-neutral-100 sm:text-4xl">
-                {activeBudget
-                  ? formatMoney(budgetRemainingMinor, userCurrency, hideAmounts)
-                  : formatMoney(0, userCurrency, hideAmounts)}
-              </h2>
-              {activeBudget && budgetOverMinor > 0 ? (
-                <p className="mt-1 text-xs font-semibold text-rose-400">
-                  Over budget by {formatMoney(budgetOverMinor, userCurrency, hideAmounts)}
-                </p>
-              ) : (
-                <p className="mt-1 text-xs text-muted">
-                  {activeBudget
-                    ? `${formatMoney(safePerDayMinor, userCurrency, hideAmounts)} safe per day`
-                    : "Set a monthly budget or an allowance cycle to start tracking."}
-                </p>
-              )}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-4">
-            <div className="rounded-lg border border-border bg-neutral-950/30 p-3">
-              <p className="text-xs text-muted">Spent</p>
-              <p className="mt-1 text-base font-bold text-rose-300">
-                {formatMoney(periodExpenseMinor, userCurrency, hideAmounts)}
-              </p>
-            </div>
-            <div className="rounded-lg border border-border bg-neutral-950/30 p-3">
-              <p className="text-xs text-muted">Budget</p>
-              <p className="mt-1 text-base font-bold text-neutral-100">
-                {formatMoney(budgetAmountMinor, userCurrency, hideAmounts)}
-              </p>
-            </div>
-            <div className="rounded-lg border border-border bg-neutral-950/30 p-3">
-              <p className="text-xs text-muted">Days left</p>
-              <p className="mt-1 text-base font-bold text-neutral-100">
-                {activeBudget ? Math.max(0, daysLeft) : 0}
-              </p>
-            </div>
-            <div className="rounded-lg border border-border bg-neutral-950/30 p-3">
-              <p className="text-xs text-muted">Fixed/mo</p>
-              <p className="mt-1 text-base font-bold text-neutral-100">
-                {formatMoney(recurringSummary.monthlyCommitted, userCurrency, hideAmounts)}
-              </p>
-            </div>
-          </div>
-        </div>
-        <div className="mt-4 h-2 overflow-hidden rounded bg-neutral-800">
-          <div className="h-full bg-accent transition-[width]" style={{ width: `${spentPercent}%` }} />
-        </div>
-      </div>
-
       {/* Finance Tabs */}
       <div className="flex border-b border-border/60 overflow-x-auto whitespace-nowrap scrollbar-none">
         <button
@@ -611,6 +529,18 @@ export default function FinancePage() {
         >
           <DollarSign className="h-4 w-4" />
           Spending
+        </button>
+        <button
+          onClick={() => setActiveTab("budget")}
+          className={clsx(
+            "flex items-center gap-1.5 border-b-2 px-3 sm:px-4 py-2.5 text-xs font-semibold transition shrink-0",
+            activeTab === "budget"
+              ? "border-accent text-accent"
+              : "border-transparent text-muted hover:text-neutral-200",
+          )}
+        >
+          <CalendarDays className="h-4 w-4" />
+          Budget
         </button>
         <button
           onClick={() => setActiveTab("accounts")}
@@ -657,41 +587,81 @@ export default function FinancePage() {
         <StartDayPrompt scope="spending entries" />
       ) : null}
 
-      {activeTab === "spending" && hasActiveDay && (
+      {activeTab === "budget" && (
         <div className="space-y-6">
           <div className="rounded-xl border border-border bg-neutral-900/40 p-4">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-              <div>
-                <h3 className="text-sm font-semibold text-neutral-100">Active Budget</h3>
-                <p className="mt-1 text-xs text-muted">
-                  {activeBudget
-                    ? `${activeBudget.data.name} tracks spending from ${activeBudget.data.startDate} to ${activeBudget.data.endDate}.`
-                    : "Choose allowance-cycle for a specific allowance, or monthly for a calendar budget."}
-                </p>
-              </div>
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+              {activeBudget ? (
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+                    <CalendarDays aria-hidden="true" className="h-4 w-4 text-accent" />
+                    <span>{activeBudget.data.mode === "monthly" ? "Monthly" : "Allowance cycle"}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{formatShortDate(activeBudget.data.startDate)} to {formatShortDate(activeBudget.data.endDate)}</span>
+                  </div>
+                  <p className="mt-3 text-xs text-muted">Left to spend</p>
+                  <h2 className="mt-0.5 text-3xl font-extrabold tracking-tight text-neutral-100 sm:text-4xl">
+                    {budgetOverMinor > 0
+                      ? `Over by ${formatMoney(budgetOverMinor, userCurrency, hideAmounts)}`
+                      : `${formatMoney(budgetRemainingMinor, userCurrency, hideAmounts)} left`}
+                  </h2>
+                  <p className="mt-1 text-xs text-muted">
+                    {formatMoney(periodExpenseMinor, userCurrency, hideAmounts)} spent of {formatMoney(budgetAmountMinor, userCurrency, hideAmounts)}
+                    <span className="mx-1.5" aria-hidden="true">·</span>
+                    Resets {formatShortDate(activeBudget.data.endDate)}
+                  </p>
+                </div>
+              ) : (
+                <div>
+                  <h3 className="text-sm font-semibold text-neutral-100">Budget period</h3>
+                  <p className="mt-1 text-xs text-muted">
+                    Set a monthly budget or an allowance cycle, then assign limits to categories.
+                  </p>
+                </div>
+              )}
               <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFreshStartNotice(null);
-                    setFreshStartOpen(true);
-                  }}
-                  disabled={budgets === null}
-                  className="inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-neutral-800 px-3 py-2 text-xs font-semibold text-neutral-100 transition hover:border-neutral-600 disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  Start Fresh
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setBudgetFormOpen((prev) => !prev)}
-                  className="inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-neutral-800 px-3 py-2 text-xs font-semibold text-neutral-100 transition hover:border-neutral-600"
-                >
-                  <Pencil className="h-4 w-4" />
-                  {activeBudget ? "Edit Budget" : "Set Budget"}
-                </button>
+                {activeBudget ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFreshStartNotice(null);
+                      setFreshStartOpen(true);
+                    }}
+                    disabled={budgets === null}
+                    className="inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-neutral-800 px-3 py-2 text-xs font-semibold text-neutral-100 transition hover:border-neutral-600 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Start Fresh
+                  </button>
+                ) : null}
+                {activeBudget ? (
+                  <button
+                    type="button"
+                    onClick={() => setBudgetFormOpen((prev) => !prev)}
+                    className="inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-neutral-800 px-3 py-2 text-xs font-semibold text-neutral-100 transition hover:border-neutral-600"
+                  >
+                    <Pencil className="h-4 w-4" />
+                    {budgetFormOpen ? "Close editor" : "Edit budget"}
+                  </button>
+                ) : null}
               </div>
             </div>
+
+            {activeBudget ? (
+              <div
+                role="progressbar"
+                aria-label="Budget spent"
+                aria-valuemin={0}
+                aria-valuemax={budgetAmountMinor}
+                aria-valuenow={Math.min(periodExpenseMinor, budgetAmountMinor)}
+                className="mt-4 h-2 overflow-hidden rounded-full bg-neutral-800"
+              >
+                <div
+                  className={`h-full rounded-full transition-[width] ${budgetOverMinor > 0 ? "bg-rose-400" : "bg-accent"}`}
+                  style={{ width: `${spentPercent}%` }}
+                />
+              </div>
+            ) : null}
 
             {freshStartNotice ? (
               <p role="status" className="mt-4 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
@@ -772,35 +742,95 @@ export default function FinancePage() {
             )}
           </div>
 
-          {/* Period Cash Flow Summaries */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="rounded-xl border border-border bg-neutral-900/40 p-4 flex items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
-                <ArrowDownRight className="h-5 w-5" />
-              </div>
-              <div>
-                <span className="text-xs text-muted">Income (This Period)</span>
-                <p className="text-xl font-bold text-emerald-400">
-                  {formatMoney(periodIncomeMinor, userCurrency, hideAmounts)}
-                </p>
-              </div>
-            </div>
+          <CategoryBudgetSection
+            uid={uid}
+            activeBudget={activeBudget}
+            profile={profile}
+            spendByCategory={spendByCategory}
+            currency={userCurrency}
+            hideAmounts={hideAmounts}
+          />
+        </div>
+      )}
 
-            <div className="rounded-xl border border-border bg-neutral-900/40 p-4 flex items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-400">
-                <ArrowUpRight className="h-5 w-5" />
+      {activeTab === "spending" && hasActiveDay && (
+        <div className="space-y-6">
+          <section className="rounded-xl border border-border bg-neutral-900/40 p-4 sm:p-5">
+            {activeBudget ? (
+              <>
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+                      <CalendarDays aria-hidden="true" className="h-4 w-4 text-accent" />
+                      <span>{activeBudget.data.mode === "monthly" ? "Monthly" : "Allowance cycle"}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{formatShortDate(activeBudget.data.startDate)} to {formatShortDate(activeBudget.data.endDate)}</span>
+                    </div>
+                    <p className="mt-3 text-xs text-muted">Left to spend</p>
+                    <h2 className="mt-0.5 text-3xl font-extrabold tracking-tight text-neutral-100 sm:text-4xl">
+                      {budgetOverMinor > 0
+                        ? `Over by ${formatMoney(budgetOverMinor, userCurrency, hideAmounts)}`
+                        : `${formatMoney(budgetRemainingMinor, userCurrency, hideAmounts)} left`}
+                    </h2>
+                    <p className="mt-1 text-xs text-muted">
+                      {formatMoney(periodExpenseMinor, userCurrency, hideAmounts)} spent of {formatMoney(budgetAmountMinor, userCurrency, hideAmounts)}
+                      <span className="mx-1.5" aria-hidden="true">·</span>
+                      Resets {formatShortDate(activeBudget.data.endDate)}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 flex-col gap-2 sm:items-end">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("budget")}
+                      className="inline-flex h-9 items-center justify-center rounded-lg border border-border bg-neutral-800 px-3 text-xs font-semibold text-neutral-100 transition hover:border-neutral-600"
+                    >
+                      Edit budget
+                    </button>
+                    <a
+                      href="#cashflow-entry"
+                      className="inline-flex h-9 items-center justify-center rounded-lg bg-accent px-3 text-xs font-semibold text-accent-foreground transition hover:opacity-90"
+                    >
+                      Log expense
+                    </a>
+                  </div>
+                </div>
+                <div
+                  role="progressbar"
+                  aria-label="Budget spent"
+                  aria-valuemin={0}
+                  aria-valuemax={budgetAmountMinor}
+                  aria-valuenow={Math.min(periodExpenseMinor, budgetAmountMinor)}
+                  className="mt-4 h-2 overflow-hidden rounded-full bg-neutral-800"
+                >
+                  <div
+                    className={`h-full rounded-full transition-[width] ${budgetOverMinor > 0 ? "bg-rose-400" : "bg-accent"}`}
+                    style={{ width: `${spentPercent}%` }}
+                  />
+                </div>
+              </>
+            ) : (
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <p className="text-xs font-medium text-muted">No budget period yet</p>
+                  <h2 className="mt-1 text-lg font-semibold text-neutral-100">Set a budget to see what you have left.</h2>
+                  <p className="mt-1 text-xs text-muted">Your income and expense entries will still be saved.</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab("budget");
+                    setBudgetFormOpen(true);
+                  }}
+                  className="inline-flex h-10 items-center justify-center rounded-lg bg-accent px-4 text-xs font-semibold text-accent-foreground transition hover:opacity-90"
+                >
+                  Create budget
+                </button>
               </div>
-              <div>
-                <span className="text-xs text-muted">Expenses (This Period)</span>
-                <p className="text-xl font-bold text-rose-400">
-                  {formatMoney(periodExpenseMinor, userCurrency, hideAmounts)}
-                </p>
-              </div>
-            </div>
-          </div>
+            )}
+          </section>
 
           {/* Quick Expense/Income Entry Form */}
-          <div className="rounded-xl border border-border bg-neutral-900/40 p-4 space-y-4">
+          <div id="cashflow-entry" className="scroll-mt-4 rounded-xl border border-border bg-neutral-900/40 p-4 space-y-4">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <h3 className="text-sm font-semibold text-neutral-100">
                 {editingExpenseId ? "Edit Cash Flow Entry" : "Log Cash Flow Entry"}
@@ -971,49 +1001,11 @@ export default function FinancePage() {
             )}
           </div>
 
-          <div className="rounded-xl border border-border bg-neutral-900/40 p-4">
-            <div className="flex items-center justify-between gap-3">
-              <h3 className="text-sm font-semibold text-neutral-100">Spending by Category</h3>
-              <span className="text-xs text-muted">
-                {categoryBreakdown.length} {categoryBreakdown.length === 1 ? "category" : "categories"}
-              </span>
-            </div>
-
-            {categoryBreakdown.length === 0 ? (
-              <div className="mt-4 rounded-lg border border-border/50 p-4 text-xs text-muted">
-                No expense categories yet for this budget period.
-              </div>
-            ) : (
-              <div className="mt-4 space-y-3">
-                {categoryBreakdown.map(({ categoryId, spentMinor }) => {
-                  const share =
-                    periodExpenseMinor > 0 ? Math.round((spentMinor / periodExpenseMinor) * 100) : 0;
-                  return (
-                    <div key={categoryId} className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-3 text-xs">
-                        <span className="font-medium text-neutral-200">
-                          {displayCategory(categoryId)}
-                        </span>
-                        <span className="text-muted">
-                          {formatMoney(spentMinor, userCurrency, hideAmounts)}
-                        </span>
-                      </div>
-                      <div className="h-1.5 overflow-hidden rounded bg-neutral-800">
-                        <div className="h-full bg-neutral-500" style={{ width: `${share}%` }} />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
           <RecurringFeesSection
             uid={uid}
             profile={profile}
             currency={userCurrency}
             today={today}
-            onSummaryChange={setRecurringSummary}
           />
         </div>
       )}
@@ -1026,6 +1018,7 @@ export default function FinancePage() {
           hideAmounts={hideAmounts}
           budgets={budgets}
           activeBudget={activeBudget}
+          defaultCategoryBudgets={profile?.budgets}
           onClose={() => setFreshStartOpen(false)}
           onComplete={() => {
             setFreshStartOpen(false);

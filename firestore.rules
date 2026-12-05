@@ -182,6 +182,7 @@ service cloud.firestore {
       return data.name is string && data.name.size() > 0 && data.name.size() <= 200
         && data.mode in ['allowance', 'monthly']
         && data.amountMinor is int && data.amountMinor >= 0 && data.amountMinor <= 100000000
+        && (!('categoryBudgetsMinor' in data) || data.categoryBudgetsMinor is map)
         && data.currency is string && data.currency.size() == 3
         && data.startDate is string
         && data.endDate is string
