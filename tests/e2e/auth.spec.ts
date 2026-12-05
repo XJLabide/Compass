@@ -1,11 +1,54 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import {
   clearEmulators,
   completeOnboarding,
+  signInAs,
   signInWithoutOnboarding,
   signIn,
   readFirestoreFields,
 } from "./fixtures/auth";
+
+async function seedPrivateGoalAndCalendar(page: Page, uid: string, label: string) {
+  const base =
+    `http://127.0.0.1:8281/v1/projects/demo-compass-e2e/databases/p-tracker/documents/users/${uid}`;
+  const timestamp = new Date().toISOString();
+  const goalResponse = await page.request.patch(`${base}/goals/private-goal`, {
+    headers: { Authorization: "Bearer owner" },
+    data: {
+      fields: {
+        title: { stringValue: `${label} private goal` },
+        area: { stringValue: "fitness" },
+        state: { stringValue: "active" },
+        status: { stringValue: "needs_data" },
+        priorityRank: { integerValue: "0" },
+        supportingMetrics: { arrayValue: { values: [] } },
+        milestones: { arrayValue: { values: [] } },
+        createdAt: { timestampValue: timestamp },
+        updatedAt: { timestampValue: timestamp },
+      },
+    },
+  });
+  expect(goalResponse.ok()).toBeTruthy();
+
+  const calendarResponse = await page.request.patch(
+    `${base}/calendarItems/private-event`,
+    {
+      headers: { Authorization: "Bearer owner" },
+      data: {
+        fields: {
+          type: { stringValue: "event" },
+          title: { stringValue: `${label} private event` },
+          active: { booleanValue: true },
+          recurrence: { stringValue: "none" },
+          date: { stringValue: new Date().toISOString().slice(0, 10) },
+          createdAt: { timestampValue: timestamp },
+          updatedAt: { timestampValue: timestamp },
+        },
+      },
+    },
+  );
+  expect(calendarResponse.ok()).toBeTruthy();
+}
 
 test.beforeEach(async () => {
   await clearEmulators();
@@ -90,4 +133,89 @@ test("signed-in user can complete onboarding", async ({ page }) => {
 
   await page.goto("/money");
   await expect(page.getByText("$0.00").first()).toBeVisible();
+});
+
+test("onboarding reports a stalled save and can retry after reconnecting", async ({ page, context }) => {
+  await signInWithoutOnboarding(page, `onboarding-offline-${Date.now()}@compass.test`);
+  await expect(page.getByText(/step 1 of 6/i)).toBeVisible({ timeout: 10_000 });
+  await page.getByRole("button", { name: /metric/i }).click();
+  await page.getByRole("button", { name: /^next$/i }).click();
+  await page.getByRole("button", { name: /^next$/i }).click();
+  await page.getByRole("button", { name: /^build muscle\b/i }).click();
+  await page.getByRole("button", { name: /steady gain/i }).click();
+  await page.getByRole("button", { name: /^next$/i }).click();
+  await page.getByLabel(/^age/i).fill("30");
+  await page.getByRole("button", { name: /^male$/i }).click();
+  await page.getByRole("spinbutton", { name: /^height cm$/i }).fill("180");
+  await page.getByRole("spinbutton", { name: /^current weight kg$/i }).fill("80");
+  await page.getByRole("button", { name: /^next$/i }).click();
+  await page.getByRole("button", { name: /^active\b/i }).click();
+  await page.getByRole("button", { name: /^next$/i }).click();
+  await expect(page.getByText(/step 6 of 6/i)).toBeVisible();
+
+  await context.setOffline(true);
+  await page.getByRole("button", { name: /start today/i }).click();
+  await expect(
+    page.getByRole("alert").filter({ hasText: /taking too long/i }),
+  ).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("button", { name: /start today/i })).toBeEnabled();
+
+  await context.setOffline(false);
+  await page.getByRole("button", { name: /start today/i }).click();
+  await expect(page.getByText(/welcome to compass/i)).not.toBeVisible({ timeout: 15_000 });
+});
+
+test("delete everything shows a visible error when Firestore stalls", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/settings");
+  await page.getByRole("button", { name: /delete everything/i }).click();
+  const dialog = page.getByRole("dialog", { name: /delete everything\?/i });
+  await expect(dialog).toBeVisible();
+
+  await page.route(
+    (url) => url.hostname === "127.0.0.1" && url.port === "8281",
+    () => new Promise<void>(() => undefined),
+  );
+  await dialog.getByRole("button", { name: /yes, delete it all/i }).click();
+
+  await expect(dialog.getByRole("button", { name: /working/i })).toBeVisible();
+  await expect(dialog.getByRole("alert").filter({ hasText: /timed out/i })).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(dialog.getByRole("button", { name: /yes, delete it all/i })).toBeEnabled();
+});
+
+test("a different account cannot see another user's goals or calendar data", async ({ page }) => {
+  const firstUid = await signInAs(page, `owner-${Date.now()}@compass.test`);
+  await seedPrivateGoalAndCalendar(page, firstUid, "First account");
+
+  await page.goto("/settings");
+  await page.getByRole("button", { name: /sign out/i }).click();
+  await expect(page).toHaveURL(/\/login/);
+  const secondUid = await signInAs(page, `new-owner-${Date.now()}@compass.test`);
+  expect(secondUid).not.toBe(firstUid);
+
+  await page.goto("/goals");
+  await expect(page.getByRole("heading", { name: "Goals" })).toBeVisible();
+  await expect(page.getByText("First account private goal")).toHaveCount(0);
+  expect(await readFirestoreFields(page, `users/${secondUid}/goals/private-goal`)).toBeNull();
+  expect(
+    await readFirestoreFields(page, `users/${secondUid}/calendarItems/private-event`),
+  ).toBeNull();
+});
+
+test("delete everything removes goals and calendar items too", async ({ page }) => {
+  const uid = await signInAs(page, `delete-all-${Date.now()}@compass.test`);
+  await seedPrivateGoalAndCalendar(page, uid, "Wipe test");
+
+  await page.goto("/settings");
+  await page.getByRole("button", { name: /delete everything/i }).click();
+  const dialog = page.getByRole("dialog", { name: /delete everything\?/i });
+  await dialog.getByRole("button", { name: /yes, delete it all/i }).click();
+  await expect(page).toHaveURL(/\/login/);
+
+  expect(await readFirestoreFields(page, `users/${uid}/goals/private-goal`)).toBeNull();
+  expect(
+    await readFirestoreFields(page, `users/${uid}/calendarItems/private-event`),
+  ).toBeNull();
 });

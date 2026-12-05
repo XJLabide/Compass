@@ -40,6 +40,7 @@ import StartDayPrompt from "@/components/day/StartDayPrompt";
 import RecurringFeesSection, {
   type RecurringSummary,
 } from "@/components/money/RecurringFeesSection";
+import FreshStartDialog from "@/components/money/FreshStartDialog";
 import { displayCategory, listExpenseCategories } from "@/lib/money/categories";
 import PortfolioTab from "@/components/money/PortfolioTab";
 import BalancesTab from "@/components/money/BalancesTab";
@@ -145,6 +146,8 @@ export default function FinancePage() {
   const [adding, setAdding] = useState(false);
   const [savingBudget, setSavingBudget] = useState(false);
   const [budgetFormOpen, setBudgetFormOpen] = useState(false);
+  const [freshStartOpen, setFreshStartOpen] = useState(false);
+  const [freshStartNotice, setFreshStartNotice] = useState<string | null>(null);
   const [budgetMode, setBudgetMode] = useState<BudgetMode>("allowance");
   const [budgetAmount, setBudgetAmount] = useState("");
   const [budgetStartDate, setBudgetStartDate] = useState(today);
@@ -666,15 +669,35 @@ export default function FinancePage() {
                     : "Choose allowance-cycle for a specific allowance, or monthly for a calendar budget."}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setBudgetFormOpen((prev) => !prev)}
-                className="inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-neutral-800 px-3 py-2 text-xs font-semibold text-neutral-100 transition hover:border-neutral-600"
-              >
-                <Pencil className="h-4 w-4" />
-                {activeBudget ? "Edit Budget" : "Set Budget"}
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFreshStartNotice(null);
+                    setFreshStartOpen(true);
+                  }}
+                  disabled={budgets === null}
+                  className="inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-neutral-800 px-3 py-2 text-xs font-semibold text-neutral-100 transition hover:border-neutral-600 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Start Fresh
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBudgetFormOpen((prev) => !prev)}
+                  className="inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-neutral-800 px-3 py-2 text-xs font-semibold text-neutral-100 transition hover:border-neutral-600"
+                >
+                  <Pencil className="h-4 w-4" />
+                  {activeBudget ? "Edit Budget" : "Set Budget"}
+                </button>
+              </div>
             </div>
+
+            {freshStartNotice ? (
+              <p role="status" className="mt-4 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
+                {freshStartNotice}
+              </p>
+            ) : null}
 
             {budgetError ? (
               <div className="mt-4 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-300">
@@ -994,6 +1017,22 @@ export default function FinancePage() {
           />
         </div>
       )}
+
+      {freshStartOpen && budgets ? (
+        <FreshStartDialog
+          uid={uid}
+          today={today}
+          userCurrency={userCurrency}
+          hideAmounts={hideAmounts}
+          budgets={budgets}
+          activeBudget={activeBudget}
+          onClose={() => setFreshStartOpen(false)}
+          onComplete={() => {
+            setFreshStartOpen(false);
+            setFreshStartNotice("Fresh start saved. Your previous transactions remain in history.");
+          }}
+        />
+      ) : null}
 
     </section>
   );

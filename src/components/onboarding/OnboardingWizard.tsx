@@ -20,7 +20,6 @@ import {
   Ruler,
   Target,
   User as UserIcon,
-  Wallet,
 } from "lucide-react";
 
 import { detectTimezone } from "@/components/settings/TimezoneSelect";
@@ -36,7 +35,6 @@ import {
 } from "@/lib/nutrition/measurements";
 import {
   getNutritionApproaches,
-  NUTRITION_ACTIVITY_FACTORS,
   NUTRITION_GOALS,
   type NutritionActivityLevel,
   type NutritionApproach,
@@ -62,6 +60,15 @@ import {
 } from "@/components/onboarding/useNutritionOnboardingState";
 
 const STEP_COUNT = 6;
+const STEP_LABELS: Record<NutritionOnboardingStep, string> = {
+  1: "Profile",
+  2: "Preferences",
+  3: "Nutrition goal",
+  4: "Your details",
+  5: "Typical activity",
+  6: "Review targets",
+};
+const PROFILE_SAVE_TIMEOUT_MS = 10_000;
 const DIALOG_FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -73,27 +80,27 @@ const ACTIVITY_CHOICES: {
   {
     value: "sedentary",
     label: "Mostly sitting",
-    description: "A mostly seated week with little walking or formal exercise.",
+    description: "Mostly seated; little planned exercise.",
   },
   {
     value: "low_active",
     label: "Lightly active",
-    description: "Some walking and a few active periods or workouts each week.",
+    description: "Walking and 1–3 active days per week.",
   },
   {
     value: "active",
     label: "Active",
-    description: "Regular workouts or a typical week spent moving around often.",
+    description: "Regular movement or 3–5 workouts weekly.",
   },
   {
     value: "very_active",
     label: "Very active",
-    description: "Training or activity on most days of the week.",
+    description: "Training or activity 6–7 days a week.",
   },
   {
     value: "extra_active",
     label: "Extra active",
-    description: "Very physically demanding work or training most days.",
+    description: "Demanding work plus hard training.",
   },
 ];
 
@@ -261,7 +268,25 @@ export default function OnboardingWizard() {
         fatTargetG: targetValues.fatTargetG,
         updatedAt: serverTimestamp(),
       };
-      await setDoc(profilePath(activeUser.uid), payload, { merge: true });
+      let timeoutId: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          setDoc(profilePath(activeUser.uid), payload, { merge: true }),
+          new Promise<never>((_, reject) => {
+            timeoutId = setTimeout(
+              () =>
+                reject(
+                  new Error(
+                    "The profile save is taking too long. Check your connection and try again.",
+                  ),
+                ),
+              PROFILE_SAVE_TIMEOUT_MS,
+            );
+          }),
+        ]);
+      } finally {
+        if (timeoutId) clearTimeout(timeoutId);
+      }
       setCompleted(true);
       router.replace("/nutrition");
     } catch (err) {
@@ -274,7 +299,7 @@ export default function OnboardingWizard() {
   if (!profileLoaded || !user || !profile || !initialized || flowComplete) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 sm:p-5">
       <div
         ref={dialogRef}
         role="dialog"
@@ -282,17 +307,19 @@ export default function OnboardingWizard() {
         aria-labelledby="onboarding-title"
         tabIndex={-1}
         onKeyDown={trapDialogFocus}
-        className="relative max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-2xl border border-border bg-panel p-6 shadow-2xl"
+        className="relative flex max-h-[calc(100dvh-1.5rem)] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-border bg-panel p-4 sm:max-h-[calc(100dvh-2.5rem)] sm:p-7"
       >
         <header className="flex items-center gap-3 border-b border-border pb-4">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent/15 text-accent">
+          <div className="flex h-8 w-8 items-center justify-center text-accent">
             <Compass className="h-5 w-5" />
           </div>
           <div>
-            <h2 id="onboarding-title" className="text-base font-semibold text-neutral-100">
-              {profileSetupComplete ? "Nutrition setup" : "Welcome to Compass"}
+            <h2 id="onboarding-title" className="text-lg font-semibold text-neutral-100">
+              {profileSetupComplete || step >= 3 ? "Nutrition setup" : "Your Compass setup"}
             </h2>
-            <p className="text-xs text-muted">Step {step} of {STEP_COUNT}</p>
+            <p className="text-xs text-muted">
+              Step {step} of {STEP_COUNT} · {STEP_LABELS[step]}
+            </p>
           </div>
         </header>
 
@@ -310,53 +337,56 @@ export default function OnboardingWizard() {
           />
         </div>
 
-        <form onSubmit={finish} className="mt-5 space-y-4">
-          {step === 1 ? (
-            <StepProfile data={data} onChange={update} onUnitChange={changeUnitSystem} />
-          ) : null}
-          {step === 2 ? <StepPreferences data={data} onChange={update} /> : null}
-          {step === 3 ? <NutritionGoalStep data={data} onChange={update} /> : null}
-          {step === 4 ? (
-            <NutritionDetailsStep
-              data={data}
-              heightCm={heightCm}
-              currentWeightKg={currentWeightKg}
-              onChange={update}
-              onHeightUnitChange={changeHeightUnit}
-              onWeightUnitChange={changeWeightUnit}
-            />
-          ) : null}
-          {step === 5 ? (
-            isManualTargetMode ? (
-              <ManualTargetStep
-                targets={data.targetOverrides ?? data.existingTargets}
+        <form onSubmit={finish} className="mt-4 flex min-h-0 flex-1 flex-col">
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pb-3 pr-1">
+            {step === 1 ? (
+              <StepProfile data={data} onChange={update} onUnitChange={changeUnitSystem} />
+            ) : null}
+            {step === 2 ? <StepPreferences data={data} onChange={update} /> : null}
+            {step === 3 ? <NutritionGoalStep data={data} onChange={update} /> : null}
+            {step === 4 ? (
+              <NutritionDetailsStep
+                data={data}
+                heightCm={heightCm}
+                currentWeightKg={currentWeightKg}
+                onChange={update}
+                onHeightUnitChange={changeHeightUnit}
+                onWeightUnitChange={changeWeightUnit}
+              />
+            ) : null}
+            {step === 5 ? (
+              isManualTargetMode ? (
+                <ManualTargetStep
+                  targets={data.targetOverrides ?? data.existingTargets}
+                  onCommit={changeTarget}
+                />
+              ) : (
+                <ActivityStep data={data} onChange={update} />
+              )
+            ) : null}
+            {step === 6 ? (
+              <NutritionTargetReview
+                data={data}
+                targets={targetValues}
+                targetsValid={manualTargetsValid}
+                calculation={calculation.targets}
+                calculationError={calculation.error}
+                manual={isManualTargetMode}
                 onCommit={changeTarget}
               />
-            ) : (
-              <ActivityStep data={data} onChange={update} />
-            )
-          ) : null}
-          {step === 6 ? (
-            <NutritionTargetReview
-              data={data}
-              targets={targetValues}
-              calculation={calculation.targets}
-              calculationError={calculation.error}
-              manual={isManualTargetMode}
-              onCommit={changeTarget}
-            />
-          ) : null}
+            ) : null}
 
-          {error ? (
-            <div
-              role="alert"
-              className="rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300"
-            >
-              {error}
-            </div>
-          ) : null}
+            {error ? (
+              <div
+                role="alert"
+                className="rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-300"
+              >
+                {error}
+              </div>
+            ) : null}
+          </div>
 
-          <div className="flex items-center gap-2 pt-2">
+          <div className="mt-3 flex shrink-0 items-center gap-2 border-t border-border pt-3">
             {step > setupStartsAt ? (
               <button
                 type="button"
@@ -408,8 +438,11 @@ function StepProfile({
   return (
     <>
       <SectionHeading icon={UserIcon} title="Your profile" />
+      <p className="text-sm text-muted">
+        Set up your profile once. You can change these defaults later.
+      </p>
       <label className="block">
-        <span className="text-[11px] uppercase tracking-wide text-muted">Display name</span>
+        <span className="text-sm font-medium text-neutral-200">Display name</span>
         <input
           type="text"
           value={data.displayName}
@@ -434,10 +467,13 @@ function StepProfile({
                 : "h-11 rounded-md border border-border bg-neutral-900 text-sm text-muted hover:text-neutral-200"
             }
           >
-            {unitSystem === "imperial" ? "Imperial (lb / in)" : "Metric (kg / cm)"}
+            {unitSystem === "imperial" ? "Imperial (lb / ft + in)" : "Metric (kg / cm)"}
           </button>
         ))}
       </div>
+      <p className="text-xs text-muted">
+        Height and weight units can be changed independently during Nutrition setup.
+      </p>
     </>
   );
 }
@@ -453,12 +489,12 @@ function StepPreferences({
   return (
     <>
       <SectionHeading icon={Globe} title="Preferences" />
-      <p className="text-xs text-muted">
-        Your timezone determines which day your logs belong to. We detected{" "}
+      <p className="text-sm text-muted">
+        Your timezone sets the day for your logs. We detected{" "}
         <span className="text-neutral-200">{detected}</span>.
       </p>
       <label className="block">
-        <span className="block text-[11px] uppercase tracking-wide text-muted">Timezone</span>
+        <span className="block text-sm font-medium text-neutral-200">Timezone</span>
         <input
           type="text"
           value={data.timezone}
@@ -475,18 +511,17 @@ function StepPreferences({
       <button
         type="button"
         onClick={() => onChange({ timezone: detected })}
-        className="text-xs font-medium text-accent hover:underline"
+        className="inline-flex min-h-11 items-center px-2 text-sm font-medium text-accent hover:underline"
       >
         Use detected timezone
       </button>
 
-      <SectionHeading icon={Wallet} title="Reporting currency" />
       <label className="block">
-        <span className="sr-only">Reporting currency</span>
+        <span className="block text-sm font-medium text-neutral-200">Reporting currency</span>
         <select
           value={data.currency}
           onChange={(event) => onChange({ currency: event.target.value })}
-          className="h-11 w-full rounded-md border border-border bg-neutral-900 px-3 text-sm text-neutral-100 focus:border-accent focus:outline-none"
+          className="mt-1 h-11 w-full rounded-md border border-border bg-neutral-900 px-3 text-sm text-neutral-100 focus:border-accent focus:outline-none"
         >
           {REPORTING_CURRENCY_OPTIONS.map((currency) => (
             <option key={currency} value={currency}>
@@ -511,49 +546,85 @@ function NutritionGoalStep({
     : [];
   return (
     <>
-      <SectionHeading icon={Target} title="Your nutrition goal" />
-      <p className="text-xs text-muted">Choose what you want your daily targets to support.</p>
-      <div className="space-y-2" role="group" aria-label="Nutrition goal">
-        {NUTRITION_GOALS.map((goal) => (
-          <button
-            key={goal.value}
-            type="button"
-            aria-pressed={data.nutritionGoal === goal.value}
-            onClick={() => onChange({ nutritionGoal: goal.value, nutritionApproach: null })}
-            className={
-              data.nutritionGoal === goal.value
-                ? "w-full rounded-lg border border-accent bg-accent/10 p-3 text-left"
-                : "w-full rounded-lg border border-border bg-neutral-900 p-3 text-left hover:bg-neutral-800"
-            }
-          >
-            <span className="block text-sm font-medium text-neutral-100">{goal.label}</span>
-            <span className="mt-1 block text-xs text-muted">{goal.description}</span>
-          </button>
-        ))}
-      </div>
+      <SectionHeading icon={Target} title="What do you want to work toward?" />
+      <p className="text-sm text-muted">
+        Choose a goal and calorie approach. You can adjust your targets later.
+      </p>
+      <ChoiceList
+        label="Nutrition goal"
+        options={NUTRITION_GOALS}
+        selectedValue={data.nutritionGoal}
+        onSelect={(nutritionGoal) => onChange({ nutritionGoal, nutritionApproach: null })}
+      />
 
       {data.nutritionGoal ? (
-        <fieldset className="space-y-2">
-          <legend className="text-sm font-medium text-neutral-200">Choose your approach</legend>
-          {approaches.map((approach) => (
-            <button
-              key={approach.value}
-              type="button"
-              aria-pressed={data.nutritionApproach === approach.value}
-              onClick={() => onChange({ nutritionApproach: approach.value })}
-              className={
-                data.nutritionApproach === approach.value
-                  ? "w-full rounded-lg border border-accent bg-accent/10 p-3 text-left"
-                  : "w-full rounded-lg border border-border bg-neutral-900 p-3 text-left hover:bg-neutral-800"
-              }
-            >
-              <span className="block text-sm font-medium text-neutral-100">{approach.label}</span>
-              <span className="mt-1 block text-xs text-muted">{approach.description}</span>
-            </button>
-          ))}
-        </fieldset>
+        <section className="space-y-2 pt-1">
+          <h4 className="text-sm font-medium text-neutral-200">Calorie approach</h4>
+          <ChoiceList
+            label="Calorie approach"
+            options={approaches}
+            selectedValue={data.nutritionApproach}
+            onSelect={(nutritionApproach) => onChange({ nutritionApproach })}
+          />
+        </section>
       ) : null}
     </>
+  );
+}
+
+function ChoiceList<T extends string>({
+  label,
+  options,
+  selectedValue,
+  onSelect,
+}: {
+  label: string;
+  options: readonly { value: T; label: string; description: string }[];
+  selectedValue: T | null;
+  onSelect: (value: T) => void;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className="overflow-hidden rounded-lg border border-border divide-y divide-border"
+    >
+      {options.map((option) => {
+        const selected = selectedValue === option.value;
+        return (
+          <button
+            key={option.value}
+            type="button"
+            aria-pressed={selected}
+            onClick={() => onSelect(option.value)}
+            className={
+              selected
+                ? "flex min-h-[60px] w-full items-start gap-3 bg-neutral-900 px-3 py-2.5 text-left"
+                : "flex min-h-[60px] w-full items-start gap-3 px-3 py-2.5 text-left hover:bg-neutral-900/60"
+            }
+          >
+            <span
+              aria-hidden="true"
+              className={
+                selected
+                  ? "mt-1 grid h-4 w-4 shrink-0 place-items-center rounded-full border border-accent"
+                  : "mt-1 grid h-4 w-4 shrink-0 place-items-center rounded-full border border-neutral-500"
+              }
+            >
+              {selected ? <span className="h-2 w-2 rounded-full bg-accent" /> : null}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-medium text-neutral-100">
+                {option.label}
+              </span>
+              <span className="mt-0.5 block text-[13px] leading-5 text-muted">
+                {option.description}
+              </span>
+            </span>
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
@@ -586,9 +657,9 @@ function NutritionDetailsStep({
 
   return (
     <>
-      <SectionHeading icon={UserIcon} title="About you" />
-      <p className="text-xs text-muted">
-        These details help estimate a starting calorie target. They stay private to your Compass profile.
+      <SectionHeading icon={UserIcon} title="Your details" />
+      <p className="text-sm text-muted">
+        These details estimate your starting target. You can update your targets later.
       </p>
       <NumberField
         label="Age"
@@ -607,7 +678,7 @@ function NutritionDetailsStep({
 
       {isManual ? (
         <p className="rounded-md border border-border bg-neutral-900 px-3 py-2 text-xs text-muted">
-          Automatic targets use adult equations from age 19. You will enter the targets you already use in the next step.
+          Mifflin–St Jeor estimates are available from age 19. You can enter the targets you already use instead.
         </p>
       ) : hasAge && parsedAge >= 19 ? (
         <>
@@ -654,8 +725,8 @@ function NutritionDetailsStep({
                     onClick={() => onHeightUnitChange(unit)}
                     className={
                       data.heightUnit === unit
-                        ? "h-8 rounded bg-accent/20 text-xs font-semibold text-accent"
-                        : "h-8 rounded text-xs text-muted hover:text-neutral-100"
+                        ? "h-11 rounded bg-accent/20 text-sm font-semibold text-accent"
+                        : "h-11 rounded text-sm text-muted hover:text-neutral-100"
                     }
                   >
                     {label}
@@ -670,6 +741,7 @@ function NutritionDetailsStep({
                   min={MIN_HEIGHT_CM}
                   max={MAX_HEIGHT_CM}
                   step={0.1}
+                  hideLabel
                   onChange={(heightCmInput) => onChange({ heightCmInput })}
                 />
               ) : (
@@ -715,8 +787,8 @@ function NutritionDetailsStep({
                     onClick={() => onWeightUnitChange(unit)}
                     className={
                       data.weightUnit === unit
-                        ? "h-8 rounded bg-accent/20 text-xs font-semibold text-accent"
-                        : "h-8 rounded text-xs text-muted hover:text-neutral-100"
+                        ? "h-11 rounded bg-accent/20 text-sm font-semibold text-accent"
+                        : "h-11 rounded text-sm text-muted hover:text-neutral-100"
                     }
                   >
                     {label}
@@ -730,6 +802,7 @@ function NutritionDetailsStep({
                 min={data.weightUnit === "kg" ? MIN_WEIGHT_KG : Math.round(MIN_WEIGHT_KG / 0.45359237)}
                 max={data.weightUnit === "kg" ? MAX_WEIGHT_KG : Math.round(MAX_WEIGHT_KG / 0.45359237)}
                 step={0.1}
+                hideLabel
                 onChange={(weightInput) => onChange({ weightInput })}
               />
               {weightProvided && !validWeight ? (
@@ -756,30 +829,16 @@ function ActivityStep({
 }) {
   return (
     <>
-      <SectionHeading icon={Activity} title="Your typical week" />
-      <p className="text-xs text-muted">
-        Include your regular workouts and the movement in your usual daily routine.
+      <SectionHeading icon={Activity} title="What does a usual week look like?" />
+      <p className="text-sm text-muted">
+        Choose a typical week. This sets the activity factor in your estimate; no daily logging needed.
       </p>
-      <div className="space-y-2" role="group" aria-label="Typical activity level">
-        {ACTIVITY_CHOICES.map((choice) => (
-          <button
-            key={choice.value}
-            type="button"
-            aria-pressed={data.activityLevel === choice.value}
-            onClick={() => onChange({ activityLevel: choice.value })}
-            className={
-              data.activityLevel === choice.value
-                ? "w-full rounded-lg border border-accent bg-accent/10 p-3 text-left"
-                : "w-full rounded-lg border border-border bg-neutral-900 p-3 text-left hover:bg-neutral-800"
-            }
-          >
-            <span className="block text-sm font-medium text-neutral-100">
-              {choice.label} ({NUTRITION_ACTIVITY_FACTORS[choice.value]}×)
-            </span>
-            <span className="mt-1 block text-xs text-muted">{choice.description}</span>
-          </button>
-        ))}
-      </div>
+      <ChoiceList
+        label="Typical activity level"
+        options={ACTIVITY_CHOICES}
+        selectedValue={data.activityLevel}
+        onSelect={(activityLevel) => onChange({ activityLevel })}
+      />
     </>
   );
 }
@@ -794,7 +853,7 @@ function ManualTargetStep({
   return (
     <>
       <SectionHeading icon={Target} title="Your daily targets" />
-      <p className="text-xs text-muted">
+      <p className="text-sm text-muted">
         Automatic targets use Mifflin–St Jeor from age 19. Enter the targets you already use to finish setup.
       </p>
       <TargetFields targets={targets} onCommit={onCommit} />
@@ -805,13 +864,15 @@ function ManualTargetStep({
 function NutritionTargetReview({
   data,
   targets,
+  targetsValid,
   calculation,
   calculationError,
   manual,
   onCommit,
 }: {
   data: NutritionOnboardingData;
-  targets: NutritionMacroTargets | NutritionTargetValues | null;
+  targets: NutritionMacroTargets | null;
+  targetsValid: boolean;
   calculation: NutritionTargetValues | null;
   calculationError: string | null;
   manual: boolean;
@@ -822,50 +883,56 @@ function NutritionTargetReview({
   const adjustment = calculation?.calorieAdjustmentPercent ?? 0;
   const adjustmentDescription =
     adjustment < 0
-      ? Math.abs(adjustment) + "% calorie deficit"
+      ? `${Math.abs(adjustment)}% deficit`
       : adjustment > 0
-        ? adjustment + "% calorie surplus"
-        : "maintenance calories";
+        ? `${adjustment}% surplus`
+        : "maintenance";
 
   return (
     <>
       <SectionHeading icon={CheckCircle2} title="Your daily targets" />
-      <div className="flex flex-wrap gap-2 text-xs">
-        <span className="rounded-md border border-border bg-neutral-900 px-2 py-1 text-neutral-200">
-          {goalLabel}
-        </span>
-        <span className="rounded-md border border-border bg-neutral-900 px-2 py-1 text-neutral-200">
-          {approachLabel}
-        </span>
+      <div className="flex flex-wrap items-baseline gap-2 text-sm">
+        <span className="font-medium text-neutral-100">{goalLabel}</span>
+        <span className="text-muted">·</span>
+        <span className="text-muted">{approachLabel}</span>
       </div>
       {manual ? (
-        <p className="text-xs text-muted">
+        <p className="text-sm text-muted">
           These are the targets you entered. You can adjust them in Settings later.
         </p>
       ) : calculation ? (
-        <div className="space-y-2 rounded-md border border-border bg-neutral-900/60 px-3 py-2 text-xs text-muted">
-          <p>
-            Mifflin–St Jeor estimates resting needs at {calculation.bmrCaloriesKcal.toLocaleString()} kcal/day.
-            Applying the {calculation.activityFactor} activity factor estimates maintenance at{" "}
-            {calculation.maintenanceCaloriesKcal.toLocaleString()} kcal/day. The {adjustmentDescription}{" "}
-            gives this starting calorie target. You can edit any value before saving.
-          </p>
-          <p>
-            Estimate inputs: age {data.ageYears} years, equation sex {data.sexForEquation},
-            height {heightDescription(data)}, weight {weightDescription(data)}, typical activity{" "}
-            {ACTIVITY_CHOICES.find((choice) => choice.value === data.activityLevel)?.label.toLowerCase()}{" "}
-            ({calculation.activityFactor}×).
-          </p>
-          <p>
-            This is a starting estimate. Compare it with your bodyweight trend over the next few weeks and adjust if needed.
+        <div className="space-y-3 rounded-md bg-neutral-900/70 px-3 py-3">
+          <ul className="grid gap-x-4 gap-y-3 text-sm sm:grid-cols-2">
+            <SummaryRow
+              label="Resting estimate"
+              value={`${calculation.bmrCaloriesKcal.toLocaleString()} kcal/day`}
+            />
+            <SummaryRow
+              label="Activity factor"
+              value={`${ACTIVITY_CHOICES.find((choice) => choice.value === data.activityLevel)?.label} · ×${calculation.activityFactor}`}
+            />
+            <SummaryRow
+              label="Estimated maintenance"
+              value={`${calculation.maintenanceCaloriesKcal.toLocaleString()} kcal/day`}
+            />
+            <SummaryRow label="Goal adjustment" value={adjustmentDescription} />
+          </ul>
+          <p className="text-sm leading-5 text-muted">
+            Mifflin–St Jeor uses age {data.ageYears}, {data.sexForEquation}, height {heightDescription(data)},
+            and weight {weightDescription(data)}. Daily calories and all macros are editable below.
           </p>
         </div>
       ) : (
-        <div role="alert" className="rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+        <div role="alert" className="rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-300">
           {calculationError ?? "Complete the previous steps to calculate your targets."}
         </div>
       )}
       {targets ? <TargetFields targets={targets} onCommit={onCommit} /> : null}
+      {targets && !targetsValid ? (
+        <p role="alert" className="text-sm text-red-300">
+          Enter a value greater than zero for each daily target to start today.
+        </p>
+      ) : null}
     </>
   );
 }
@@ -930,6 +997,7 @@ function NumberField({
   min,
   max,
   step,
+  hideLabel = false,
   onChange,
 }: {
   label: string;
@@ -938,16 +1006,20 @@ function NumberField({
   min: number;
   max?: number;
   step: number;
+  hideLabel?: boolean;
   onChange: (value: string) => void;
 }) {
   return (
     <label className="block">
-      <span className="block text-sm font-medium text-neutral-200">{label}</span>
-      <div className="mt-1 flex items-center gap-2">
+      {!hideLabel ? (
+        <span className="block text-sm font-medium text-neutral-200">{label}</span>
+      ) : null}
+      <div className={hideLabel ? "flex items-center gap-2" : "mt-1 flex items-center gap-2"}>
         <input
           type="number"
           inputMode="decimal"
           value={value}
+          aria-label={hideLabel ? `${label} ${unit}` : undefined}
           min={min}
           max={max}
           step={step}
@@ -977,8 +1049,8 @@ function SectionHeading({
   title: string;
 }) {
   return (
-    <h3 className="flex items-center gap-2 pt-1 text-sm font-medium text-neutral-100">
-      <Icon className="h-4 w-4 text-accent" />
+    <h3 className="flex items-center gap-2 pt-1 text-base font-medium text-neutral-100">
+      <Icon className="h-4 w-4 text-muted" />
       {title}
     </h3>
   );

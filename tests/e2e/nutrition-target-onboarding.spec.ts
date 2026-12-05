@@ -37,7 +37,7 @@ async function finishTargetSetup(wizard: Locator) {
 
 async function startFreshWizard(page: Page, email: string) {
   const uid = await signInWithoutOnboarding(page, email);
-  const wizard = page.getByRole("dialog", { name: /welcome to compass/i });
+  const wizard = page.getByRole("dialog", { name: /your compass setup|nutrition setup/i });
   await expect(wizard).toBeVisible({ timeout: 10_000 });
   await wizard.getByRole("button", { name: /metric/i }).click();
   await wizard.getByRole("button", { name: /^next$/i }).click();
@@ -84,7 +84,7 @@ test("new profile completes required Nutrition target setup and saves editable t
     page,
     `nutrition-first-run-${Date.now()}@compass.test`,
   );
-  const wizard = page.getByRole("dialog", { name: /welcome to compass|nutrition setup/i });
+  const wizard = page.getByRole("dialog", { name: /your compass setup|nutrition setup/i });
 
   await expect(wizard).toBeVisible({ timeout: 10_000 });
   await expect(wizard.getByText(/step 1 of 6/i)).toBeVisible();
@@ -135,7 +135,7 @@ test("converts height and weight independently and enables fat-loss targets", as
     `nutrition-units-${Date.now()}@compass.test`,
   );
   await enterAdultTargetInputs(wizard, {
-    goal: /^lose fat reduce bodyweight/i,
+    goal: /^lose fat(?! \+)/i,
     approach: /balanced deficit/i,
     age: "23",
     heightCm: "165.1",
@@ -296,7 +296,7 @@ test("people under 19 complete setup with manually supplied targets", async ({ p
 
   await wizard.getByLabel(/^age/i).fill("18");
   await expect(
-    wizard.getByText(/automatic targets use adult equations from age 19/i),
+    wizard.getByText(/mifflin–st jeor estimates are available from age 19/i),
   ).toBeVisible();
   await wizard.getByRole("button", { name: /^next$/i }).click();
 

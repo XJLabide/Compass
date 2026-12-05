@@ -88,27 +88,27 @@ export const NUTRITION_GOALS: readonly NutritionChoice<NutritionGoal>[] = [
   {
     value: "lose_fat",
     label: "Lose fat",
-    description: "Reduce bodyweight while keeping strength training in the plan.",
+    description: "Lose weight; keep your strength.",
   },
   {
     value: "recomp",
     label: "Lose fat + build muscle",
-    description: "Improve body composition while prioritizing strength training and gradual progress.",
+    description: "Lose fat and build muscle.",
   },
   {
     value: "maintain",
     label: "Maintain weight",
-    description: "Keep your current bodyweight while tracking nutrition.",
+    description: "Keep weight steady.",
   },
   {
     value: "build_muscle",
     label: "Build muscle",
-    description: "Support muscle gain with a steady or aggressive surplus.",
+    description: "Gain muscle gradually.",
   },
   {
     value: "strength",
     label: "Improve strength",
-    description: "Focus on training progress without planned weight change.",
+    description: "Get stronger at the same weight.",
   },
 ];
 
@@ -120,24 +120,24 @@ const APPROACHES_BY_GOAL: Record<
     {
       value: "recomp_small_deficit",
       label: "Small deficit",
-      description: "A modest reduction that leaves room to support strength training and recovery.",
+      description: "Small deficit with strength training.",
     },
     {
       value: "maintenance",
       label: "Maintain",
-      description: "Stay near estimated maintenance while training for gradual body recomposition.",
+      description: "Maintenance while you train.",
     },
   ],
   lose_fat: [
     {
       value: "balanced_deficit",
       label: "Balanced deficit",
-      description: "A moderate calorie reduction intended to be easier to sustain.",
+      description: "Moderate deficit; easier to sustain.",
     },
     {
       value: "aggressive_deficit",
       label: "Aggressive deficit",
-      description: "A larger calorie reduction; review progress and energy regularly.",
+      description: "Larger deficit; faster loss.",
     },
   ],
   maintain: [
@@ -151,12 +151,12 @@ const APPROACHES_BY_GOAL: Record<
     {
       value: "steady_gain",
       label: "Steady gain",
-      description: "A smaller surplus to support gradual weight gain.",
+      description: "Small surplus for gradual gain.",
     },
     {
       value: "aggressive_gain",
       label: "Aggressive gain",
-      description: "A larger surplus to support faster weight gain.",
+      description: "Larger surplus for faster gain.",
     },
   ],
   strength: [

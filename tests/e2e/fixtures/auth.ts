@@ -229,7 +229,7 @@ export async function completeOnboarding(
   page: Page,
   options: { requireWizard?: boolean; currency?: string } = {},
 ): Promise<void> {
-  const wizard = page.getByRole("dialog", { name: /welcome to compass|nutrition setup/i });
+  const wizard = page.getByRole("dialog", { name: /your compass setup|nutrition setup/i });
   if (!options.requireWizard && !(await wizard.count())) return;
   await expect(wizard).toBeVisible({ timeout: 10_000 });
 
