@@ -69,9 +69,9 @@ export default function MealLogger({ loggedMeals = [], profile, onUpdateMeals, o
   if (macroEnergyTotal > 0) energyShares[2] = 100 - energyShares[0] - energyShares[1];
   const caloriePercent = Math.min(100, Math.round(totals.calories / targets.calories * 100));
   const macroRows = [
-    { label: "Protein", value: totals.protein, target: targets.protein },
-    { label: "Carbs", value: totals.carbs, target: targets.carbs },
-    { label: "Fat", value: totals.fat, target: targets.fat },
+    { label: "Protein", value: totals.protein, target: targets.protein, text: "text-cyan-300", fill: "bg-cyan-400" },
+    { label: "Carbs", value: totals.carbs, target: targets.carbs, text: "text-amber-300", fill: "bg-amber-400" },
+    { label: "Fat", value: totals.fat, target: targets.fat, text: "text-rose-300", fill: "bg-rose-400" },
   ];
 
   const addMeal = (item: Omit<LoggedMealItem, "id" | "createdAt">) => {
@@ -109,25 +109,34 @@ export default function MealLogger({ loggedMeals = [], profile, onUpdateMeals, o
 
   return (
     <div className="space-y-6 sm:space-y-8">
-      {!readOnly && <button type="button" onClick={() => setShowAddForm(true)} className="flex h-11 w-full items-center justify-center gap-2 rounded-full bg-white text-sm font-semibold text-[#111112] hover:bg-neutral-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white lg:hidden"><Plus className="h-4 w-4" /> Log food</button>}
+      {!readOnly && <button type="button" onClick={() => { setShowAddForm(true); setShowLibrary(false); }} className="flex h-11 w-full items-center justify-center gap-2 rounded-full bg-[#63d3ed] text-sm font-semibold text-[#001821] hover:bg-[#52c5df] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white lg:hidden"><Plus className="h-4 w-4" /> Log food</button>}
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1.18fr)_minmax(0,1fr)]">
-        <section aria-label="Daily calories" className="flex min-h-[200px] flex-col justify-between sm:min-h-[245px] rounded-2xl bg-[#18181a] p-6 sm:p-7">
+        <section aria-label="Daily calories" style={{ backgroundImage: "radial-gradient(ellipse at 68% 28%, #214e67 0%, #173c51 42%, #0e2b3c 100%)" }} className="relative isolate flex min-h-[225px] h-full flex-col overflow-hidden rounded-2xl bg-[#0e2b3c] p-6 text-white sm:p-7">
+          <div aria-hidden="true" className="pointer-events-none absolute right-0 top-0 h-[42%] w-[34%] rounded-bl-[3rem] border-b-[7px] border-l-[7px] border-[#1682a2]/30" />
+          <div aria-hidden="true" className="pointer-events-none absolute bottom-0 left-0 h-7 w-[29%] rounded-tr-[2.5rem] border-r-[7px] border-t-[7px] border-[#1682a2]/35" />
+          <div aria-hidden="true" className="pointer-events-none absolute bottom-0 right-[8%] h-7 w-[27%] rounded-tl-[2.5rem] border-l-[7px] border-t-[7px] border-[#1682a2]/35" />
+          <div className="relative z-10 flex flex-1 flex-col">
           <div className="flex items-start justify-between gap-4">
-            <div>
-              <h2 className="text-base font-semibold text-white">Daily energy</h2>
-              <p className="mt-1 text-sm text-neutral-400">{totals.calories.toLocaleString()} of {targets.calories.toLocaleString()} kcal logged</p>
-            </div>
-            <span className="text-sm tabular-nums text-neutral-400">{caloriePercent}%</span>
+            <h2 className="text-base font-semibold text-white">Daily Energy</h2>
+            <span className="rounded-full border border-[#19c6ed]/35 bg-[#19c6ed]/10 px-4 py-1.5 text-sm font-semibold tabular-nums text-[#19c6ed]">{caloriePercent}%</span>
           </div>
-          <div className="mt-8">
-            <div className="flex items-baseline gap-2 text-white">
-              <strong className="text-[clamp(3rem,6vw,4.5rem)] font-semibold leading-none tracking-[-0.035em] tabular-nums">{remaining.toLocaleString()}</strong>
-              <span className="text-lg text-neutral-400">kcal left</span>
+          <div className="mt-5 flex items-baseline gap-2">
+            <strong className="text-[clamp(3.5rem,6vw,5.25rem)] font-semibold leading-none tracking-[-0.045em] tabular-nums">{remaining.toLocaleString()}</strong>
+            <span className="text-base font-semibold text-[#c1d2da]">kcal left</span>
+          </div>
+          <p className="mt-2 text-sm text-[#b3c6cf]">{totals.calories.toLocaleString()} of {targets.calories.toLocaleString()} kcal logged</p>
+          {totals.calories > targets.calories && <p className="mt-1 text-sm font-medium">{(totals.calories - targets.calories).toLocaleString()} kcal above target</p>}
+          <div className="mt-auto flex items-end gap-4 pt-6">
+            <div className="min-w-0 flex-1">
+              <div role="progressbar" aria-label="Calories logged" aria-valuenow={Math.min(totals.calories, targets.calories)} aria-valuemin={0} aria-valuemax={targets.calories} aria-valuetext={`${totals.calories.toLocaleString()} of ${targets.calories.toLocaleString()} kcal logged`} className="h-2 overflow-hidden rounded-full bg-[#3d6d81]">
+                <div className="h-full rounded-full bg-[#19c6ed] transition-[width] duration-300" style={{ width: `${caloriePercent}%` }} />
+              </div>
+              <div className="mt-2 flex items-center justify-between gap-3 text-xs font-medium tabular-nums text-[#c1d2da]">
+                <span>{totals.calories.toLocaleString()} logged</span>
+                <span>{targets.calories.toLocaleString()} target</span>
+              </div>
             </div>
-            {totals.calories > targets.calories && <p className="mt-2 text-sm text-neutral-300">{(totals.calories - targets.calories).toLocaleString()} kcal above your target</p>}
-            <div role="progressbar" aria-label="Calories logged" aria-valuenow={totals.calories} aria-valuemin={0} aria-valuemax={targets.calories} className="mt-6 h-2 overflow-hidden rounded-full bg-[#343438]">
-              <div className="h-full rounded-full bg-[#c5d89b] transition-[width] duration-300" style={{ width: `${caloriePercent}%` }} />
-            </div>
+          </div>
           </div>
         </section>
         <section aria-labelledby="macro-heading" className="rounded-2xl bg-[#18181a] p-5 sm:p-7">
@@ -140,11 +149,11 @@ export default function MealLogger({ loggedMeals = [], profile, onUpdateMeals, o
               const percent = Math.min(100, Math.round(row.value / row.target * 100));
               return <div key={row.label}>
                 <div className="flex items-baseline justify-between gap-3 text-sm">
-                  <span className="font-medium text-neutral-200">{row.label}</span>
+                  <span className={`font-medium ${row.text}`}>{row.label}</span>
                   <span className="tabular-nums text-neutral-300">{Math.round(row.value)} <span className="text-neutral-500">/ {row.target} g</span></span>
                 </div>
                 <div role="progressbar" aria-label={`${row.label} logged`} aria-valuenow={row.value} aria-valuemin={0} aria-valuemax={row.target} className="mt-2 h-1.5 overflow-hidden rounded-full bg-[#343438]">
-                  <div className="h-full rounded-full bg-[#c5d89b] transition-[width] duration-300" style={{ width: `${percent}%` }} />
+                  <div className={`h-full rounded-full ${row.fill} transition-[width] duration-300`} style={{ width: `${percent}%` }} />
                 </div>
               </div>;
             })}
@@ -152,7 +161,7 @@ export default function MealLogger({ loggedMeals = [], profile, onUpdateMeals, o
           {macroEnergyTotal > 0 && <div className="mt-5 border-t border-white/10 pt-4">
             <div className="flex items-center justify-between gap-3 text-xs text-neutral-400"><span>Energy split</span><span className="tabular-nums">P {energyShares[0]}% · C {energyShares[1]}% · F {energyShares[2]}%</span></div>
             <div role="img" aria-label={`Energy from macros: ${energyShares[0]}% protein, ${energyShares[1]}% carbs, ${energyShares[2]}% fat`} className="mt-2 flex h-1.5 overflow-hidden rounded-full bg-[#343438]">
-              {energyShares.map((share, index) => <span key={index} className={index === 0 ? "bg-[#c5d89b]" : index === 1 ? "bg-[#96969b]" : "bg-[#626267]"} style={{ width: `${share}%` }} />)}
+              {energyShares.map((share, index) => <span key={index} className={index === 0 ? "bg-cyan-400" : index === 1 ? "bg-amber-400" : "bg-rose-400"} style={{ width: `${share}%` }} />)}
             </div>
           </div>}
         </section>
@@ -165,10 +174,10 @@ export default function MealLogger({ loggedMeals = [], profile, onUpdateMeals, o
             <p className="mt-1 text-sm text-neutral-400">{loggedMeals.length === 0 ? "Nothing logged for this day yet." : `${loggedMeals.length} ${loggedMeals.length === 1 ? "entry" : "entries"} across your meals`}</p>
           </div>
           <div className="flex items-center gap-2">
-            <Link href="/nutrition/history" className="inline-flex h-10 items-center rounded-full px-3 text-sm font-medium text-neutral-300 hover:bg-[#242427] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">History</Link>
+            <Link href="/nutrition/history" className="inline-flex h-10 items-center rounded-full px-3 text-sm font-medium text-accent hover:bg-accent/10 hover:text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">History</Link>
             {!readOnly && <>
-            <button type="button" onClick={() => { setShowLibrary(true); setShowAddForm(false); }} className="inline-flex h-10 items-center gap-2 rounded-full px-4 text-sm font-medium text-neutral-200 transition-colors hover:bg-[#242427] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"><BookOpen className="h-4 w-4" /> <span className="hidden sm:inline">Food library</span><span className="sm:hidden">Library</span></button>
-            <button type="button" onClick={() => { setShowAddForm(true); setShowLibrary(false); }} className="hidden lg:inline-flex h-10 items-center gap-2 rounded-full bg-white px-5 text-sm font-semibold text-[#111112] transition-colors hover:bg-neutral-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"><Plus className="h-4 w-4" /> Log food</button>
+            <button type="button" onClick={() => { setShowLibrary(true); setShowAddForm(false); }} className="inline-flex h-10 items-center gap-2 rounded-full px-4 text-sm font-medium text-neutral-200 transition-colors hover:bg-[#242427] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"><BookOpen className="h-4 w-4 text-accent" /> <span className="hidden sm:inline">Food library</span><span className="sm:hidden">Library</span></button>
+            <button type="button" onClick={() => { setShowAddForm(true); setShowLibrary(false); }} className="hidden lg:inline-flex h-10 items-center gap-2 rounded-full bg-[#63d3ed] px-5 text-sm font-semibold text-[#001821] transition-colors hover:bg-[#52c5df] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"><Plus className="h-4 w-4" />Log food</button>
             </>}
           </div>
         </div>
@@ -187,7 +196,7 @@ export default function MealLogger({ loggedMeals = [], profile, onUpdateMeals, o
                 </div>
                 <div className="min-h-0 overflow-y-auto px-5 pb-5 sm:px-7">
           <div className="mt-5 flex flex-wrap gap-2" aria-label="Common foods">
-            {PRESETS.map((preset) => <button key={preset.name} type="button" onClick={() => selectPreset(preset)} aria-pressed={selectedPreset?.name === preset.name} className={clsx("rounded-full px-3 py-2 text-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-white", selectedPreset?.name === preset.name ? "bg-white text-[#111112]" : "bg-[#303034] text-neutral-200 hover:bg-[#414146]")}>{preset.name}</button>)}
+            {PRESETS.map((preset) => <button key={preset.name} type="button" onClick={() => selectPreset(preset)} aria-pressed={selectedPreset?.name === preset.name} className={clsx("rounded-full px-3 py-2 text-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-white", selectedPreset?.name === preset.name ? "bg-accent text-neutral-950" : "bg-[#303034] text-neutral-200 hover:bg-[#414146]")}>{preset.name}</button>)}
           </div>
           {selectedPreset && <label className="mt-5 block max-w-[180px] text-sm text-neutral-200">Portion ({selectedPreset.unit === "g" ? "grams" : "quantity"})<input type="number" min="1" value={servingSize} onChange={(event) => updatePortion(event.target.value)} className={`${inputClass} mt-2`} /></label>}
           <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -196,8 +205,8 @@ export default function MealLogger({ loggedMeals = [], profile, onUpdateMeals, o
           </div>
                 </div>
           <div className="flex shrink-0 flex-wrap items-end justify-between gap-4 border-t border-white/10 bg-[#1b1b1e] px-5 py-4 sm:px-7">
-            <fieldset><legend className="mb-2 text-sm text-neutral-200">Meal</legend><div className="flex flex-wrap gap-2">{CATEGORIES.map((item) => <button key={item.key} type="button" onClick={() => setCategory(item.key)} aria-pressed={category === item.key} className={clsx("rounded-full px-3 py-2 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-white", category === item.key ? "bg-white text-[#111112]" : "bg-[#303034] text-neutral-200 hover:bg-[#414146]")}>{item.label}</button>)}</div></fieldset>
-            <button type="submit" disabled={!name.trim()} className="h-10 rounded-full bg-white px-6 text-sm font-semibold text-[#111112] hover:bg-neutral-200 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">Add to log</button>
+            <fieldset><legend className="mb-2 text-sm text-neutral-200">Meal</legend><div className="flex flex-wrap gap-2">{CATEGORIES.map((item) => <button key={item.key} type="button" onClick={() => setCategory(item.key)} aria-pressed={category === item.key} className={clsx("rounded-full px-3 py-2 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-white", category === item.key ? "bg-accent text-neutral-950" : "bg-[#303034] text-neutral-200 hover:bg-[#414146]")}>{item.label}</button>)}</div></fieldset>
+            <button type="submit" disabled={!name.trim()} className="h-10 rounded-full bg-accent px-6 text-sm font-semibold text-neutral-950 hover:bg-accent/85 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">Add to log</button>
           </div>
               </form>
             </Dialog.Content>
@@ -211,7 +220,7 @@ export default function MealLogger({ loggedMeals = [], profile, onUpdateMeals, o
             return <section key={item.key} aria-label={item.label} className="min-h-[145px] rounded-2xl bg-[#18181a] p-5 sm:p-6">
               <div className="flex items-baseline justify-between gap-3">
                 <h3 className="text-base font-semibold text-white">{item.label}</h3>
-                <span className="text-sm tabular-nums text-neutral-400">{subtotal.toLocaleString()} kcal</span>
+                <span className={`text-sm tabular-nums ${subtotal > 0 ? "text-accent" : "text-neutral-400"}`}>{subtotal.toLocaleString()} kcal</span>
               </div>
               {meals.length === 0 ? <p className="mt-6 text-sm text-neutral-500">No food logged</p> : <ul className="mt-3 divide-y divide-white/10">{meals.map((meal) => <li key={meal.id} className="flex items-center gap-3 py-3 first:pt-1">
                 <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium text-neutral-100">{meal.name}</p><p className="mt-1 text-xs text-neutral-400">P {meal.proteinG}g · C {meal.carbsG}g · F {meal.fatG}g</p></div>

@@ -137,7 +137,7 @@ export default function FoodLibraryModal({
             /* Log Item Form */
             <div className="space-y-4">
               <div className="rounded-xl bg-[#29292d] p-4">
-                <h3 className="font-semibold text-neutral-100">{selectedFood.name}</h3>
+                <h3 className="font-semibold text-accent">{selectedFood.name}</h3>
                 <div className="mt-2 grid grid-cols-4 gap-2 text-center text-xs">
                   <div className="rounded-lg bg-[#343438] p-2">
                     <div className="text-muted">Calories</div>
@@ -185,7 +185,7 @@ export default function FoodLibraryModal({
                       className={clsx(
                         "rounded-md border py-1.5 text-sm font-medium transition-colors text-center",
                         category === cat
-                          ? "border-white bg-white text-[#111112]"
+                          ? "border-accent bg-accent text-neutral-950"
                           : "border-white/15 bg-[#303034] text-neutral-200 hover:bg-[#414146]"
                       )}
                     >
@@ -206,7 +206,7 @@ export default function FoodLibraryModal({
                 <button
                   type="button"
                   onClick={handleAdd}
-                  className="flex-1 h-10 rounded-lg bg-white text-sm font-semibold text-[#111112] hover:bg-neutral-200"
+                  className="flex-1 h-10 rounded-lg bg-accent text-sm font-semibold text-neutral-950 hover:bg-accent/85"
                 >
                   Log Food
                 </button>
@@ -289,7 +289,7 @@ export default function FoodLibraryModal({
                 <button
                   type="submit"
                   disabled={savingFav}
-                  className="flex-1 h-10 rounded-lg bg-white text-sm font-semibold text-[#111112] hover:bg-neutral-200 disabled:opacity-50"
+                  className="flex-1 h-10 rounded-lg bg-accent text-sm font-semibold text-neutral-950 hover:bg-accent/85 disabled:opacity-50"
                 >
                   {savingFav ? "Saving..." : "Save Favorite"}
                 </button>
@@ -314,7 +314,7 @@ export default function FoodLibraryModal({
                   type="button"
                   onClick={() => setShowCreate(true)}
                   aria-label="Add favorite food"
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white text-[#111112] hover:bg-neutral-200"
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-accent text-neutral-950 hover:bg-accent/85"
                 >
                   <Plus className="h-5 w-5" />
                 </button>

@@ -21,7 +21,7 @@ test("nutrition logging updates the daily summary", async ({ page }, testInfo) =
   await page.getByRole("button", { name: "Add to log" }).click();
   await expect(logDialog).not.toBeVisible();
   await expect(page.getByText("Oatmeal")).toBeVisible();
-  await expect(page.getByText("220 of 2,000 kcal logged")).toBeVisible();
+  await expect(page.getByText("220 logged")).toBeVisible();
   await page.getByRole("button", { name: /^(Food library|Library)$/ }).click();
   await expect(page.getByRole("dialog", { name: "Food library" })).toBeVisible();
   await page.getByRole("button", { name: "Close food library" }).click();
