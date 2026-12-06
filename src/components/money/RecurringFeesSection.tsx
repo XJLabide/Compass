@@ -9,7 +9,7 @@ import {
   serverTimestamp,
   updateDoc,
 } from "firebase/firestore";
-import { CalendarClock, Power, Trash2 } from "lucide-react";
+import { CalendarClock, Plus, Power, Trash2, X } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -113,6 +113,7 @@ export default function RecurringFeesSection({
   const [category, setCategory] = useState("subscriptions");
   const [cadence, setCadence] = useState<RecurringFeeCadence>("monthly");
   const [billingDay, setBillingDay] = useState("1");
+  const [formOpen, setFormOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -196,6 +197,7 @@ export default function RecurringFeesSection({
         } as unknown as RecurringFeeDoc);
         setName("");
         setAmount("");
+        setFormOpen(false);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Failed to save fee");
       } finally {
@@ -243,80 +245,147 @@ export default function RecurringFeesSection({
           </h2>
           <p className="mt-0.5 text-xs text-muted">
             {canManage
-              ? `${formatMoney(summary.monthlyCommitted, currency)} committed monthly`
+              ? `${summary.activeCount} active · ${formatMoney(summary.monthlyCommitted, currency)} committed monthly`
               : `${summary.activeCount} active · ${formatMoney(summary.monthlyCommitted, currency)} monthly`}
           </p>
         </div>
-        {summary.dueSoonCount > 0 ? (
-          <span className="shrink-0 rounded-md border border-amber-400/30 bg-amber-400/10 px-2 py-1 text-[11px] font-medium text-amber-300">
-            {summary.dueSoonCount} due soon
-          </span>
-        ) : null}
+        <div className="flex shrink-0 items-center gap-2">
+          {summary.dueSoonCount > 0 ? (
+            <span className="shrink-0 rounded-md border border-amber-400/30 bg-amber-400/10 px-2 py-1 text-[11px] font-medium text-amber-300">
+              {summary.dueSoonCount} due soon
+            </span>
+          ) : null}
+          {canManage ? (
+            <button
+              type="button"
+              onClick={() => setFormOpen((open) => !open)}
+              aria-expanded={formOpen}
+              aria-controls="recurring-fee-form"
+              className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-md border border-border px-3 text-xs font-semibold text-neutral-200 transition-colors hover:border-neutral-600 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              {formOpen ? (
+                <X aria-hidden="true" className="h-4 w-4" />
+              ) : (
+                <Plus aria-hidden="true" className="h-4 w-4" />
+              )}
+              {formOpen ? "Close form" : "Add fee"}
+            </button>
+          ) : null}
+        </div>
       </div>
 
       {canManage ? (
-        <form onSubmit={handleSubmit} className="mt-4 space-y-2">
-          <div className="grid gap-2 sm:grid-cols-[1.4fr_0.8fr]">
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Name, e.g. Spotify"
-              maxLength={200}
-              className="h-10 rounded-md border border-border bg-neutral-900 px-3 text-sm text-neutral-100 placeholder:text-muted focus:border-accent focus:outline-none"
-            />
-            <input
-              type="number"
-              inputMode="decimal"
-              step="0.01"
-              min="0"
-              aria-label="Recurring fee amount"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              placeholder="0.00"
-              className="h-10 rounded-md border border-border bg-neutral-900 px-3 text-sm text-neutral-100 placeholder:text-muted focus:border-accent focus:outline-none"
-            />
+        <form
+          id="recurring-fee-form"
+          hidden={!formOpen}
+          onSubmit={handleSubmit}
+          className="mt-4 space-y-4 border-t border-border/60 pt-4"
+        >
+          <div className="grid gap-3 sm:grid-cols-[1.4fr_0.8fr]">
+            <div>
+              <label htmlFor="recurring-fee-name" className="text-xs font-medium text-neutral-300">
+                Name
+              </label>
+              <input
+                id="recurring-fee-name"
+                type="text"
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="e.g. Spotify"
+                maxLength={200}
+                className="mt-1.5 h-10 w-full rounded-md border border-border bg-neutral-900 px-3 text-sm text-neutral-100 placeholder:text-muted focus:border-accent focus:outline-none"
+              />
+            </div>
+            <div>
+              <label htmlFor="recurring-fee-amount" className="text-xs font-medium text-neutral-300">
+                Amount
+              </label>
+              <input
+                id="recurring-fee-amount"
+                type="number"
+                inputMode="decimal"
+                step="0.01"
+                min="0.01"
+                required
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                placeholder="0.00"
+                className="mt-1.5 h-10 w-full rounded-md border border-border bg-neutral-900 px-3 text-sm text-neutral-100 placeholder:text-muted focus:border-accent focus:outline-none"
+              />
+            </div>
           </div>
-          <div className="grid gap-2 sm:grid-cols-3">
-            <select
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              className="h-10 rounded-md border border-border bg-neutral-900 px-3 text-sm text-neutral-100 focus:border-accent focus:outline-none"
-            >
-              {categoryOptions.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
-            <select
-              value={cadence}
-              onChange={(e) =>
-                setCadence(e.target.value as RecurringFeeCadence)
-              }
-              className="h-10 rounded-md border border-border bg-neutral-900 px-3 text-sm text-neutral-100 focus:border-accent focus:outline-none"
-            >
-              <option value="monthly">Monthly</option>
-              <option value="weekly">Weekly</option>
-              <option value="yearly">Yearly</option>
-            </select>
-            <input
-              type="number"
-              min="1"
-              max="31"
-              value={billingDay}
-              onChange={(e) => setBillingDay(e.target.value)}
-              aria-label="Billing day"
-              className="h-10 rounded-md border border-border bg-neutral-900 px-3 text-sm text-neutral-100 focus:border-accent focus:outline-none"
-            />
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div>
+              <label htmlFor="recurring-fee-category" className="text-xs font-medium text-neutral-300">
+                Category
+              </label>
+              <select
+                id="recurring-fee-category"
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                className="mt-1.5 h-10 w-full rounded-md border border-border bg-neutral-900 px-3 text-sm text-neutral-100 focus:border-accent focus:outline-none"
+              >
+                {categoryOptions.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="recurring-fee-cadence" className="text-xs font-medium text-neutral-300">
+                Cadence
+              </label>
+              <select
+                id="recurring-fee-cadence"
+                value={cadence}
+                onChange={(e) =>
+                  setCadence(e.target.value as RecurringFeeCadence)
+                }
+                className="mt-1.5 h-10 w-full rounded-md border border-border bg-neutral-900 px-3 text-sm text-neutral-100 focus:border-accent focus:outline-none"
+              >
+                <option value="monthly">Monthly</option>
+                <option value="weekly">Weekly</option>
+                <option value="yearly">Yearly</option>
+              </select>
+            </div>
+            <div>
+              <label htmlFor="recurring-fee-billing-day" className="text-xs font-medium text-neutral-300">
+                Billing day
+              </label>
+              <input
+                id="recurring-fee-billing-day"
+                type="number"
+                min="1"
+                max="31"
+                value={billingDay}
+                onChange={(e) => setBillingDay(e.target.value)}
+                className="mt-1.5 h-10 w-full rounded-md border border-border bg-neutral-900 px-3 text-sm text-neutral-100 focus:border-accent focus:outline-none"
+              />
+            </div>
           </div>
-          <button
-            type="submit"
-            disabled={saving || !name.trim() || !amount}
-            className="h-10 w-full rounded-md bg-neutral-100 text-sm font-semibold text-neutral-900 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {saving ? "Saving…" : "Add recurring fee"}
-          </button>
+          <div className="flex flex-col-reverse gap-2 border-t border-border/60 pt-3 sm:flex-row sm:justify-end">
+            <button
+              type="button"
+              onClick={() => {
+                setName("");
+                setAmount("");
+                setError(null);
+                setFormOpen(false);
+              }}
+              className="h-10 w-full rounded-md border border-border px-4 text-sm font-medium text-neutral-200 transition-colors hover:border-neutral-600 sm:w-auto"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving || !name.trim() || !amount}
+              className="h-10 w-full rounded-md bg-accent px-4 text-sm font-semibold text-accent-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+            >
+              {saving ? "Saving…" : "Add recurring fee"}
+            </button>
+          </div>
         </form>
       ) : null}
 
@@ -336,7 +405,7 @@ export default function RecurringFeesSection({
         ) : activeRows.length === 0 ? (
           <li className="px-3 py-4 text-sm text-muted">
             {canManage
-              ? "Add rent, subscriptions, insurance, or other predictable charges."
+              ? "No recurring fees yet. Add rent, subscriptions, insurance, or other predictable charges."
               : "No recurring fees configured. Set them up in Settings."}
           </li>
         ) : (

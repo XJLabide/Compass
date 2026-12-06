@@ -13,6 +13,8 @@ import {
   where,
 } from "firebase/firestore";
 import {
+  ArrowDownRight,
+  ArrowUpRight,
   CalendarDays,
   TrendingUp,
   Wallet,
@@ -21,6 +23,7 @@ import {
   EyeOff,
   Pencil,
   RotateCcw,
+  Scale,
 } from "lucide-react";
 import clsx from "clsx";
 
@@ -41,6 +44,7 @@ import CategoryBudgetSection from "@/components/money/CategoryBudgetSection";
 import { listExpenseCategories } from "@/lib/money/categories";
 import PortfolioTab from "@/components/money/PortfolioTab";
 import BalancesTab from "@/components/money/BalancesTab";
+import NetWorthTab from "@/components/money/NetWorthTab";
 import TransactionRow from "@/components/money/TransactionRow";
 import { formatCurrencyAmount, getCurrencySymbol } from "@/lib/money/currency";
 
@@ -107,7 +111,7 @@ export default function FinancePage() {
   const currentMonthStart = useMemo(() => monthStartFor(today), [today]);
   const currentMonthEnd = useMemo(() => monthEndFor(today), [today]);
 
-  const [activeTab, setActiveTab] = useState<"spending" | "budget" | "accounts" | "investments">("spending");
+  const [activeTab, setActiveTab] = useState<"spending" | "netWorth" | "budget" | "accounts" | "investments">("spending");
   const [hideAmounts, setHideAmounts] = useState<boolean>(() => {
     if (typeof window === "undefined") return false;
     return localStorage.getItem("compass_finances_privacy_mode") === "true";
@@ -146,6 +150,17 @@ export default function FinancePage() {
   const [budgetAmount, setBudgetAmount] = useState("");
   const [budgetStartDate, setBudgetStartDate] = useState(today);
   const [budgetEndDate, setBudgetEndDate] = useState(addDays(today, 6));
+
+  useEffect(() => {
+    if (!entryNotice) return;
+
+    const timeoutId = window.setTimeout(() => {
+      setEntryNotice(null);
+      setDeletedExpense(null);
+    }, 4_000);
+
+    return () => window.clearTimeout(timeoutId);
+  }, [entryNotice]);
 
   const categoryOptions = useMemo(() => listExpenseCategories(profile), [profile]);
 
@@ -531,6 +546,18 @@ export default function FinancePage() {
           Spending
         </button>
         <button
+          onClick={() => setActiveTab("netWorth")}
+          className={clsx(
+            "flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2.5 text-xs font-semibold transition sm:px-4",
+            activeTab === "netWorth"
+              ? "border-accent text-accent"
+              : "border-transparent text-muted hover:text-neutral-200",
+          )}
+        >
+          <Scale className="h-4 w-4" />
+          Net worth
+        </button>
+        <button
           onClick={() => setActiveTab("budget")}
           className={clsx(
             "flex items-center gap-1.5 border-b-2 px-3 sm:px-4 py-2.5 text-xs font-semibold transition shrink-0",
@@ -575,6 +602,16 @@ export default function FinancePage() {
       ) : null}
 
       {/* Active Tab Views */}
+      {activeTab === "netWorth" && (
+        <NetWorthTab
+          uid={uid}
+          userCurrency={userCurrency}
+          hideAmounts={hideAmounts}
+          onOpenAccounts={() => setActiveTab("accounts")}
+          onOpenInvestments={() => setActiveTab("investments")}
+        />
+      )}
+
       {activeTab === "accounts" && (
         <BalancesTab uid={uid} userCurrency={userCurrency} hideAmounts={hideAmounts} />
       )}
@@ -589,23 +626,26 @@ export default function FinancePage() {
 
       {activeTab === "budget" && (
         <div className="space-y-6">
-          <div className="rounded-xl border border-border bg-neutral-900/40 p-4">
+          <div
+            style={{ backgroundImage: "radial-gradient(ellipse at 68% 28%, #1e6a4e 0%, #114c39 42%, #0b3328 100%)" }}
+            className="rounded-2xl bg-[#0b3328] p-5 text-white sm:p-7"
+          >
             <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
               {activeBudget ? (
                 <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
-                    <CalendarDays aria-hidden="true" className="h-4 w-4 text-accent" />
+                  <div className="flex flex-wrap items-center gap-2 text-sm text-[#c0d8cd]">
+                    <CalendarDays aria-hidden="true" className="h-4 w-4 text-[#78d9a8]" />
                     <span>{activeBudget.data.mode === "monthly" ? "Monthly" : "Allowance cycle"}</span>
                     <span aria-hidden="true">·</span>
                     <span>{formatShortDate(activeBudget.data.startDate)} to {formatShortDate(activeBudget.data.endDate)}</span>
                   </div>
-                  <p className="mt-3 text-xs text-muted">Left to spend</p>
-                  <h2 className="mt-0.5 text-3xl font-extrabold tracking-tight text-neutral-100 sm:text-4xl">
+                  <p className="mt-3 text-sm text-[#c0d8cd]">Left to spend</p>
+                  <h2 className={clsx("mt-0.5 text-3xl font-extrabold tracking-tight sm:text-4xl", budgetOverMinor > 0 ? "text-rose-300" : "text-white")}>
                     {budgetOverMinor > 0
                       ? `Over by ${formatMoney(budgetOverMinor, userCurrency, hideAmounts)}`
                       : `${formatMoney(budgetRemainingMinor, userCurrency, hideAmounts)} left`}
                   </h2>
-                  <p className="mt-1 text-xs text-muted">
+                  <p className="mt-1 text-sm text-[#c0d8cd]">
                     {formatMoney(periodExpenseMinor, userCurrency, hideAmounts)} spent of {formatMoney(budgetAmountMinor, userCurrency, hideAmounts)}
                     <span className="mx-1.5" aria-hidden="true">·</span>
                     Resets {formatShortDate(activeBudget.data.endDate)}
@@ -613,8 +653,8 @@ export default function FinancePage() {
                 </div>
               ) : (
                 <div>
-                  <h3 className="text-sm font-semibold text-neutral-100">Budget period</h3>
-                  <p className="mt-1 text-xs text-muted">
+                  <h3 className="text-lg font-semibold text-white">Budget period</h3>
+                  <p className="mt-1 text-sm text-neutral-300">
                     Set a monthly budget or an allowance cycle, then assign limits to categories.
                   </p>
                 </div>
@@ -624,7 +664,7 @@ export default function FinancePage() {
                   <button
                     type="button"
                     onClick={() => setBudgetFormOpen((prev) => !prev)}
-                    className="inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-neutral-800 px-3 py-2 text-xs font-semibold text-neutral-100 transition hover:border-neutral-600"
+                    className="inline-flex h-10 items-center justify-center gap-2 rounded-full border border-[#78d9a8]/25 bg-[#164736] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#1a5540]"
                   >
                     <Pencil className="h-4 w-4" />
                     {budgetFormOpen ? "Close editor" : "Edit budget"}
@@ -640,10 +680,10 @@ export default function FinancePage() {
                 aria-valuemin={0}
                 aria-valuemax={budgetAmountMinor}
                 aria-valuenow={Math.min(periodExpenseMinor, budgetAmountMinor)}
-                className="mt-4 h-2 overflow-hidden rounded-full bg-neutral-800"
+                className="mt-5 h-2 overflow-hidden rounded-full bg-[#164736]"
               >
                 <div
-                  className={`h-full rounded-full transition-[width] ${budgetOverMinor > 0 ? "bg-rose-400" : "bg-accent"}`}
+                  className={`h-full rounded-full transition-[width] ${budgetOverMinor > 0 ? "bg-rose-400" : "bg-[#78d9a8]"}`}
                   style={{ width: `${spentPercent}%` }}
                 />
               </div>
@@ -662,14 +702,17 @@ export default function FinancePage() {
             ) : null}
 
             {(budgetFormOpen || !activeBudget) && (
-              <form onSubmit={handleSaveBudget} className="mt-4 grid grid-cols-1 gap-3 border-t border-border/60 pt-4 sm:grid-cols-5">
+              <form onSubmit={handleSaveBudget} className={clsx(
+                "mt-5 grid grid-cols-1 gap-4 border-t pt-5 sm:grid-cols-5",
+                "border-white/15",
+              )}>
                 <div>
-                  <label htmlFor="budget-mode" className="text-xs text-muted">Mode</label>
+                  <label htmlFor="budget-mode" className="text-sm text-neutral-300">Mode</label>
                   <select
                     id="budget-mode"
                     value={budgetMode}
                     onChange={(e) => setBudgetMode(e.target.value as BudgetMode)}
-                    className="mt-1 w-full rounded-lg border border-border bg-neutral-800 px-3 py-2 text-xs text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
+                    className="mt-1.5 h-11 w-full rounded-lg border border-border bg-neutral-800 px-3 py-2 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-white/40"
                   >
                     <option value="allowance">Allowance cycle</option>
                     <option value="monthly">Monthly</option>
@@ -677,7 +720,7 @@ export default function FinancePage() {
                 </div>
 
                 <div>
-                  <label htmlFor="budget-amount" className="text-xs text-muted">Budget ({getCurrencySymbol(userCurrency)})</label>
+                  <label htmlFor="budget-amount" className="text-sm text-neutral-300">Budget ({getCurrencySymbol(userCurrency)})</label>
                   <input
                     id="budget-amount"
                     type="number"
@@ -687,31 +730,31 @@ export default function FinancePage() {
                     placeholder="0.00"
                     value={budgetAmount}
                     onChange={(e) => setBudgetAmount(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-border bg-neutral-800 px-3 py-2 text-xs text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
+                    className="mt-1.5 h-11 w-full rounded-lg border border-border bg-neutral-800 px-3 py-2 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-white/40"
                   />
                 </div>
 
                 <div>
-                  <label htmlFor="budget-start" className="text-xs text-muted">Start</label>
+                  <label htmlFor="budget-start" className="text-sm text-neutral-300">Start</label>
                   <input
                     id="budget-start"
                     type="date"
                     value={budgetStartDate}
                     disabled={budgetMode === "monthly"}
                     onChange={(e) => setBudgetStartDate(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-border bg-neutral-800 px-3 py-2 text-xs text-neutral-100 disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-accent"
+                    className="mt-1.5 h-11 w-full rounded-lg border border-border bg-neutral-800 px-3 py-2 text-sm text-neutral-100 disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-white/40"
                   />
                 </div>
 
                 <div>
-                  <label htmlFor="budget-end" className="text-xs text-muted">End</label>
+                  <label htmlFor="budget-end" className="text-sm text-neutral-300">End</label>
                   <input
                     id="budget-end"
                     type="date"
                     value={budgetEndDate}
                     disabled={budgetMode === "monthly"}
                     onChange={(e) => setBudgetEndDate(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-border bg-neutral-800 px-3 py-2 text-xs text-neutral-100 disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-accent"
+                    className="mt-1.5 h-11 w-full rounded-lg border border-border bg-neutral-800 px-3 py-2 text-sm text-neutral-100 disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-white/40"
                   />
                 </div>
 
@@ -719,7 +762,10 @@ export default function FinancePage() {
                   <button
                     type="submit"
                     disabled={savingBudget}
-                    className="w-full rounded-lg bg-accent py-2 text-xs font-semibold text-accent-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+                    className={clsx(
+                      "h-11 w-full rounded-full text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60",
+                      "bg-[#78d9a8] text-[#0b3328] hover:bg-[#64c892]",
+                    )}
                   >
                     {savingBudget ? "Saving..." : "Save Budget"}
                   </button>
@@ -741,24 +787,27 @@ export default function FinancePage() {
 
       {activeTab === "spending" && hasActiveDay && (
         <div className="space-y-6">
-          <section className="rounded-xl border border-border bg-neutral-900/40 p-4 sm:p-5">
+          <section
+            style={activeBudget ? { backgroundImage: "radial-gradient(ellipse at 68% 28%, #1e6a4e 0%, #114c39 42%, #0b3328 100%)" } : undefined}
+            className={clsx(activeBudget && "relative isolate overflow-hidden rounded-2xl bg-[#0b3328] p-5 text-white sm:p-7")}
+          >
             {activeBudget ? (
               <>
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                   <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
-                      <CalendarDays aria-hidden="true" className="h-4 w-4 text-accent" />
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-[#c0d8cd]">
+                      <CalendarDays aria-hidden="true" className="h-4 w-4 text-[#78d9a8]" />
                       <span>{activeBudget.data.mode === "monthly" ? "Monthly" : "Allowance cycle"}</span>
                       <span aria-hidden="true">·</span>
                       <span>{formatShortDate(activeBudget.data.startDate)} to {formatShortDate(activeBudget.data.endDate)}</span>
                     </div>
-                    <p className="mt-3 text-xs text-muted">Left to spend</p>
-                    <h2 className="mt-0.5 text-3xl font-extrabold tracking-tight text-neutral-100 sm:text-4xl">
+                    <p className="mt-3 text-sm text-[#c0d8cd]">Left to spend</p>
+                    <h2 className={clsx("mt-0.5 text-3xl font-extrabold tracking-tight sm:text-4xl", budgetOverMinor > 0 ? "text-rose-300" : "text-white")}>
                       {budgetOverMinor > 0
                         ? `Over by ${formatMoney(budgetOverMinor, userCurrency, hideAmounts)}`
                         : `${formatMoney(budgetRemainingMinor, userCurrency, hideAmounts)} left`}
                     </h2>
-                    <p className="mt-1 text-xs text-muted">
+                    <p className="mt-1 text-sm text-[#c0d8cd]">
                       {formatMoney(periodExpenseMinor, userCurrency, hideAmounts)} spent of {formatMoney(budgetAmountMinor, userCurrency, hideAmounts)}
                       <span className="mx-1.5" aria-hidden="true">·</span>
                       Resets {formatShortDate(activeBudget.data.endDate)}
@@ -772,7 +821,7 @@ export default function FinancePage() {
                         setFreshStartOpen(true);
                       }}
                       disabled={budgets === null}
-                      className="inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-border bg-neutral-800 px-3 text-xs font-semibold text-neutral-100 transition hover:border-neutral-600 disabled:cursor-not-allowed disabled:opacity-60"
+                      className="inline-flex h-10 items-center justify-center gap-2 rounded-full border border-[#78d9a8]/25 bg-[#164736] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#1a5540] disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       <RotateCcw className="h-3.5 w-3.5" />
                       Start Fresh
@@ -780,16 +829,10 @@ export default function FinancePage() {
                     <button
                       type="button"
                       onClick={() => setActiveTab("budget")}
-                      className="inline-flex h-9 items-center justify-center rounded-lg border border-border bg-neutral-800 px-3 text-xs font-semibold text-neutral-100 transition hover:border-neutral-600"
+                      className="inline-flex h-10 items-center justify-center rounded-full border border-[#78d9a8]/25 bg-[#164736] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#1a5540]"
                     >
                       Edit budget
                     </button>
-                    <a
-                      href="#cashflow-entry"
-                      className="inline-flex h-9 items-center justify-center rounded-lg bg-accent px-3 text-xs font-semibold text-accent-foreground transition hover:opacity-90"
-                    >
-                      Log expense
-                    </a>
                   </div>
                 </div>
                 <div
@@ -798,10 +841,10 @@ export default function FinancePage() {
                   aria-valuemin={0}
                   aria-valuemax={budgetAmountMinor}
                   aria-valuenow={Math.min(periodExpenseMinor, budgetAmountMinor)}
-                  className="mt-4 h-2 overflow-hidden rounded-full bg-neutral-800"
+                className="mt-5 h-2 overflow-hidden rounded-full bg-[#164736]"
                 >
                   <div
-                    className={`h-full rounded-full transition-[width] ${budgetOverMinor > 0 ? "bg-rose-400" : "bg-accent"}`}
+                  className={`h-full rounded-full transition-[width] ${budgetOverMinor > 0 ? "bg-rose-400" : "bg-[#78d9a8]"}`}
                     style={{ width: `${spentPercent}%` }}
                   />
                 </div>
@@ -812,11 +855,12 @@ export default function FinancePage() {
                 ) : null}
               </>
             ) : (
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <p className="text-xs font-medium text-muted">No budget period yet</p>
-                  <h2 className="mt-1 text-lg font-semibold text-neutral-100">Set a budget to see what you have left.</h2>
-                  <p className="mt-1 text-xs text-muted">Your income and expense entries will still be saved.</p>
+              <div style={{ backgroundImage: "radial-gradient(ellipse at 68% 28%, #1e6a4e 0%, #114c39 42%, #0b3328 100%)" }} className="relative isolate flex flex-col gap-6 overflow-hidden rounded-2xl bg-[#0b3328] p-6 text-white sm:flex-row sm:items-center sm:justify-between sm:p-7">
+                <div aria-hidden="true" className="pointer-events-none absolute right-0 top-0 h-[48%] w-[28%] rounded-bl-[3rem] border-b-[7px] border-l-[7px] border-[#35a975]/30" />
+                <div className="relative z-10 min-w-0">
+                  <p className="text-sm font-medium text-[#78d9a8]">No budget period yet</p>
+                  <h2 className="mt-2 text-xl font-semibold text-white sm:text-2xl">Set a budget to see what you have left.</h2>
+                  <p className="mt-2 text-sm text-[#c0d8cd]">Your income and expense entries will still be saved.</p>
                 </div>
                 <button
                   type="button"
@@ -824,7 +868,7 @@ export default function FinancePage() {
                     setActiveTab("budget");
                     setBudgetFormOpen(true);
                   }}
-                  className="inline-flex h-10 items-center justify-center rounded-lg bg-accent px-4 text-xs font-semibold text-accent-foreground transition hover:opacity-90"
+                  className="relative z-10 inline-flex h-11 shrink-0 items-center justify-center rounded-full bg-[#78d9a8] px-6 text-sm font-semibold text-[#0b3328] transition-colors hover:bg-[#64c892] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
                 >
                   Create budget
                 </button>
@@ -856,7 +900,7 @@ export default function FinancePage() {
             ) : null}
 
             {entryNotice ? (
-              <div className="flex flex-col gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-300 sm:flex-row sm:items-center sm:justify-between">
+              <div role="status" aria-live="polite" className="flex flex-col gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-300 sm:flex-row sm:items-center sm:justify-between">
                 <span>{entryNotice}</span>
                 {deletedExpense ? (
                   <button
@@ -877,82 +921,124 @@ export default function FinancePage() {
               </div>
             ) : null}
 
-            <form onSubmit={handleAddExpense} className="grid grid-cols-1 gap-3 sm:grid-cols-6">
-              <div>
-                <label htmlFor="cashflow-kind" className="text-xs text-muted">Type</label>
-                <select
-                  id="cashflow-kind"
-                  value={kind}
-                  onChange={(e) => setKind(e.target.value as "expense" | "income")}
-                  className="mt-1 w-full rounded-lg border border-border bg-neutral-800 px-3 py-2 text-xs text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
-                >
-                  <option value="expense">Expense</option>
-                  <option value="income">Income</option>
-                </select>
+            <form onSubmit={handleAddExpense} className="space-y-3">
+              <div className="grid grid-cols-1 gap-3 min-[380px]:grid-cols-[0.95fr_1.05fr] md:grid-cols-[220px_minmax(0,1fr)]">
+                <div className="min-w-0">
+                  <span id="cashflow-kind-label" className="block text-sm font-medium text-neutral-300">
+                    Type
+                  </span>
+                  <div
+                    role="group"
+                    aria-labelledby="cashflow-kind-label"
+                    className="mt-1.5 grid h-12 grid-cols-2 gap-1 rounded-lg border border-border bg-neutral-800 p-1"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={kind === "expense"}
+                      onClick={() => setKind("expense")}
+                      className={clsx(
+                        "inline-flex min-w-0 items-center justify-center rounded-md border px-1.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                        kind === "expense"
+                          ? "border-accent/40 bg-accent/10 text-accent"
+                          : "border-transparent text-muted hover:bg-neutral-700/50 hover:text-neutral-100",
+                      )}
+                    >
+                      Expense
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={kind === "income"}
+                      onClick={() => setKind("income")}
+                      className={clsx(
+                        "inline-flex min-w-0 items-center justify-center rounded-md border px-1.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                        kind === "income"
+                          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                          : "border-transparent text-muted hover:bg-neutral-700/50 hover:text-neutral-100",
+                      )}
+                    >
+                      Income
+                    </button>
+                  </div>
+                </div>
+
+                <div className="min-w-0">
+                  <label htmlFor="cashflow-amount" className="block text-sm font-medium text-neutral-300">
+                    Amount
+                  </label>
+                  <div className="mt-1.5 flex h-14 min-w-0 items-center rounded-lg border border-border bg-neutral-800 px-3 transition-colors focus-within:border-accent focus-within:ring-2 focus-within:ring-accent">
+                    <span aria-hidden="true" className="shrink-0 text-lg font-medium text-muted">
+                      {getCurrencySymbol(userCurrency)}
+                    </span>
+                    <input
+                      id="cashflow-amount"
+                      type="number"
+                      step="any"
+                      required
+                      placeholder="0.00"
+                      value={amount}
+                      onChange={(e) => setAmount(e.target.value)}
+                      className="h-full min-w-0 w-full bg-transparent px-2 text-2xl font-semibold tabular-nums text-neutral-100 placeholder:text-muted focus:outline-none"
+                    />
+                  </div>
+                </div>
               </div>
 
-              <div>
-                <label htmlFor="cashflow-amount" className="text-xs text-muted">Amount ({getCurrencySymbol(userCurrency)})</label>
-                <input
-                  id="cashflow-amount"
-                  type="number"
-                  step="any"
-                  required
-                  placeholder="0.00"
-                  value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-border bg-neutral-800 px-3 py-2 text-xs text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
-                />
-              </div>
+              <div className="grid grid-cols-1 gap-3 min-[380px]:grid-cols-2 md:grid-cols-3">
+                <div className="min-w-0">
+                  <label htmlFor="cashflow-date" className="block text-sm font-medium text-neutral-300">
+                    Date
+                  </label>
+                  <input
+                    id="cashflow-date"
+                    type="date"
+                    required
+                    value={entryDate}
+                    onChange={(e) => setEntryDate(e.target.value)}
+                    className="mt-1.5 h-11 w-full rounded-lg border border-border bg-neutral-800 px-3 text-base text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
+                  />
+                </div>
 
-              <div>
-                <label htmlFor="cashflow-date" className="text-xs text-muted">Date</label>
-                <input
-                  id="cashflow-date"
-                  type="date"
-                  required
-                  value={entryDate}
-                  onChange={(e) => setEntryDate(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-border bg-neutral-800 px-3 py-2 text-xs text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
-                />
-              </div>
+                <div className="min-w-0">
+                  <label htmlFor="cashflow-category" className="block text-sm font-medium text-neutral-300">
+                    Category
+                  </label>
+                  <select
+                    id="cashflow-category"
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
+                    className="mt-1.5 h-11 w-full rounded-lg border border-border bg-neutral-800 px-3 text-base text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
+                  >
+                    {categoryOptions.map((cat) => (
+                      <option key={cat.id} value={cat.id}>
+                        {cat.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-              <div>
-                <label htmlFor="cashflow-category" className="text-xs text-muted">Category</label>
-                <select
-                  id="cashflow-category"
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-border bg-neutral-800 px-3 py-2 text-xs text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
-                >
-                  {categoryOptions.map((cat) => (
-                    <option key={cat.id} value={cat.id}>
-                      {cat.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
+                <div className="min-w-0">
+                  <label htmlFor="cashflow-note" className="block text-sm font-medium text-neutral-300">
+                    Note
+                  </label>
+                  <input
+                    id="cashflow-note"
+                    type="text"
+                    placeholder="Optional note"
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                    className="mt-1.5 h-11 w-full rounded-lg border border-border bg-neutral-800 px-3 text-base text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
+                  />
+                </div>
 
-              <div>
-                <label htmlFor="cashflow-note" className="text-xs text-muted">Note</label>
-                <input
-                  id="cashflow-note"
-                  type="text"
-                  placeholder="Optional note"
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-border bg-neutral-800 px-3 py-2 text-xs text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
-                />
-              </div>
-
-              <div className="flex items-end">
-                <button
-                  type="submit"
-                  disabled={adding}
-                  className="w-full rounded-lg bg-accent py-2 text-xs font-semibold text-accent-foreground transition hover:opacity-90"
-                >
-                  {adding ? "Saving..." : editingExpenseId ? "Update" : "Log Entry"}
-                </button>
+                <div className="flex min-w-0 items-end md:col-start-3">
+                  <button
+                    type="submit"
+                    disabled={adding}
+                    className="h-11 w-full rounded-lg bg-accent px-3 text-sm font-semibold text-accent-foreground transition-colors hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-neutral-950 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {adding ? "Saving..." : editingExpenseId ? "Update" : "Log Entry"}
+                  </button>
+                </div>
               </div>
             </form>
           </div>
@@ -985,8 +1071,10 @@ export default function FinancePage() {
             ) : !rows ? (
               <Skeleton className="h-24 w-full" />
             ) : rows.length === 0 ? (
-              <div className="rounded-xl border border-border/50 p-6 text-center text-xs text-muted">
-                No entries logged in this period yet.
+              <div className="rounded-lg border border-border/50 px-4 py-5 text-center">
+                <p className="text-sm text-neutral-300">
+                  No cash flow entries for this period.
+                </p>
               </div>
             ) : (
               <div className="space-y-2">

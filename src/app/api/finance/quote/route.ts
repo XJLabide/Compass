@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { REPORTING_CURRENCY_OPTIONS } from "@/lib/money/currency";
 
 export interface StockQuote {
   symbol: string;
@@ -9,6 +10,7 @@ export interface StockQuote {
   name?: string;
   currency?: string;
   updatedAt: number;
+  isFallback: boolean;
 }
 
 export const dynamic = "force-dynamic";
@@ -34,6 +36,7 @@ export async function GET(request: Request) {
   const results: Record<string, StockQuote> = {};
   const now = Date.now();
   let usdToPhpRate = 58.50; // Fallback rate
+  let usdRates: Record<string, number> = { USD: 1 };
 
   // 1. Fetch live USD -> PHP exchange rate from Open Exchange Rates API
   try {
@@ -42,9 +45,18 @@ export async function GET(request: Request) {
     });
     if (fxRes.ok) {
       const fxJson = await fxRes.json();
-      const rate = fxJson?.rates?.PHP;
-      if (typeof rate === "number" && rate > 0) {
-        usdToPhpRate = rate;
+      const rates = fxJson?.rates as Record<string, unknown> | undefined;
+      if (rates) {
+        usdRates = { USD: 1 };
+        for (const currency of REPORTING_CURRENCY_OPTIONS) {
+          const rate = Number(rates[currency]);
+          if (Number.isFinite(rate) && rate > 0) {
+            usdRates[currency] = rate;
+          }
+        }
+        if (usdRates.PHP) {
+          usdToPhpRate = usdRates.PHP;
+        }
       }
     }
   } catch (err) {
@@ -93,6 +105,7 @@ export async function GET(request: Request) {
             name: item.shortName || item.longName || sym,
             currency: item.currency || "USD",
             updatedAt: now,
+            isFallback: false,
           };
         }
       }
@@ -115,12 +128,13 @@ export async function GET(request: Request) {
         name: sym,
         currency: "USD",
         updatedAt: now,
+        isFallback: true,
       };
     }
   }
 
   return NextResponse.json(
-    { quotes: results, usdToPhpRate },
+    { quotes: results, usdToPhpRate, usdRates },
     {
       headers: {
         "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
