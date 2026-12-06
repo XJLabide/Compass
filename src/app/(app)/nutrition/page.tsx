@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { onSnapshot, setDoc, serverTimestamp } from "firebase/firestore";
 import Link from "next/link";
-import { ChevronRight, Flame } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 
 import { useAuth } from "@/lib/auth/useAuth";
 import { useUserData } from "@/lib/data/UserDataProvider";
@@ -17,7 +17,6 @@ import DatePicker, {
   backfillMinDate,
   isWithinBackfillWindow,
 } from "@/components/checkin/DatePicker";
-import { detectTimezone } from "@/components/settings/TimezoneSelect";
 import Skeleton from "@/components/ui/Skeleton";
 import CompassLoader from "@/components/ui/CompassLoader";
 import StartDayPrompt from "@/components/day/StartDayPrompt";
@@ -144,9 +143,10 @@ export default function NutritionPage() {
 
   if (!hasActiveDay) {
     return (
-      <section className="space-y-4 pb-12">
-        <header className="border-b border-border pb-3">
-          <h1 className="text-2xl font-semibold text-neutral-100">Nutrition & Diet</h1>
+      <section className="space-y-6 pb-12">
+        <header className="flex items-center justify-between gap-3">
+          <h1 className="text-[28px] font-semibold tracking-tight text-white">Nutrition</h1>
+          <Link href="/nutrition/history" className="text-sm text-neutral-300 hover:text-white">History</Link>
         </header>
         <StartDayPrompt scope="meals and nutrition" />
       </section>
@@ -154,22 +154,27 @@ export default function NutritionPage() {
   }
 
   return (
-    <section className="space-y-4 pb-12">
-      <header className="flex items-baseline justify-between gap-3 border-b border-border pb-3">
-        <div>
-          <h1 className="text-2xl font-semibold text-neutral-100">Nutrition & Diet</h1>
-          <p className="mt-1 text-xs text-muted">
-            {activeDate === today ? "Today" : "Archive"} · {activeDate}
-          </p>
+    <section className="space-y-6 pb-12">
+      <header className="flex items-center justify-between gap-3">
+        <h1 className="text-[28px] font-semibold tracking-tight text-white">Nutrition</h1>
+        <div className="flex items-center gap-2">
+          {activeDate !== today && isEditable && (
+            <Link
+              href="/nutrition"
+              className="hidden text-sm text-neutral-400 hover:text-white sm:flex sm:items-center sm:gap-0.5"
+            >
+              Today <ChevronRight className="h-3 w-3" />
+            </Link>
+          )}
+          <DatePicker
+            compact
+            id="nutrition-date"
+            value={activeDate}
+            today={today}
+            min={minBackfill}
+            onPick={handleDateChange}
+          />
         </div>
-        {activeDate !== today && isEditable && (
-          <Link
-            href="/nutrition"
-            className="text-xs text-accent hover:underline flex items-center gap-0.5"
-          >
-            Go to Today <ChevronRight className="h-3 w-3" />
-          </Link>
-        )}
       </header>
 
       {error && (
@@ -181,16 +186,6 @@ export default function NutritionPage() {
           {error}
         </div>
       )}
-
-      {/* Date Picker */}
-      <div className="rounded-xl border border-border bg-neutral-900/40 p-4">
-        <DatePicker
-          value={activeDate}
-          today={today}
-          min={minBackfill}
-          onPick={handleDateChange}
-        />
-      </div>
 
       {/* Read-only banner */}
       {!isEditable && (
@@ -210,7 +205,7 @@ export default function NutritionPage() {
           <Skeleton className="h-44 w-full" />
         </div>
       ) : (
-        <div className="rounded-xl border border-border bg-neutral-900/40 p-4">
+        <div>
           <MealLogger
             loggedMeals={dailyDoc?.loggedMeals ?? []}
             profile={effectiveProfile}

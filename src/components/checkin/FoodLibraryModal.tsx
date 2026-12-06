@@ -110,46 +110,48 @@ export default function FoodLibraryModal({
     <div
       role="dialog"
       aria-modal="true"
-      className="ui-modal-backdrop fixed inset-0 z-[60] flex items-center justify-center bg-black/65 backdrop-blur p-4"
+      aria-label="Food library"
+      className="ui-modal-backdrop fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4"
       onClick={onClose}
     >
       <div
-        className="ui-centered-panel flex max-h-[85vh] w-full max-w-md flex-col overflow-hidden rounded-lg border border-border bg-panel shadow-2xl"
+        className="ui-centered-panel flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-[#1b1b1e] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-border px-4 py-3">
-          <h2 className="text-sm font-semibold text-neutral-100">Food Library & Favorites</h2>
+        <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
+          <h2 className="text-lg font-semibold text-white">Food library</h2>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-md p-1 text-muted hover:bg-neutral-800 hover:text-neutral-200"
+            aria-label="Close food library"
+            className="rounded-full p-2 text-neutral-400 hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {/* Content */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        <div className="flex-1 overflow-y-auto p-5 space-y-5">
           {selectedFood ? (
             /* Log Item Form */
             <div className="space-y-4">
-              <div className="rounded-lg bg-neutral-900/60 p-3 border border-border">
+              <div className="rounded-xl bg-[#29292d] p-4">
                 <h3 className="font-semibold text-neutral-100">{selectedFood.name}</h3>
                 <div className="mt-2 grid grid-cols-4 gap-2 text-center text-xs">
-                  <div className="rounded bg-neutral-900 p-1">
+                  <div className="rounded-lg bg-[#343438] p-2">
                     <div className="text-muted">Calories</div>
                     <div className="font-semibold text-neutral-100">{selectedFood.calories} kcal</div>
                   </div>
-                  <div className="rounded bg-neutral-900 p-1">
+                  <div className="rounded-lg bg-[#343438] p-2">
                     <div className="text-muted">Protein</div>
                     <div className="font-semibold text-neutral-100">{selectedFood.proteinG}g</div>
                   </div>
-                  <div className="rounded bg-neutral-900 p-1">
+                  <div className="rounded-lg bg-[#343438] p-2">
                     <div className="text-muted">Carbs</div>
                     <div className="font-semibold text-neutral-100">{selectedFood.carbsG}g</div>
                   </div>
-                  <div className="rounded bg-neutral-900 p-1">
+                  <div className="rounded-lg bg-[#343438] p-2">
                     <div className="text-muted">Fat</div>
                     <div className="font-semibold text-neutral-100">{selectedFood.fatG}g</div>
                   </div>
@@ -157,7 +159,7 @@ export default function FoodLibraryModal({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-muted mb-1.5">
+                <label className="block text-sm font-medium text-neutral-300 mb-1.5">
                   Serving Multiplier
                 </label>
                 <input
@@ -166,12 +168,12 @@ export default function FoodLibraryModal({
                   value={quantity}
                   onChange={(e) => setQuantity(e.target.value)}
                   placeholder="e.g. 1.0, 1.5, 0.5"
-                  className="h-10 w-full rounded-lg border border-border bg-neutral-900 px-3 text-sm text-neutral-100 focus:border-accent focus:outline-none"
+                  className="h-10 w-full rounded-lg border border-border bg-neutral-900 px-3 text-sm text-neutral-100 focus:border-white/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/20"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-muted mb-1.5">
+                <label className="block text-sm font-medium text-neutral-300 mb-1.5">
                   Meal Category
                 </label>
                 <div className="grid grid-cols-4 gap-1.5">
@@ -181,10 +183,10 @@ export default function FoodLibraryModal({
                       type="button"
                       onClick={() => setCategory(cat)}
                       className={clsx(
-                        "rounded-md border py-1.5 text-xs font-medium uppercase tracking-wider transition-colors text-center",
+                        "rounded-md border py-1.5 text-sm font-medium transition-colors text-center",
                         category === cat
-                          ? "border-accent/40 bg-accent/10 text-accent"
-                          : "border-border bg-neutral-900 text-muted hover:text-neutral-200"
+                          ? "border-white bg-white text-[#111112]"
+                          : "border-white/15 bg-[#303034] text-neutral-200 hover:bg-[#414146]"
                       )}
                     >
                       {cat === "breakfast" ? "Bfast" : cat}
@@ -204,7 +206,7 @@ export default function FoodLibraryModal({
                 <button
                   type="button"
                   onClick={handleAdd}
-                  className="flex-1 h-10 rounded-lg bg-accent text-sm font-semibold text-neutral-950 hover:brightness-110"
+                  className="flex-1 h-10 rounded-lg bg-white text-sm font-semibold text-[#111112] hover:bg-neutral-200"
                 >
                   Log Food
                 </button>
@@ -224,7 +226,7 @@ export default function FoodLibraryModal({
                     value={newName}
                     onChange={(e) => setNewName(e.target.value)}
                     placeholder="e.g. Protein shake, Avocado toast"
-                    className="h-10 w-full rounded-lg border border-border bg-neutral-900 px-3 text-sm text-neutral-100 focus:border-accent focus:outline-none"
+                    className="h-10 w-full rounded-lg border border-border bg-neutral-900 px-3 text-sm text-neutral-100 focus:border-white/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/20"
                   />
                 </div>
 
@@ -237,7 +239,7 @@ export default function FoodLibraryModal({
                       value={newCalories}
                       onChange={(e) => setNewCalories(e.target.value)}
                       placeholder="0"
-                      className="h-10 w-full rounded-lg border border-border bg-neutral-900 px-3 text-sm text-neutral-100 focus:border-accent focus:outline-none"
+                      className="h-10 w-full rounded-lg border border-border bg-neutral-900 px-3 text-sm text-neutral-100 focus:border-white/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/20"
                     />
                   </div>
                   <div>
@@ -248,7 +250,7 @@ export default function FoodLibraryModal({
                       value={newProtein}
                       onChange={(e) => setNewProtein(e.target.value)}
                       placeholder="0"
-                      className="h-10 w-full rounded-lg border border-border bg-neutral-900 px-3 text-sm text-neutral-100 focus:border-accent focus:outline-none"
+                      className="h-10 w-full rounded-lg border border-border bg-neutral-900 px-3 text-sm text-neutral-100 focus:border-white/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/20"
                     />
                   </div>
                   <div>
@@ -259,7 +261,7 @@ export default function FoodLibraryModal({
                       value={newCarbs}
                       onChange={(e) => setNewCarbs(e.target.value)}
                       placeholder="0"
-                      className="h-10 w-full rounded-lg border border-border bg-neutral-900 px-3 text-sm text-neutral-100 focus:border-accent focus:outline-none"
+                      className="h-10 w-full rounded-lg border border-border bg-neutral-900 px-3 text-sm text-neutral-100 focus:border-white/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/20"
                     />
                   </div>
                   <div>
@@ -270,7 +272,7 @@ export default function FoodLibraryModal({
                       value={newFat}
                       onChange={(e) => setNewFat(e.target.value)}
                       placeholder="0"
-                      className="h-10 w-full rounded-lg border border-border bg-neutral-900 px-3 text-sm text-neutral-100 focus:border-accent focus:outline-none"
+                      className="h-10 w-full rounded-lg border border-border bg-neutral-900 px-3 text-sm text-neutral-100 focus:border-white/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/20"
                     />
                   </div>
                 </div>
@@ -287,7 +289,7 @@ export default function FoodLibraryModal({
                 <button
                   type="submit"
                   disabled={savingFav}
-                  className="flex-1 h-10 rounded-lg bg-accent text-sm font-semibold text-neutral-950 hover:brightness-110 disabled:opacity-50"
+                  className="flex-1 h-10 rounded-lg bg-white text-sm font-semibold text-[#111112] hover:bg-neutral-200 disabled:opacity-50"
                 >
                   {savingFav ? "Saving..." : "Save Favorite"}
                 </button>
@@ -305,13 +307,14 @@ export default function FoodLibraryModal({
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="Search favorites..."
-                    className="h-10 w-full rounded-lg border border-border bg-neutral-900 pl-9 pr-3 text-sm text-neutral-100 placeholder:text-muted focus:border-accent focus:outline-none"
+                    className="h-10 w-full rounded-lg border border-border bg-neutral-900 pl-9 pr-3 text-sm text-neutral-100 placeholder:text-muted focus:border-white/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/20"
                   />
                 </div>
                 <button
                   type="button"
                   onClick={() => setShowCreate(true)}
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent border border-accent/20 hover:bg-accent/20"
+                  aria-label="Add favorite food"
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white text-[#111112] hover:bg-neutral-200"
                 >
                   <Plus className="h-5 w-5" />
                 </button>
@@ -319,15 +322,15 @@ export default function FoodLibraryModal({
 
               {/* Favorites list */}
               {filteredFavorites.length === 0 ? (
-                <div className="text-center py-6 text-xs text-muted border border-dashed border-border rounded-xl">
-                  No favorites found. Click &quot;+&quot; to create one.
+                <div className="rounded-xl bg-[#29292d] px-4 py-8 text-center text-sm text-neutral-400">
+                  No favorites found. Add a food to save it here.
                 </div>
               ) : (
                 <ul className="space-y-2">
                   {filteredFavorites.map((fav) => (
                     <li
                       key={fav.id}
-                      className="flex items-center justify-between gap-3 rounded-lg border border-border bg-neutral-900/40 p-3 hover:bg-neutral-800/40"
+                      className="flex items-center justify-between gap-3 rounded-lg bg-[#29292d] p-3 hover:bg-[#343438]"
                     >
                       <button
                         type="button"

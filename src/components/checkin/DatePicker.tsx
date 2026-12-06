@@ -38,6 +38,7 @@ export interface DatePickerProps {
    */
   onOutOfRange?: (attempted: string) => void;
   id?: string;
+  compact?: boolean;
 }
 
 /** Number of days the picker allows backfilling (inclusive of today). */
@@ -87,6 +88,7 @@ export default function DatePicker({
   onPick,
   onOutOfRange,
   id = "checkin-date",
+  compact = false,
 }: DatePickerProps) {
   const helper = useMemo(() => {
     if (value === today) return "Today";
@@ -106,6 +108,23 @@ export default function DatePicker({
     }
   };
 
+  if (compact) {
+    return (
+      <div>
+        <label htmlFor={id} className="sr-only">Date</label>
+        <input
+          id={id}
+          type="date"
+          value={value}
+          min={min}
+          max={today}
+          onChange={handleChange}
+          className="h-10 w-[150px] rounded-lg border border-transparent bg-transparent px-2 text-sm text-neutral-400 [color-scheme:dark] hover:border-white/10 hover:bg-white/5 focus:border-white/20 focus:bg-white/5 focus:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white/30"
+        />
+      </div>
+    );
+  }
+
   return (
     <div>
       <label
@@ -122,7 +141,7 @@ export default function DatePicker({
         min={min}
         max={today}
         onChange={handleChange}
-        className="mt-2 block h-11 w-full rounded-lg border border-border bg-neutral-900 px-3 text-sm text-neutral-100 focus:border-accent focus:outline-none"
+        className="mt-2 block h-11 w-full rounded-lg border border-border bg-neutral-900 px-3 text-sm text-neutral-100 [color-scheme:dark] focus:border-neutral-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/20"
       />
     </div>
   );
