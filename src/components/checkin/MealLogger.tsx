@@ -11,13 +11,10 @@ import FoodLibraryModal from "./FoodLibraryModal";
 
 const PRESETS = [
   { name: "Chicken breast", calories: 165, protein: 31, carbs: 0, fat: 3.6, base: 100, unit: "g" },
-  { name: "White rice, cooked", calories: 130, protein: 2.7, carbs: 28, fat: 0.3, base: 100, unit: "g" },
-  { name: "Large egg", calories: 70, protein: 6, carbs: 0, fat: 5, base: 1, unit: "x" },
-  { name: "Oats, dry", calories: 389, protein: 16.9, carbs: 66.3, fat: 6.9, base: 100, unit: "g" },
-  { name: "Banana", calories: 105, protein: 1.3, carbs: 27, fat: 0.3, base: 1, unit: "x" },
-  { name: "Avocado", calories: 160, protein: 2, carbs: 9, fat: 15, base: 100, unit: "g" },
-  { name: "Protein powder", calories: 120, protein: 24, carbs: 3, fat: 1.5, base: 1, unit: "x" },
-  { name: "Whole milk", calories: 150, protein: 8, carbs: 12, fat: 8, base: 1, unit: "x" },
+  { name: "White cooked rice", calories: 130, protein: 2.7, carbs: 28, fat: 0.3, base: 100, unit: "g" },
+  { name: "Eggs", calories: 70, protein: 6, carbs: 0, fat: 5, base: 1, unit: "egg" },
+  { name: "Banana", calories: 105, protein: 1.3, carbs: 27, fat: 0.3, base: 1, unit: "banana" },
+  { name: "Protein Powder", calories: 120, protein: 24, carbs: 3, fat: 1.5, base: 1, unit: "scoop" },
 ] as const;
 
 type Category = LoggedMealItem["category"];
@@ -40,6 +37,7 @@ const inputClass = "h-11 w-full rounded-lg border border-white/15 bg-[#202023] p
 
 export default function MealLogger({ loggedMeals = [], profile, onUpdateMeals, onUpdateProfileFavorites, readOnly = false }: MealLoggerProps) {
   const [showAddForm, setShowAddForm] = useState(false);
+  const [showCustomForm, setShowCustomForm] = useState(false);
   const [showLibrary, setShowLibrary] = useState(false);
   const [name, setName] = useState("");
   const [calories, setCalories] = useState("");
@@ -79,6 +77,7 @@ export default function MealLogger({ loggedMeals = [], profile, onUpdateMeals, o
     onUpdateMeals?.([...loggedMeals, { ...item, id: `meal-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`, createdAt: Timestamp.now() }]);
   };
   const selectPreset = (preset: typeof PRESETS[number]) => {
+    setShowCustomForm(false);
     setSelectedPreset(preset);
     setServingSize(String(preset.base));
     setName(preset.name);
@@ -86,6 +85,16 @@ export default function MealLogger({ loggedMeals = [], profile, onUpdateMeals, o
     setProtein(String(preset.protein));
     setCarbs(String(preset.carbs));
     setFat(String(preset.fat));
+  };
+  const startCustomFood = () => {
+    setSelectedPreset(null);
+    setServingSize("");
+    setName("");
+    setCalories("");
+    setProtein("");
+    setCarbs("");
+    setFat("");
+    setShowCustomForm(true);
   };
   const updatePortion = (value: string) => {
     setServingSize(value);
@@ -100,10 +109,15 @@ export default function MealLogger({ loggedMeals = [], profile, onUpdateMeals, o
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!name.trim()) return;
+    const servingDescription = selectedPreset?.unit === "g"
+      ? `${servingSize}g`
+      : selectedPreset
+        ? `${servingSize} ${selectedPreset.unit}${Number(servingSize) === 1 ? "" : "s"}`
+        : "";
     const foodName = selectedPreset && (selectedPreset.unit === "g" || Number(servingSize) !== selectedPreset.base)
-      ? `${selectedPreset.name} (${servingSize}${selectedPreset.unit})` : name.trim();
+      ? `${selectedPreset.name} (${servingDescription})` : name.trim();
     addMeal({ name: foodName, calories: Number(calories) || 0, proteinG: Number(protein) || 0, carbsG: Number(carbs) || 0, fatG: Number(fat) || 0, category });
-    setName(""); setCalories(""); setProtein(""); setCarbs(""); setFat(""); setSelectedPreset(null); setServingSize(""); setShowAddForm(false);
+    setName(""); setCalories(""); setProtein(""); setCarbs(""); setFat(""); setSelectedPreset(null); setServingSize(""); setShowCustomForm(false); setShowAddForm(false);
   };
   const favorites = profile.favoriteFoods || [];
 
@@ -192,21 +206,34 @@ export default function MealLogger({ loggedMeals = [], profile, onUpdateMeals, o
                     <Dialog.Title className="text-lg font-semibold text-white">Log food</Dialog.Title>
                     <Dialog.Close type="button" aria-label="Close food form" className="rounded-full p-2 text-neutral-400 hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"><X className="h-5 w-5" /></Dialog.Close>
                   </div>
-                  <Dialog.Description className="mt-1 text-sm text-neutral-400">Start with a common food or enter your own values.</Dialog.Description>
+                  <Dialog.Description className="mt-1 text-sm text-neutral-400">Choose a quick food or enter your own details.</Dialog.Description>
                 </div>
                 <div className="min-h-0 overflow-y-auto px-5 pb-5 sm:px-7">
-          <div className="mt-5 flex flex-wrap gap-2" aria-label="Common foods">
-            {PRESETS.map((preset) => <button key={preset.name} type="button" onClick={() => selectPreset(preset)} aria-pressed={selectedPreset?.name === preset.name} className={clsx("rounded-full px-3 py-2 text-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-white", selectedPreset?.name === preset.name ? "bg-accent text-neutral-950" : "bg-[#303034] text-neutral-200 hover:bg-[#414146]")}>{preset.name}</button>)}
-          </div>
-          {selectedPreset && <label className="mt-5 block max-w-[180px] text-sm text-neutral-200">Portion ({selectedPreset.unit === "g" ? "grams" : "quantity"})<input type="number" min="1" value={servingSize} onChange={(event) => updatePortion(event.target.value)} className={`${inputClass} mt-2`} /></label>}
-          <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <label className="text-sm text-neutral-200 sm:col-span-2 lg:col-span-4">Food name<input required value={name} onChange={(event) => { setName(event.target.value); setSelectedPreset(null); }} placeholder="e.g. Oatmeal" className={`${inputClass} mt-2`} /></label>
-            {[{ label: "Calories", value: calories, set: setCalories, unit: "kcal" }, { label: "Protein", value: protein, set: setProtein, unit: "g" }, { label: "Carbs", value: carbs, set: setCarbs, unit: "g" }, { label: "Fat", value: fat, set: setFat, unit: "g" }].map((field) => <label key={field.label} className="text-sm text-neutral-200">{field.label} <span className="text-neutral-500">({field.unit})</span><input type="number" min="0" step="any" value={field.value} onChange={(event) => { field.set(event.target.value); setSelectedPreset(null); }} placeholder="0" className={`${inputClass} mt-2`} /></label>)}
-          </div>
+          <fieldset className="mt-5">
+            <legend className="text-sm font-medium text-neutral-200">Quick foods</legend>
+            <div className="mt-2 flex flex-wrap gap-2" aria-label="Quick foods">
+              {PRESETS.map((preset) => <button key={preset.name} type="button" onClick={() => selectPreset(preset)} aria-pressed={selectedPreset?.name === preset.name} className={clsx("min-h-10 rounded-full px-4 py-2 text-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-white", selectedPreset?.name === preset.name ? "bg-accent text-neutral-950" : "bg-[#303034] text-neutral-200 hover:bg-[#414146]")}>{preset.name}</button>)}
+            </div>
+          </fieldset>
+          {selectedPreset && !showCustomForm && <div className="mt-5 grid gap-4 sm:grid-cols-[minmax(0,1fr)_220px] sm:items-end">
+            <div className="rounded-xl bg-[#29292d] p-4">
+              <div className="flex items-start justify-between gap-3"><div><h3 className="font-semibold text-white">{selectedPreset.name}</h3><p className="mt-2 text-sm text-neutral-400">P {protein || 0}g · C {carbs || 0}g · F {fat || 0}g</p></div><span className="shrink-0 text-sm font-medium tabular-nums text-accent">{calories || 0} kcal</span></div>
+              <button type="button" onClick={() => setShowCustomForm(true)} className="mt-3 text-sm font-medium text-neutral-300 underline underline-offset-4 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">Adjust details</button>
+            </div>
+            <label className="block text-sm text-neutral-200">{selectedPreset.unit === "g" ? "Portion (grams)" : `Portion (${selectedPreset.unit}s)`}<input type="number" min={selectedPreset.unit === "g" ? 1 : 0.25} step={selectedPreset.unit === "g" ? 1 : 0.25} value={servingSize} onChange={(event) => updatePortion(event.target.value)} className={`${inputClass} mt-2`} /></label>
+          </div>}
+          {!selectedPreset && !showCustomForm && <button type="button" onClick={startCustomFood} className="mt-5 min-h-11 rounded-full border border-white/15 px-4 text-sm font-medium text-neutral-200 transition-colors hover:bg-white/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">Enter custom food</button>}
+          {showCustomForm && <div className="mt-5">
+            <div className="mb-4 flex items-center justify-between gap-3"><h3 className="text-sm font-semibold text-neutral-200">Food details</h3><button type="button" onClick={() => { setSelectedPreset(null); setServingSize(""); setName(""); setCalories(""); setProtein(""); setCarbs(""); setFat(""); setShowCustomForm(false); }} className="text-sm text-neutral-400 underline underline-offset-4 hover:text-white">Back to quick foods</button></div>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <label className="text-sm text-neutral-200 sm:col-span-2 lg:col-span-4">Food name<input required value={name} onChange={(event) => { setName(event.target.value); setSelectedPreset(null); }} placeholder="e.g. Oatmeal" className={`${inputClass} mt-2`} /></label>
+              {[{ label: "Calories", value: calories, set: setCalories, unit: "kcal", required: true }, { label: "Protein", value: protein, set: setProtein, unit: "g" }, { label: "Carbs", value: carbs, set: setCarbs, unit: "g" }, { label: "Fat", value: fat, set: setFat, unit: "g" }].map((field) => <label key={field.label} className="text-sm text-neutral-200">{field.label} <span className="text-neutral-500">({field.unit})</span><input type="number" min="0" step="any" required={field.required} value={field.value} onChange={(event) => { field.set(event.target.value); setSelectedPreset(null); }} placeholder="0" className={`${inputClass} mt-2`} /></label>)}
+            </div>
+          </div>}
                 </div>
           <div className="flex shrink-0 flex-wrap items-end justify-between gap-4 border-t border-white/10 bg-[#1b1b1e] px-5 py-4 sm:px-7">
             <fieldset><legend className="mb-2 text-sm text-neutral-200">Meal</legend><div className="flex flex-wrap gap-2">{CATEGORIES.map((item) => <button key={item.key} type="button" onClick={() => setCategory(item.key)} aria-pressed={category === item.key} className={clsx("rounded-full px-3 py-2 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-white", category === item.key ? "bg-accent text-neutral-950" : "bg-[#303034] text-neutral-200 hover:bg-[#414146]")}>{item.label}</button>)}</div></fieldset>
-            <button type="submit" disabled={!name.trim()} className="h-10 rounded-full bg-accent px-6 text-sm font-semibold text-neutral-950 hover:bg-accent/85 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">Add to log</button>
+            <button type="submit" disabled={!name.trim() || !calories.trim()} className="h-10 rounded-full bg-accent px-6 text-sm font-semibold text-neutral-950 hover:bg-accent/85 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">Add to log</button>
           </div>
               </form>
             </Dialog.Content>

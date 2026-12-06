@@ -11,11 +11,24 @@ test("nutrition logging updates the daily summary", async ({ page }, testInfo) =
   await page.getByRole("button", { name: "Log food" }).click();
   const logDialog = page.getByRole("dialog", { name: "Log food" });
   await expect(logDialog).toBeVisible();
+  const quickFoods = logDialog.getByRole("group", { name: "Quick foods" });
+  await expect(quickFoods.getByRole("button")).toHaveText([
+    "Chicken breast",
+    "White cooked rice",
+    "Eggs",
+    "Banana",
+    "Protein Powder",
+  ]);
+  await quickFoods.getByRole("button", { name: "Eggs" }).click();
+  await expect(logDialog.getByLabel("Portion (eggs)")).toHaveValue("1");
+  await expect(logDialog.getByText("70 kcal")).toBeVisible();
+  await expect(logDialog.getByText("P 6g · C 0g · F 5g")).toBeVisible();
   await expect(logDialog.getByRole("button", { name: "Add to log" })).toBeInViewport();
   await page.keyboard.press("Escape");
   await expect(logDialog).not.toBeVisible();
   await page.getByRole("button", { name: "Log food" }).click();
   await expect(logDialog).toBeVisible();
+  await logDialog.getByRole("button", { name: "Adjust details" }).click();
   await page.getByLabel("Food name").fill("Oatmeal");
   await page.getByLabel("Calories (kcal)").fill("220");
   await page.getByRole("button", { name: "Add to log" }).click();
