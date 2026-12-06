@@ -3,7 +3,7 @@ import { rmSync } from "node:fs";
 import { resolve } from "node:path";
 
 const projectId = "demo-compass-local";
-const emulatorPorts = [8281, 9299];
+const emulatorPorts = { firestore: 8281, auth: 9299 };
 
 if (process.argv.includes("--clean")) {
   rmSync(resolve(process.cwd(), ".next"), { recursive: true, force: true });
@@ -27,17 +27,21 @@ const env = {
   LOCAL_DEV_PASSWORD: "local-dev-password",
 };
 
-const emulatorAlreadyRunning = emulatorPorts.every((port) => {
+const isEmulatorRunning = (port) => {
   const result = spawnSync("lsof", ["-nP", `-iTCP:${port}`, "-sTCP:LISTEN"], {
     encoding: "utf8",
   });
   return result.status === 0 && result.stdout.includes("LISTEN");
-});
+};
+const missingEmulators = Object.entries(emulatorPorts)
+  .filter(([, port]) => !isEmulatorRunning(port))
+  .map(([name]) => name);
+const emulatorAlreadyRunning = missingEmulators.length === 0;
 
 process.stdout.write(
   emulatorAlreadyRunning
     ? `Using the existing local Auth and Firestore emulators with ${projectId}.\n`
-    : `Starting local Auth and Firestore emulators with ${projectId}.\n`,
+    : `Starting the missing local ${missingEmulators.join(" and ")} emulator(s) with ${projectId}.\n`,
 );
 process.stdout.write(
   `Local sign-in: ${env.LOCAL_DEV_EMAIL} / ${env.LOCAL_DEV_PASSWORD}\n`,
@@ -49,7 +53,7 @@ const args = emulatorAlreadyRunning
   : [
       "emulators:exec",
       "--only",
-      "auth,firestore",
+      missingEmulators.join(","),
       "--project",
       projectId,
       "npm run dev:local-server",

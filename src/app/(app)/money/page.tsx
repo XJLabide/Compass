@@ -623,20 +623,6 @@ export default function FinancePage() {
                 {activeBudget ? (
                   <button
                     type="button"
-                    onClick={() => {
-                      setFreshStartNotice(null);
-                      setFreshStartOpen(true);
-                    }}
-                    disabled={budgets === null}
-                    className="inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-neutral-800 px-3 py-2 text-xs font-semibold text-neutral-100 transition hover:border-neutral-600 disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    Start Fresh
-                  </button>
-                ) : null}
-                {activeBudget ? (
-                  <button
-                    type="button"
                     onClick={() => setBudgetFormOpen((prev) => !prev)}
                     className="inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-neutral-800 px-3 py-2 text-xs font-semibold text-neutral-100 transition hover:border-neutral-600"
                   >
@@ -778,7 +764,19 @@ export default function FinancePage() {
                       Resets {formatShortDate(activeBudget.data.endDate)}
                     </p>
                   </div>
-                  <div className="flex shrink-0 flex-col gap-2 sm:items-end">
+                  <div className="flex shrink-0 flex-wrap gap-2 sm:justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFreshStartNotice(null);
+                        setFreshStartOpen(true);
+                      }}
+                      disabled={budgets === null}
+                      className="inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-border bg-neutral-800 px-3 text-xs font-semibold text-neutral-100 transition hover:border-neutral-600 disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Start Fresh
+                    </button>
                     <button
                       type="button"
                       onClick={() => setActiveTab("budget")}
@@ -807,6 +805,11 @@ export default function FinancePage() {
                     style={{ width: `${spentPercent}%` }}
                   />
                 </div>
+                {freshStartNotice ? (
+                  <p role="status" className="mt-4 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
+                    {freshStartNotice}
+                  </p>
+                ) : null}
               </>
             ) : (
               <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
