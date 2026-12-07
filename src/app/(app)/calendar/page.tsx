@@ -562,7 +562,7 @@ export default function CalendarPage() {
 
   return (
     <section className="flex w-full flex-col gap-4 md:gap-5">
-      <header className="sticky top-0 z-20 -mx-4 border-b border-border bg-neutral-950/95 px-4 pb-3 pt-[calc(env(safe-area-inset-top)+0.5rem)] backdrop-blur md:static md:mx-0 md:border-0 md:bg-transparent md:p-0 md:backdrop-blur-0">
+      <header className="sticky top-0 z-20 -mx-4 bg-neutral-950/95 px-4 pb-3 pt-[calc(env(safe-area-inset-top)+0.5rem)] backdrop-blur md:static md:mx-0 md:bg-transparent md:p-0 md:backdrop-blur-0">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <p className="hidden text-xs font-semibold uppercase tracking-[0.22em] text-muted sm:block">

@@ -731,10 +731,21 @@ export interface PortfolioHoldingDoc {
 // ---------------------------------------------------------------------------
 
 export type AccountType = "checking" | "savings" | "credit" | "emergency" | "cash";
+export type AccountCardBrand =
+  | "gotyme"
+  | "bpi"
+  | "gcash"
+  | "unionbank"
+  | "bdo"
+  | "maya"
+  | "maribank"
+  | "other";
 
 export interface AccountBalanceDoc {
   name: string;
   type: AccountType;
+  /** Saved card artwork selection; optional for accounts created before this field existed. */
+  cardBrand?: AccountCardBrand;
   /** Stored in minor units (e.g. cents). Positive for assets, negative for credit/debts. */
   balanceMinor: number;
   currency: string;

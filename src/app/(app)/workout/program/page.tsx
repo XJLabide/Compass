@@ -202,7 +202,7 @@ export default function ProgramEditorPage() {
           <ArrowLeft className="h-3 w-3" />
           Back to workout
         </Link>
-        <div className="flex items-center justify-between gap-3 border-b border-border pb-3">
+        <div className="flex items-center justify-between gap-3 pb-3">
           <h1 className="text-2xl font-semibold tracking-tight text-neutral-100">
             Program editor
           </h1>

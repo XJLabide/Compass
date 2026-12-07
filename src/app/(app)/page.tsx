@@ -58,7 +58,7 @@ export default function HomePage() {
 
   return (
     <section className="space-y-7">
-      <header className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-end sm:justify-between">
+      <header className="flex flex-col gap-3 pb-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-neutral-100">
             Home

@@ -42,7 +42,7 @@ export default function TodosPage() {
 
   return (
     <section className="space-y-4">
-      <header className="space-y-3 border-b border-border pb-3">
+      <header className="space-y-3 pb-3">
         <h1 className="text-2xl font-semibold tracking-tight text-neutral-100">
           {active === "todos" ? "Todos" : "Routines"}
         </h1>

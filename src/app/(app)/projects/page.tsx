@@ -811,7 +811,7 @@ export default function ProjectsPage() {
 
   return (
     <section className="flex min-h-[calc(100dvh-8rem)] flex-col gap-3 md:h-full md:min-h-0 md:overflow-hidden">
-      <header className="sticky top-0 z-20 -mx-4 rounded-b-[22px] border-b border-border/80 bg-neutral-950/95 px-4 pb-3 pt-[calc(env(safe-area-inset-top)+0.75rem)] shadow-[0_8px_24px_rgba(0,0,0,0.22)] backdrop-blur md:static md:mx-0 md:rounded-none md:border-0 md:bg-transparent md:p-0 md:shadow-none md:backdrop-blur-0">
+      <header className="sticky top-0 z-20 -mx-4 rounded-b-[22px] bg-neutral-950/95 px-4 pb-3 pt-[calc(env(safe-area-inset-top)+0.75rem)] shadow-[0_8px_24px_rgba(0,0,0,0.22)] backdrop-blur md:static md:mx-0 md:rounded-none md:bg-transparent md:p-0 md:shadow-none md:backdrop-blur-0">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
           <div>
             <h1 className="text-2xl font-semibold tracking-tight text-neutral-100 md:text-3xl">

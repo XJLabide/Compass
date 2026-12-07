@@ -634,7 +634,7 @@ export default function WorkoutPage() {
 
   return (
     <section className="pb-8">
-      <div className="flex items-baseline justify-between gap-3 border-b border-border pb-3">
+      <div className="flex items-baseline justify-between gap-3 pb-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-neutral-100">
             Workout

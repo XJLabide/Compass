@@ -419,7 +419,7 @@ export default function TodayPage() {
 
   return (
     <section className="space-y-5">
-      <header className="space-y-3 border-b border-border pb-3">
+      <header className="space-y-3 pb-3">
         <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
           <div>
             <p className="text-xs font-medium text-muted">

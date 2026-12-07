@@ -2,11 +2,16 @@
 
 import { useEffect, useState } from "react";
 import { addDoc, deleteDoc, onSnapshot, serverTimestamp, setDoc } from "firebase/firestore";
-import { Plus, Wallet, Edit2, Trash2 } from "lucide-react";
+import { Plus, Wallet } from "lucide-react";
 
 import { accountPath, accountsPath } from "@/lib/db/paths";
-import type { AccountBalanceDoc, AccountType } from "@/lib/db/types";
+import type { AccountBalanceDoc, AccountCardBrand, AccountType } from "@/lib/db/types";
 import CompassLoader from "@/components/ui/CompassLoader";
+import BankAccountCard, { guessAccountCardBrand } from "@/components/money/BankAccountCard";
+import {
+  FINANCE_HERO_BACKGROUND_STYLE,
+  FINANCE_HERO_CARD_CLASS,
+} from "@/components/money/financeHeroStyles";
 import { formatCurrencyAmount, getCurrencySymbol } from "@/lib/money/currency";
 import { isLegacySeededAccount } from "@/lib/money/legacyFinanceSeeds";
 
@@ -32,6 +37,7 @@ export default function BalancesTab({
   // Form state
   const [name, setName] = useState("");
   const [type, setType] = useState<AccountType>("checking");
+  const [cardBrand, setCardBrand] = useState<AccountCardBrand | "">("");
   const [balance, setBalance] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -63,7 +69,7 @@ export default function BalancesTab({
 
   const handleSaveAccount = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!uid || !name) return;
+    if (!uid || !name || !cardBrand) return;
     setSaving(true);
 
     try {
@@ -76,6 +82,7 @@ export default function BalancesTab({
           {
             name: name.trim(),
             type,
+            cardBrand,
             balanceMinor,
             currency: userCurrency,
             updatedAt: serverTimestamp(),
@@ -86,6 +93,7 @@ export default function BalancesTab({
         await addDoc(accountsPath(uid), {
           name: name.trim(),
           type,
+          cardBrand,
           balanceMinor,
           currency: userCurrency,
           updatedAt: serverTimestamp(),
@@ -94,6 +102,7 @@ export default function BalancesTab({
 
       setModalOpen(false);
       setEditAccount(null);
+      setCardBrand("other");
     } catch (err) {
       // eslint-disable-next-line no-console
       console.error("Failed to save account:", err);
@@ -121,27 +130,33 @@ export default function BalancesTab({
   return (
     <div className="space-y-6">
       {/* Liquid Cash Summary Card */}
-      <div className="rounded-xl border border-border bg-neutral-900/60 p-5 backdrop-blur-md flex items-center justify-between">
-        <div>
-          <span className="text-xs font-medium uppercase tracking-wider text-muted">
-            Total Liquid Cash & Balances
-          </span>
-          <h2 className="mt-1 text-3xl font-bold tracking-tight text-neutral-100">
+      <div
+        style={FINANCE_HERO_BACKGROUND_STYLE}
+        className={FINANCE_HERO_CARD_CLASS + " flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between"}
+      >
+        <div className="min-w-0">
+          <h2 className="text-lg font-semibold text-white">Total Liquid Cash &amp; Balances</h2>
+          <p className="mt-2 text-4xl font-semibold tracking-tight tabular-nums sm:text-5xl">
             {formatCurrencyAmount(totalLiquid, userCurrency, 2, hideAmounts)}
-          </h2>
+          </p>
+          <p className="mt-2 text-sm text-[#c0d8cd]">
+            {accounts.length} {accounts.length === 1 ? "account" : "accounts"}
+          </p>
         </div>
         <button
+          type="button"
           onClick={() => {
             setEditAccount(null);
             setName("");
             setType("checking");
+            setCardBrand("");
             setBalance("");
             setModalOpen(true);
           }}
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-accent px-3.5 text-xs font-semibold text-accent-foreground transition hover:opacity-90"
+          className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-full bg-[#78d9a8] px-5 text-sm font-semibold text-[#0b3328] transition-colors hover:bg-[#64c892] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
         >
-          <Plus className="h-4 w-4" />
-          Add Account
+          <Plus aria-hidden="true" className="h-4 w-4" />
+          Add account
         </button>
       </div>
 
@@ -151,63 +166,30 @@ export default function BalancesTab({
           Could not load accounts: {accountsError}
         </div>
       ) : accounts.length === 0 ? (
-        <div className="rounded-xl border border-border/50 p-6 text-center text-xs text-muted">
-          No accounts added yet.
+        <div className="rounded-2xl border border-dashed border-border/70 bg-neutral-900/25 px-5 py-9 text-center">
+          <Wallet aria-hidden="true" className="mx-auto h-6 w-6 text-accent" />
+          <h3 className="mt-3 text-sm font-semibold text-neutral-100">No accounts yet</h3>
+          <p className="mt-1 text-sm text-muted">Add bank, wallet, or cash balances to build your overview.</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {accounts.map((acc) => {
-          const bal = acc.data.balanceMinor / 100;
-          return (
-            <div
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2 xl:grid-cols-3">
+          {accounts.map((acc) => (
+            <BankAccountCard
               key={acc.id}
-              className="flex flex-col justify-between rounded-xl border border-border bg-neutral-900/40 p-4 transition hover:bg-neutral-800/40 space-y-4"
-            >
-              <div className="flex items-start justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-cyan-500/30 bg-cyan-500/10 text-cyan-400">
-                    <Wallet className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <h4 className="font-semibold text-neutral-100">{acc.data.name}</h4>
-                    <span className="text-[10px] uppercase font-semibold text-muted tracking-wider">
-                      {acc.data.type}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-baseline justify-between pt-2 border-t border-border/50">
-                <span className="text-2xl font-bold text-neutral-100">
-                  {formatCurrencyAmount(bal, userCurrency, 2, hideAmounts)}
-                </span>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => {
-                      setEditAccount(acc);
-                      setName(acc.data.name);
-                      setType(acc.data.type);
-                      setBalance(bal.toString());
-                      setModalOpen(true);
-                    }}
-                    className="text-muted hover:text-cyan-400 transition p-1"
-                    title="Edit account balance"
-                  >
-                    <Edit2 className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    onClick={() => handleDelete(acc.id)}
-                    className="text-muted hover:text-rose-400 transition p-1"
-                    title="Delete account"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-            </div>
-          );
-          })}
+              account={acc.data}
+              userCurrency={userCurrency}
+              hideAmounts={hideAmounts}
+              onEdit={() => {
+                setEditAccount(acc);
+                setName(acc.data.name);
+                setType(acc.data.type);
+                setCardBrand(acc.data.cardBrand ?? guessAccountCardBrand(acc.data.name));
+                setBalance((acc.data.balanceMinor / 100).toString());
+                setModalOpen(true);
+              }}
+              onDelete={() => handleDelete(acc.id)}
+            />
+          ))}
         </div>
       )}
 
@@ -220,9 +202,10 @@ export default function BalancesTab({
             </h3>
 
             <form onSubmit={handleSaveAccount} className="space-y-4">
-              <div>
-                <label className="text-xs font-medium text-muted">Account Name</label>
+                <div>
+                  <label htmlFor="account-name" className="text-xs font-medium text-muted">Account Name</label>
                 <input
+                    id="account-name"
                   type="text"
                   required
                   placeholder="Account name"
@@ -232,10 +215,11 @@ export default function BalancesTab({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
-                  <label className="text-xs font-medium text-muted">Account Type</label>
+                  <label htmlFor="account-type" className="text-xs font-medium text-muted">Account Type</label>
                   <select
+                    id="account-type"
                     value={type}
                     onChange={(e) => setType(e.target.value as AccountType)}
                     className="mt-1 w-full rounded-lg border border-border bg-neutral-800 px-3 py-2 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
@@ -249,8 +233,28 @@ export default function BalancesTab({
                 </div>
 
                 <div>
-                  <label className="text-xs font-medium text-muted">Balance ({getCurrencySymbol(userCurrency)})</label>
+                  <label htmlFor="account-card-brand" className="text-xs font-medium text-muted">Card design</label>
+                  <select
+                    id="account-card-brand"
+                    required
+                    value={cardBrand}
+                    onChange={(e) => setCardBrand(e.target.value as AccountCardBrand | "")}
+                    className="mt-1 w-full rounded-lg border border-border bg-neutral-800 px-3 py-2 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
+                  >
+                    <option value="" disabled>Select a card</option>
+                    <option value="other">Other / generic card</option>
+                    <option value="gotyme">GoTyme Visa debit</option>
+                    <option value="bpi">BPI Debit Mastercard</option>
+                    <option value="gcash">GCash Visa card</option>
+                    <option value="unionbank">UnionBank Go Rewards Visa</option>
+                  </select>
+                  <p className="mt-1 text-[11px] text-muted">Choose the artwork shown for this account.</p>
+                </div>
+
+                <div>
+                  <label htmlFor="account-balance" className="text-xs font-medium text-muted">Balance ({getCurrencySymbol(userCurrency)})</label>
                   <input
+                    id="account-balance"
                     type="number"
                     step="any"
                     required

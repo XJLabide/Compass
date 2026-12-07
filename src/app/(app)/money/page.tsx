@@ -45,6 +45,10 @@ import { listExpenseCategories } from "@/lib/money/categories";
 import PortfolioTab from "@/components/money/PortfolioTab";
 import BalancesTab from "@/components/money/BalancesTab";
 import NetWorthTab from "@/components/money/NetWorthTab";
+import {
+  FINANCE_HERO_BACKGROUND_STYLE,
+  FINANCE_HERO_CARD_CLASS,
+} from "@/components/money/financeHeroStyles";
 import TransactionRow from "@/components/money/TransactionRow";
 import { formatCurrencyAmount, getCurrencySymbol } from "@/lib/money/currency";
 
@@ -112,6 +116,7 @@ export default function FinancePage() {
   const currentMonthEnd = useMemo(() => monthEndFor(today), [today]);
 
   const [activeTab, setActiveTab] = useState<"spending" | "netWorth" | "budget" | "accounts" | "investments">("spending");
+  const [hasVisitedNetWorth, setHasVisitedNetWorth] = useState(false);
   const [hideAmounts, setHideAmounts] = useState<boolean>(() => {
     if (typeof window === "undefined") return false;
     return localStorage.getItem("compass_finances_privacy_mode") === "true";
@@ -500,7 +505,7 @@ export default function FinancePage() {
   return (
     <section className="space-y-6 pb-12">
       {/* Header */}
-      <div className="flex flex-col gap-1 border-b border-border pb-3">
+      <div className="flex flex-col gap-1 pb-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-neutral-100">Finances</h1>
@@ -522,17 +527,11 @@ export default function FinancePage() {
               )}
             </button>
           </div>
-          <span className="rounded-full bg-accent/10 border border-accent/30 px-2.5 py-0.5 text-[11px] sm:text-xs font-semibold text-accent">
-            Budget Tracking
-          </span>
         </div>
-        <p className="text-xs text-muted">
-          Allowance budgeting, daily spending, liquid balances, and investments.
-        </p>
       </div>
 
       {/* Finance Tabs */}
-      <div className="flex border-b border-border/60 overflow-x-auto whitespace-nowrap scrollbar-none">
+      <div className="flex overflow-x-auto whitespace-nowrap scrollbar-none">
         <button
           onClick={() => setActiveTab("spending")}
           className={clsx(
@@ -546,7 +545,10 @@ export default function FinancePage() {
           Spending
         </button>
         <button
-          onClick={() => setActiveTab("netWorth")}
+          onClick={() => {
+            setHasVisitedNetWorth(true);
+            setActiveTab("netWorth");
+          }}
           className={clsx(
             "flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2.5 text-xs font-semibold transition sm:px-4",
             activeTab === "netWorth"
@@ -602,14 +604,17 @@ export default function FinancePage() {
       ) : null}
 
       {/* Active Tab Views */}
-      {activeTab === "netWorth" && (
-        <NetWorthTab
-          uid={uid}
-          userCurrency={userCurrency}
-          hideAmounts={hideAmounts}
-          onOpenAccounts={() => setActiveTab("accounts")}
-          onOpenInvestments={() => setActiveTab("investments")}
-        />
+      {hasVisitedNetWorth && (
+        <div hidden={activeTab !== "netWorth"}>
+          <NetWorthTab
+            uid={uid}
+            isActive={activeTab === "netWorth"}
+            userCurrency={userCurrency}
+            hideAmounts={hideAmounts}
+            onOpenAccounts={() => setActiveTab("accounts")}
+            onOpenInvestments={() => setActiveTab("investments")}
+          />
+        </div>
       )}
 
       {activeTab === "accounts" && (
@@ -627,8 +632,8 @@ export default function FinancePage() {
       {activeTab === "budget" && (
         <div className="space-y-6">
           <div
-            style={{ backgroundImage: "radial-gradient(ellipse at 68% 28%, #1e6a4e 0%, #114c39 42%, #0b3328 100%)" }}
-            className="rounded-2xl bg-[#0b3328] p-5 text-white sm:p-7"
+            style={FINANCE_HERO_BACKGROUND_STYLE}
+            className={FINANCE_HERO_CARD_CLASS}
           >
             <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
               {activeBudget ? (
@@ -788,8 +793,8 @@ export default function FinancePage() {
       {activeTab === "spending" && hasActiveDay && (
         <div className="space-y-6">
           <section
-            style={activeBudget ? { backgroundImage: "radial-gradient(ellipse at 68% 28%, #1e6a4e 0%, #114c39 42%, #0b3328 100%)" } : undefined}
-            className={clsx(activeBudget && "relative isolate overflow-hidden rounded-2xl bg-[#0b3328] p-5 text-white sm:p-7")}
+            style={activeBudget ? FINANCE_HERO_BACKGROUND_STYLE : undefined}
+            className={clsx(activeBudget && FINANCE_HERO_CARD_CLASS)}
           >
             {activeBudget ? (
               <>
@@ -855,7 +860,7 @@ export default function FinancePage() {
                 ) : null}
               </>
             ) : (
-              <div style={{ backgroundImage: "radial-gradient(ellipse at 68% 28%, #1e6a4e 0%, #114c39 42%, #0b3328 100%)" }} className="relative isolate flex flex-col gap-6 overflow-hidden rounded-2xl bg-[#0b3328] p-6 text-white sm:flex-row sm:items-center sm:justify-between sm:p-7">
+              <div style={FINANCE_HERO_BACKGROUND_STYLE} className="relative isolate flex flex-col gap-6 overflow-hidden rounded-2xl bg-[#0b3328] p-6 text-white sm:flex-row sm:items-center sm:justify-between sm:p-7">
                 <div aria-hidden="true" className="pointer-events-none absolute right-0 top-0 h-[48%] w-[28%] rounded-bl-[3rem] border-b-[7px] border-l-[7px] border-[#35a975]/30" />
                 <div className="relative z-10 min-w-0">
                   <p className="text-sm font-medium text-[#78d9a8]">No budget period yet</p>

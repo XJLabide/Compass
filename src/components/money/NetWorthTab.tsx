@@ -9,7 +9,6 @@ import {
   Layers,
   List,
   PieChart,
-  RefreshCw,
   Scale,
   TrendingUp,
   Wallet,
@@ -17,6 +16,7 @@ import {
 
 import SpotlightCard from "@/components/SpotlightCard";
 import CompassLoader from "@/components/ui/CompassLoader";
+import { FINANCE_HERO_BACKGROUND_STYLE } from "@/components/money/financeHeroStyles";
 import { accountsPath, portfolioPath } from "@/lib/db/paths";
 import type { AccountBalanceDoc, PortfolioHoldingDoc } from "@/lib/db/types";
 import { formatCurrencyAmount } from "@/lib/money/currency";
@@ -42,7 +42,6 @@ type MarketDataResponse = {
 type PositionValue = {
   amount: number;
   currency: string;
-  estimated: boolean;
 };
 
 interface NetWorthSummary {
@@ -51,7 +50,6 @@ interface NetWorthSummary {
   investments: number | null;
   assets: number | null;
   netWorth: number | null;
-  savedValuations: number;
   unpricedPositions: number;
   missingExchangeRates: number;
   hasData: boolean;
@@ -63,33 +61,44 @@ const SPOTLIGHT_CARD_STYLE = {
   "--spotlight-card-shadow": "none",
 } as CSSProperties;
 
+const NET_WORTH_HERO_STYLE = {
+  "--spotlight-card-surface": "#0b3328",
+  "--spotlight-card-border": "transparent",
+  "--spotlight-card-shadow": "none",
+  ...FINANCE_HERO_BACKGROUND_STYLE,
+} as CSSProperties;
+
 function FinanceCard({
   children,
   className = "",
   contentClassName = "",
   ambient = false,
+  style = SPOTLIGHT_CARD_STYLE,
+  variant = "standard",
 }: {
   children: ReactNode;
   className?: string;
   contentClassName?: string;
   ambient?: boolean;
+  style?: CSSProperties;
+  variant?: "standard" | "hero";
 }) {
   return (
     <SpotlightCard
       theme="dark"
       spotlightColor="#00ff4e"
-      intensity={0.15}
+      intensity={variant === "hero" ? 0 : 0.15}
       spotlightSize={240}
       softness={0.55}
       shape="circle"
-      borderGlow={0.4}
+      borderGlow={variant === "hero" ? 0 : 0.4}
       proximity={0}
       smoothing={0.3}
       grain={0}
       ambient={ambient}
       flare={false}
-      className={"!rounded-xl !p-0 !shadow-none " + className}
-      style={SPOTLIGHT_CARD_STYLE}
+      className={(variant === "hero" ? "!rounded-2xl " : "!rounded-xl ") + "!p-0 !shadow-none " + className}
+      style={style}
     >
       <div className={"relative z-[2] h-full " + contentClassName}>{children}</div>
     </SpotlightCard>
@@ -144,13 +153,13 @@ function getPositionValue(
   if (data.category === "cash") {
     return savedUsdValue === null
       ? null
-      : { amount: savedUsdValue, currency: "USD", estimated: false };
+      : { amount: savedUsdValue, currency: "USD" };
   }
 
   if (data.category === "other") {
     return savedUsdValue === null
       ? null
-      : { amount: savedUsdValue, currency: "USD", estimated: true };
+      : { amount: savedUsdValue, currency: "USD" };
   }
 
   const shares = data.shares ?? 0;
@@ -164,12 +173,11 @@ function getPositionValue(
     return {
       amount: shares * quote.price,
       currency: quote.currency || "USD",
-      estimated: false,
     };
   }
 
   return savedUsdValue !== null && savedUsdValue > 0
-    ? { amount: savedUsdValue, currency: "USD", estimated: true }
+    ? { amount: savedUsdValue, currency: "USD" }
     : null;
 }
 
@@ -182,12 +190,14 @@ function formatCheckedTime(date: Date): string {
 
 export default function NetWorthTab({
   uid,
+  isActive,
   userCurrency,
   hideAmounts,
   onOpenAccounts,
   onOpenInvestments,
 }: {
   uid: string;
+  isActive: boolean;
   userCurrency: string;
   hideAmounts: boolean;
   onOpenAccounts: () => void;
@@ -201,8 +211,6 @@ export default function NetWorthTab({
   const [usdRates, setUsdRates] = useState<Record<string, number>>({ USD: 1 });
   const [marketDataError, setMarketDataError] = useState<string | null>(null);
   const [marketDataLoaded, setMarketDataLoaded] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
-  const [refreshKey, setRefreshKey] = useState(0);
   const [lastCheckedAt, setLastCheckedAt] = useState<Date | null>(null);
 
   useEffect(() => {
@@ -279,18 +287,16 @@ export default function NetWorthTab({
   }, [accounts, holdings, quoteSymbolKey, userCurrency]);
 
   useEffect(() => {
-    if (!accounts || !holdings) return;
+    if (!accounts || !holdings || !isActive) return;
 
     if (!needsMarketData) {
       setMarketDataLoaded(true);
-      setRefreshing(false);
       setMarketDataError(null);
       setLastCheckedAt(null);
       return;
     }
 
     const controller = new AbortController();
-    setRefreshing(true);
     setMarketDataError(null);
 
     const query = quoteSymbolKey
@@ -319,11 +325,10 @@ export default function NetWorthTab({
       .finally(() => {
         if (controller.signal.aborted) return;
         setMarketDataLoaded(true);
-        setRefreshing(false);
       });
 
     return () => controller.abort();
-  }, [accounts, holdings, needsMarketData, quoteSymbolKey, refreshKey]);
+  }, [accounts, holdings, isActive, needsMarketData, quoteSymbolKey]);
 
   const summary = useMemo<NetWorthSummary | null>(() => {
     if (!accounts || !holdings || !marketDataLoaded) return null;
@@ -348,7 +353,6 @@ export default function NetWorthTab({
     }
 
     let investments = 0;
-    let savedValuations = 0;
     let unpricedPositions = 0;
     let investmentRateMisses = 0;
     for (const holding of holdings) {
@@ -369,7 +373,6 @@ export default function NetWorthTab({
         continue;
       }
       investments += converted;
-      if (position.estimated) savedValuations += 1;
     }
 
     const accountsComplete = !accountsError && accountRateMisses === 0;
@@ -392,7 +395,6 @@ export default function NetWorthTab({
         assetsTotal !== null && debtTotal !== null
           ? roundMoney(assetsTotal - debtTotal)
           : null,
-      savedValuations,
       unpricedPositions,
       missingExchangeRates: accountRateMisses + investmentRateMisses,
       hasData: accounts.length > 0 || holdings.length > 0,
@@ -489,58 +491,46 @@ export default function NetWorthTab({
         </div>
       ) : null}
 
-      <FinanceCard ambient contentClassName="grid gap-5 p-4 sm:p-5 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] lg:items-center">
+      <FinanceCard variant="hero" style={NET_WORTH_HERO_STYLE} contentClassName="grid gap-5 p-5 sm:p-7 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] lg:items-center">
         <div className="min-w-0">
           <div className="flex items-start justify-between gap-3">
             <div className="flex min-w-0 items-start gap-3">
               <Scale aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-accent" />
               <div className="min-w-0">
-                <h2 className="text-lg font-semibold text-neutral-100">Net worth</h2>
-                <p className="mt-1 text-sm text-muted">Account assets and investments, less debts.</p>
+                <h2 className="text-lg font-semibold text-white">Net worth</h2>
+                <p className="mt-1 text-sm text-[#c0d8cd]">Account assets and investments, less debts.</p>
               </div>
             </div>
-            {needsMarketData ? (
-              <button
-                type="button"
-                onClick={() => setRefreshKey((key) => key + 1)}
-                disabled={refreshing}
-                aria-label="Refresh net worth prices and exchange rates"
-                className="inline-flex h-9 shrink-0 items-center gap-2 rounded-md border border-border px-3 text-sm font-medium text-neutral-200 transition-colors hover:border-neutral-600 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                <RefreshCw aria-hidden="true" className={"h-4 w-4 " + (refreshing ? "animate-spin" : "")} />
-                <span className="hidden sm:inline">Refresh</span>
-              </button>
-            ) : null}
           </div>
-          <p className={"mt-5 text-4xl font-semibold tracking-tight tabular-nums sm:text-5xl " + (summary.netWorth !== null && summary.netWorth < 0 ? "text-rose-300" : "text-neutral-100")}>
+          <p className={"mt-5 text-4xl font-semibold tracking-tight tabular-nums sm:text-5xl " + (summary.netWorth !== null && summary.netWorth < 0 ? "text-rose-200" : "text-white")}>
             {formatAmount(summary.netWorth)}
           </p>
-          <p className="mt-2 text-sm text-muted">Reporting in {userCurrency}</p>
+          <p className="mt-2 text-sm text-[#c0d8cd]">Reporting in {userCurrency}</p>
           {checkedTime ? (
-            <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-muted">
-              <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5 text-emerald-300" />
+            <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-[#c0d8cd]">
+              <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5 text-[#78d9a8]" />
               Market data checked {checkedTime}
             </p>
           ) : null}
         </div>
 
-        <div className="min-w-0 border-t border-border pt-4 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">
+        <div className="min-w-0 border-t border-white/15 pt-4 lg:border-l lg:border-t-0 lg:border-white/15 lg:pl-6 lg:pt-0">
           <div className="flex items-baseline justify-between gap-3">
-            <h3 className="text-sm font-semibold text-neutral-100">Assets vs debt</h3>
-            <span className="text-xs text-muted">{userCurrency}</span>
+            <h3 className="text-sm font-semibold text-white">Assets vs debt</h3>
+            <span className="text-xs text-[#c0d8cd]">{userCurrency}</span>
           </div>
           {canShowBalanceMix ? (
             <>
               <div className="mt-4 grid grid-cols-2 gap-4">
                 <div className="min-w-0">
-                  <p className="text-xs text-muted">Assets</p>
-                  <p className="mt-1 truncate text-base font-semibold tabular-nums text-emerald-300">
+                  <p className="text-xs text-[#c0d8cd]">Assets</p>
+                  <p className="mt-1 truncate text-base font-semibold tabular-nums text-[#78d9a8]">
                     {formatAmount(summary.assets)}
                   </p>
                 </div>
                 <div className="min-w-0 text-right">
-                  <p className="text-xs text-muted">Debts</p>
-                  <p className="mt-1 truncate text-base font-semibold tabular-nums text-rose-300">
+                  <p className="text-xs text-[#c0d8cd]">Debts</p>
+                  <p className="mt-1 truncate text-base font-semibold tabular-nums text-rose-200">
                     {formatAmount(summary.debts, true)}
                   </p>
                 </div>
@@ -548,11 +538,11 @@ export default function NetWorthTab({
               <div
                 role="img"
                 aria-label={balanceImageLabel}
-                className="mt-3 flex h-2.5 overflow-hidden rounded-full bg-neutral-800"
+                className="mt-3 flex h-2.5 overflow-hidden rounded-full bg-[#164736]"
               >
                 <div
                   aria-hidden="true"
-                  className="h-full bg-emerald-400"
+                  className="h-full bg-[#78d9a8]"
                   style={{ width: assetsShare + "%" }}
                 />
                 <div
@@ -561,13 +551,13 @@ export default function NetWorthTab({
                   style={{ width: debtsShare + "%" }}
                 />
               </div>
-              <div className="mt-2 flex justify-between text-xs text-muted">
+              <div className="mt-2 flex justify-between text-xs text-[#c0d8cd]">
                 <span>Assets {assetsShare.toFixed(0)}%</span>
                 <span>Debt {debtsShare.toFixed(0)}%</span>
               </div>
             </>
           ) : (
-            <p className="mt-4 text-sm text-muted">
+            <p className="mt-4 text-sm text-[#c0d8cd]">
               {summary.netWorth === null
                 ? "Balance mix is unavailable while prices or exchange rates are missing."
                 : "Add accounts or investments to see your current balance mix."}
@@ -577,7 +567,7 @@ export default function NetWorthTab({
       </FinanceCard>
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,0.95fr)_minmax(0,1.65fr)]">
-        <FinanceCard contentClassName="h-full p-4 sm:p-5">
+        <FinanceCard contentClassName="flex h-full flex-col p-4 sm:p-5">
           <div className="flex items-start gap-2.5">
             <PieChart aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-accent" />
             <div className="min-w-0">
@@ -586,12 +576,12 @@ export default function NetWorthTab({
             </div>
           </div>
 
-          <div className="mt-5 grid grid-cols-[128px_minmax(0,1fr)] items-center gap-3 sm:grid-cols-[144px_minmax(0,1fr)] sm:gap-4">
+          <div className="mt-5 grid grid-cols-[128px_minmax(0,1fr)] items-center gap-3 sm:grid-cols-[144px_minmax(0,1fr)] sm:gap-4 xl:flex xl:flex-1 xl:flex-col xl:justify-between">
             <svg
               role="img"
               aria-label={"Asset allocation for " + formatAmount(summary.assets)}
               viewBox="0 0 144 144"
-              className="h-32 w-32 shrink-0 text-neutral-100 sm:h-36 sm:w-36"
+              className="h-32 w-32 shrink-0 text-neutral-100 sm:h-36 sm:w-36 xl:mx-auto xl:h-56 xl:w-56"
             >
               <circle cx="72" cy="72" r="52" fill="none" stroke="#27272a" strokeWidth="16" />
               {allocationTotal !== null && allocationTotal > 0 ? (
@@ -627,7 +617,7 @@ export default function NetWorthTab({
               </text>
             </svg>
 
-            <div className="min-w-0 divide-y divide-border">
+            <div className="min-w-0 divide-y divide-border xl:mt-auto xl:w-full">
               <div className="py-2 first:pt-0">
                 <div className="flex min-w-0 items-center gap-2">
                   <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-sm bg-cyan-400" />
@@ -690,61 +680,138 @@ export default function NetWorthTab({
 
           <FinanceCard contentClassName="p-4 sm:p-5">
             <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2.5">
                 <List aria-hidden="true" className="h-4 w-4 text-accent" />
-                <h3 className="text-base font-semibold text-neutral-100">Breakdown</h3>
+                <h3 id="net-worth-breakdown-title" className="text-base font-semibold text-neutral-100">
+                  Breakdown
+                </h3>
               </div>
-              <span className="inline-flex shrink-0 items-center gap-2 rounded-md border border-accent/30 bg-accent/10 px-2.5 py-1 text-xs text-neutral-200">
-                <span>Total assets</span>
-                <span className="font-semibold tabular-nums">{formatAmount(summary.assets)}</span>
+              <span className="text-xs font-medium tabular-nums text-muted">
+                Values in {userCurrency}
               </span>
             </div>
 
-            <div className="mt-3 divide-y divide-border">
-              <button
-                type="button"
-                onClick={onOpenAccounts}
-                aria-label="View account assets"
-                className="grid min-h-12 w-full grid-cols-[18px_minmax(0,1fr)_auto_16px] items-center gap-3 py-3 text-left text-sm transition-colors hover:bg-neutral-800/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
-              >
-                <Wallet aria-hidden="true" className="h-4 w-4 text-muted" />
-                <span className="text-neutral-200">Account assets</span>
-                <span className="text-right font-medium tabular-nums text-neutral-100">{formatAmount(summary.accountAssets)}</span>
-                <ChevronRight aria-hidden="true" className="h-4 w-4 text-muted" />
-              </button>
-              <button
-                type="button"
-                onClick={onOpenInvestments}
-                aria-label="View investments"
-                className="grid min-h-12 w-full grid-cols-[18px_minmax(0,1fr)_auto_16px] items-center gap-3 py-3 text-left text-sm transition-colors hover:bg-neutral-800/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
-              >
-                <TrendingUp aria-hidden="true" className="h-4 w-4 text-muted" />
-                <span className="text-neutral-200">Investments</span>
-                <span className="text-right font-medium tabular-nums text-neutral-100">{formatAmount(summary.investments)}</span>
-                <ChevronRight aria-hidden="true" className="h-4 w-4 text-muted" />
-              </button>
+            <section aria-label="Assets" className="mt-5">
+              <div className="flex items-center justify-between gap-3 pb-2">
+                <h4 className="text-sm font-semibold text-neutral-200">Assets</h4>
+                <span className="text-sm font-semibold tabular-nums text-neutral-100">
+                  {formatAmount(summary.assets)}
+                </span>
+              </div>
+
+              <div className="divide-y divide-border">
+                <button
+                  type="button"
+                  onClick={onOpenAccounts}
+                  aria-label="View account assets"
+                  className="grid min-h-16 w-full grid-cols-[minmax(0,1fr)_auto_16px] items-center gap-3 px-2 py-3 text-left transition-colors hover:bg-neutral-800/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+                >
+                  <span className="flex min-w-0 items-center gap-3">
+                    <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-cyan-400/10 text-cyan-300">
+                      <Wallet className="h-4 w-4" />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-medium text-neutral-100">
+                        Account assets
+                      </span>
+                      <span className="mt-0.5 block truncate text-xs text-muted">
+                        Liquid balances
+                      </span>
+                    </span>
+                  </span>
+                  <span className="text-right">
+                    <span className="block whitespace-nowrap text-sm font-semibold tabular-nums text-neutral-100">
+                      {formatAmount(summary.accountAssets)}
+                    </span>
+                    {allocationTotal !== null && allocationTotal > 0 ? (
+                      <span className="mt-1 block whitespace-nowrap text-xs text-muted">
+                        {accountAllocationPercent} of assets
+                      </span>
+                    ) : null}
+                  </span>
+                  <ChevronRight aria-hidden="true" className="h-4 w-4 text-muted" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onOpenInvestments}
+                  aria-label="View investments"
+                  className="grid min-h-16 w-full grid-cols-[minmax(0,1fr)_auto_16px] items-center gap-3 px-2 py-3 text-left transition-colors hover:bg-neutral-800/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+                >
+                  <span className="flex min-w-0 items-center gap-3">
+                    <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#78d9a8]/10 text-[#78d9a8]">
+                      <TrendingUp className="h-4 w-4" />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-medium text-neutral-100">
+                        Investments
+                      </span>
+                      <span className="mt-0.5 block truncate text-xs text-muted">
+                        Portfolio holdings
+                      </span>
+                    </span>
+                  </span>
+                  <span className="text-right">
+                    <span className="block whitespace-nowrap text-sm font-semibold tabular-nums text-neutral-100">
+                      {formatAmount(summary.investments)}
+                    </span>
+                    {allocationTotal !== null && allocationTotal > 0 ? (
+                      <span className="mt-1 block whitespace-nowrap text-xs text-muted">
+                        {investmentAllocationPercent} of assets
+                      </span>
+                    ) : null}
+                  </span>
+                  <ChevronRight aria-hidden="true" className="h-4 w-4 text-muted" />
+                </button>
+              </div>
+            </section>
+
+            <section aria-label="Liabilities" className="mt-4 border-t border-border pt-4">
+              <h4 className="mb-1 text-sm font-semibold text-neutral-200">Liabilities</h4>
               <button
                 type="button"
                 onClick={onOpenAccounts}
                 aria-label="View credit and debt accounts"
-                className="grid min-h-12 w-full grid-cols-[18px_minmax(0,1fr)_auto_16px] items-center gap-3 py-3 text-left text-sm transition-colors hover:bg-neutral-800/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+                className="grid min-h-16 w-full grid-cols-[minmax(0,1fr)_auto_16px] items-center gap-3 px-2 py-3 text-left transition-colors hover:bg-neutral-800/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
               >
-                <CreditCard aria-hidden="true" className="h-4 w-4 text-muted" />
-                <span className="text-neutral-200">Credit and debt</span>
-                <span className="text-right font-medium tabular-nums text-neutral-100">{formatAmount(summary.debts, true)}</span>
+                <span className="flex min-w-0 items-center gap-3">
+                  <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-rose-400/10 text-rose-300">
+                    <CreditCard className="h-4 w-4" />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-medium text-neutral-100">
+                      Credit and debt
+                    </span>
+                    <span className="mt-0.5 block truncate text-xs text-muted">
+                      Credit and loans
+                    </span>
+                  </span>
+                </span>
+                <span className="whitespace-nowrap text-right text-sm font-semibold tabular-nums text-neutral-100">
+                  {formatAmount(summary.debts, true)}
+                </span>
                 <ChevronRight aria-hidden="true" className="h-4 w-4 text-muted" />
               </button>
-            </div>
+            </section>
 
-            <div className="mt-2 grid grid-cols-[18px_minmax(0,1fr)_auto] items-center gap-3 rounded-md border border-accent/30 bg-accent/10 px-3 py-2.5">
-              <Layers aria-hidden="true" className="h-4 w-4 text-accent" />
-              <span className="text-sm font-semibold text-neutral-100">Total assets</span>
-              <span className="text-right text-sm font-semibold tabular-nums text-neutral-100">{formatAmount(summary.assets)}</span>
+            <div className="mt-4 flex items-center justify-between gap-4 border-t border-border pt-4">
+              <div className="flex min-w-0 items-center gap-3">
+                <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent">
+                  <Scale className="h-4 w-4" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-semibold text-neutral-100">Net worth</span>
+                  <span className="mt-0.5 block text-xs text-muted">Assets less liabilities</span>
+                </span>
+              </div>
+              <span className={"whitespace-nowrap text-lg font-bold tabular-nums " + (summary.netWorth !== null && summary.netWorth < 0 ? "text-rose-300" : "text-neutral-100")}>
+                {formatAmount(summary.netWorth)}
+              </span>
             </div>
 
             {!summary.hasData ? (
               <p className="mt-3 text-sm text-muted">
-                Add an account or investment to start building your balance sheet.
+                Add an account or investment to see your balance sheet here.
               </p>
             ) : null}
           </FinanceCard>
@@ -754,11 +821,6 @@ export default function NetWorthTab({
       {accountsError || holdingsError ? (
         <p role="alert" className="text-sm text-rose-300">
           Could not load all balances. The net-worth total is incomplete.
-        </p>
-      ) : null}
-      {summary.savedValuations > 0 ? (
-        <p role="status" className="text-sm text-amber-300">
-          Using saved values for {summary.savedValuations} investment {summary.savedValuations === 1 ? "position" : "positions"} without a live quote.
         </p>
       ) : null}
       {missingNotes.length > 0 ? (
@@ -771,9 +833,6 @@ export default function NetWorthTab({
           Market prices or exchange rates could not refresh. Saved values are used where available.
         </p>
       ) : null}
-      <p className="text-xs text-muted">
-        Brokerage cash should be recorded in Accounts or Investments, not both.
-      </p>
     </div>
   );
 }

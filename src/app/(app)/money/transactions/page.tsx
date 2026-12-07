@@ -115,7 +115,7 @@ export default function TransactionsPage() {
 
   return (
     <section className="space-y-6 pb-12">
-      <header className="space-y-4 border-b border-border pb-4">
+      <header className="space-y-4 pb-4">
         <Link
           href="/money"
           className="inline-flex items-center gap-1.5 text-sm font-medium text-muted transition hover:text-neutral-100"

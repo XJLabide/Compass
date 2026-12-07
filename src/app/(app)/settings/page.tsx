@@ -245,7 +245,7 @@ export default function SettingsPage() {
 
   return (
     <section className="mx-auto max-w-6xl space-y-6 pb-10">
-      <header className="border-b border-border pb-4">
+      <header className="pb-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h1 className="text-2xl font-semibold tracking-tight text-neutral-100">
