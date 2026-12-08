@@ -10,24 +10,17 @@ import {
 } from "firebase/firestore";
 import {
   ChevronDown,
-  Plus,
-  TrendingUp,
-  TrendingDown,
   Trash2,
   Edit2,
-  RefreshCw,
   DollarSign,
 } from "lucide-react";
 
 import { holdingPath, portfolioPath } from "@/lib/db/paths";
 import type { HoldingCategory, PortfolioHoldingDoc } from "@/lib/db/types";
 import CompassLoader from "@/components/ui/CompassLoader";
+import PortfolioOverview from "@/components/money/PortfolioOverview";
 import { formatCurrencyAmount } from "@/lib/money/currency";
 import { isLegacySeededPortfolioHolding } from "@/lib/money/legacyFinanceSeeds";
-import {
-  FINANCE_HERO_BACKGROUND_STYLE,
-  FINANCE_HERO_CARD_CLASS,
-} from "@/components/money/financeHeroStyles";
 
 export interface StockQuote {
   symbol: string;
@@ -426,94 +419,42 @@ export default function PortfolioTab({
         </div>
       ) : null}
 
-      {/* Stock and ETF portfolio summary */}
-      <section
-        style={FINANCE_HERO_BACKGROUND_STYLE}
-        className={`${FINANCE_HERO_CARD_CLASS} space-y-5`}
-      >
-        <div className="flex flex-col gap-6 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0">
-            <h2 className="text-lg font-semibold text-white">Stocks &amp; ETFs</h2>
-            <p className="mt-2 text-sm text-[#c0d8cd]">Portfolio value</p>
-            <p className="mt-0.5 text-4xl font-semibold tracking-tight text-white tabular-nums sm:text-5xl">
-              {holdingsError ? "—" : formatReportedValue(portfolioStats.totalUsd)}
-            </p>
-            <p className="mt-2 text-sm text-[#c0d8cd]">
-              {reportingRate === null
-                ? "Reporting currency rate unavailable; showing USD values."
-                : `Portfolio value in ${userCurrency}`}
-              {portfolioStats.unavailableValueCount > 0
-                ? ` · ${portfolioStats.unavailableValueCount} position value${portfolioStats.unavailableValueCount === 1 ? "" : "s"} unavailable`
-                : ""}
-            </p>
-
-            {portfolioStats.pricedPositionCount > 0 ? (
-              <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span className={`inline-flex items-center gap-1.5 text-sm font-semibold tabular-nums ${isGain ? "text-[#a1e4b8]" : "text-rose-300"}`}>
-                  {isGain ? <TrendingUp aria-hidden="true" className="h-4 w-4" /> : <TrendingDown aria-hidden="true" className="h-4 w-4" />}
-                  {portfolioStats.todayChangeUsd >= 0 ? "+" : ""}
-                  {formatReportedValue(portfolioStats.todayChangeUsd)}
-                  {portfolioStats.todayChangePct === null ? "" : ` (${portfolioStats.todayChangePct >= 0 ? "+" : ""}${portfolioStats.todayChangePct.toFixed(2)}%)`}
-                </span>
-                <span className="text-xs text-[#c0d8cd]">
-                  {portfolioStats.unavailableQuoteCount > 0
-                    ? `Partial daily change · ${portfolioStats.unavailableQuoteCount} quote${portfolioStats.unavailableQuoteCount === 1 ? "" : "s"} unavailable`
-                    : "Today’s market change"}
-                </span>
-              </div>
-            ) : (
-              <p className="mt-4 text-sm text-[#c0d8cd]">Daily market change unavailable until live quotes load.</p>
-            )}
-          </div>
-
-          <div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              disabled={Boolean(holdingsError) || loadingQuotes || equityHoldings.length === 0}
-              onClick={() => {
-                const symbols = Array.from(new Set(equityHoldings.map((holding) => holding.data.ticker)));
-                void fetchQuotes(symbols);
-              }}
-              className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#78d9a8]/25 bg-[#164736] text-[#c0d8cd] transition-colors hover:bg-[#1a5540] disabled:cursor-not-allowed disabled:opacity-50"
-              title="Refresh stock and ETF quotes"
-              aria-label="Refresh stock and ETF quotes"
-            >
-              <RefreshCw className={`h-4 w-4 ${loadingQuotes ? "animate-spin" : ""}`} />
-            </button>
-            <button
-              type="button"
-              onClick={openAddModal}
-              className="inline-flex h-11 items-center gap-2 rounded-full bg-[#78d9a8] px-5 text-sm font-semibold text-[#0b3328] transition-colors hover:bg-[#64c892]"
-            >
-              <Plus aria-hidden="true" className="h-4 w-4" />
-              Add stock or ETF
-            </button>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-5 border-t border-white/15 pt-5">
-          <div>
-            <p className="text-sm text-[#c0d8cd]">Stocks</p>
-            <p className="mt-1 text-xl font-semibold tabular-nums text-white">
-              {formatReportedValue(stockEtfAllocation.stocksUsd)}
-            </p>
-            <p className="mt-1 text-xs text-[#c0d8cd]">{stockCount} {stockCount === 1 ? "position" : "positions"}</p>
-          </div>
-          <div>
-            <p className="text-sm text-[#c0d8cd]">ETFs</p>
-            <p className="mt-1 text-xl font-semibold tabular-nums text-white">
-              {formatReportedValue(stockEtfAllocation.etfsUsd)}
-            </p>
-            <p className="mt-1 text-xs text-[#c0d8cd]">{etfCount} {etfCount === 1 ? "position" : "positions"}</p>
-          </div>
-        </div>
-
-        <p className="flex items-center gap-2 text-xs text-[#c0d8cd]" aria-live="polite">
-          <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${loadingQuotes ? "bg-amber-300" : quoteUpdatedAt ? "bg-[#a1e4b8]" : "bg-neutral-400"}`} />
-          {quoteStatus}
-          {userCurrency !== "USD" && reportingRate !== null ? ` · 1 USD = ${formatCurrencyAmount(reportingRate, userCurrency, 4, hideAmounts)}` : ""}
-        </p>
-      </section>
+      <PortfolioOverview
+        value={holdingsError ? "—" : formatReportedValue(portfolioStats.totalUsd)}
+        valueDescription={
+          holdingsError
+            ? "Portfolio value unavailable"
+            : reportingRate === null
+              ? "Reporting currency rate unavailable; showing USD values."
+              : `Portfolio value in ${userCurrency}`
+        }
+        marketChange={
+          portfolioStats.pricedPositionCount === 0
+            ? null
+            : `${portfolioStats.todayChangeUsd >= 0 ? "+" : ""}${formatReportedValue(portfolioStats.todayChangeUsd)}${portfolioStats.todayChangePct === null ? "" : ` (${portfolioStats.todayChangePct >= 0 ? "+" : ""}${portfolioStats.todayChangePct.toFixed(2)}%)`}`
+        }
+        marketChangeDescription={
+          portfolioStats.pricedPositionCount === 0
+            ? "Daily market change unavailable until live quotes load."
+            : portfolioStats.unavailableQuoteCount > 0
+              ? `Partial daily change · ${portfolioStats.unavailableQuoteCount} quote${portfolioStats.unavailableQuoteCount === 1 ? "" : "s"} unavailable`
+              : "Today’s market change"
+        }
+        isMarketGain={isGain}
+        stocksValue={formatReportedValue(stockEtfAllocation.stocksUsd)}
+        stocksCount={stockCount}
+        etfsValue={formatReportedValue(stockEtfAllocation.etfsUsd)}
+        etfsCount={etfCount}
+        quoteStatus={quoteStatus}
+        quoteIsAvailable={Boolean(quoteUpdatedAt)}
+        isRefreshing={loadingQuotes}
+        exchangeRateDescription={
+          userCurrency !== "USD" && reportingRate !== null
+            ? `1 USD = ${formatCurrencyAmount(reportingRate, userCurrency, 4, hideAmounts)}`
+            : ""
+        }
+        onAddStock={openAddModal}
+      />
 
       {/* Two-part stock and ETF allocation */}
       <section className="space-y-4 rounded-2xl border border-border bg-neutral-900/25 p-5">
