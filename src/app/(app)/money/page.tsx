@@ -719,21 +719,6 @@ export default function FinancePage() {
           Spending
         </button>
         <button
-          onClick={() => {
-            setHasVisitedNetWorth(true);
-            setActiveTab("netWorth");
-          }}
-          className={clsx(
-            "flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2.5 text-xs font-semibold transition sm:px-4",
-            activeTab === "netWorth"
-              ? "border-accent text-accent"
-              : "border-transparent text-muted hover:text-neutral-200",
-          )}
-        >
-          <Scale className="h-4 w-4" />
-          Net worth
-        </button>
-        <button
           onClick={() => setActiveTab("budget")}
           className={clsx(
             "flex items-center gap-1.5 border-b-2 px-3 sm:px-4 py-2.5 text-xs font-semibold transition shrink-0",
@@ -768,6 +753,21 @@ export default function FinancePage() {
         >
           <TrendingUp className="h-4 w-4" />
           Investments
+        </button>
+        <button
+          onClick={() => {
+            setHasVisitedNetWorth(true);
+            setActiveTab("netWorth");
+          }}
+          className={clsx(
+            "flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2.5 text-xs font-semibold transition sm:px-4",
+            activeTab === "netWorth"
+              ? "border-accent text-accent"
+              : "border-transparent text-muted hover:text-neutral-200",
+          )}
+        >
+          <Scale className="h-4 w-4" />
+          Net Worth
         </button>
       </div>
 
