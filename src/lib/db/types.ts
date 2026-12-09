@@ -212,6 +212,12 @@ export interface Profile {
   currency?: string;
   /** Monthly budget caps per category (key is the category string), in minor units of `currency`. */
   budgets?: Record<string, number>;
+  /** Optional weekly Fitness targets; omitted categories have no goal. */
+  fitnessGoals?: {
+    strengthSessions?: number;
+    runningKm?: number;
+    sportsMinutes?: number;
+  };
   /** User-customizable time-block definitions for grouping routines. Seeded with defaults. */
   routineTimeBlocks?: RoutineTimeBlock[];
   /** User-defined expense categories that extend the seeded list. Lowercase, ≤ 32 chars each. */
@@ -320,6 +326,8 @@ export interface Exercise {
 // ---------------------------------------------------------------------------
 
 export interface LoggedSet {
+  /** Stable client identity for offline reconciliation. Legacy sets may omit it. */
+  clientId?: string;
   exerciseId: string;
   /** Canonical weight in **kg**. */
   weightKg: number;
@@ -350,6 +358,24 @@ export type MatchOutcome = "win" | "loss" | "draw" | "none";
 export interface SessionDoc {
   /** Client-computed `YYYY-MM-DD` in user tz. */
   localDate: LocalDate;
+  /** Initial date the session was assigned to; remains immutable after correction. */
+  originalLocalDate?: LocalDate;
+  /** HealthKit workout identity for future imports; the Compass session remains a separate record. */
+  healthKitWorkoutUUID?: string;
+  /** Source provenance for future imported workouts. */
+  source?: "compass" | "apple_health";
+  /** Links a distinct HealthKit record to its corresponding Compass session. */
+  linkedSessionId?: string;
+  linkedHealthKitWorkoutUUID?: string;
+  healthKitStatus?: "available" | "deleted";
+  healthKitDeletedAt?: Timestamp;
+  healthKitActivityOverride?: boolean;
+  healthKitSourceBundleIdentifier?: string;
+  healthKitSourceName?: string;
+  healthKitSourceProductType?: string;
+  healthKitActivityTypeRaw?: string;
+  healthKitLinkStatus?: "unlinked" | "needs_review" | "linked" | "separate";
+  healthKitLinkCandidates?: string[];
   /** Server timestamp the session was recorded. */
   date: Timestamp;
   /** Id from `ProgramDoc.sessions[].id` if logged from a template. */
@@ -364,7 +390,7 @@ export interface SessionDoc {
   startedAt?: Timestamp;
   /** Server timestamp when the user finished the session. */
   finishedAt?: Timestamp;
-  /** Server timestamp when the session was auto-finalized after 24h of inactivity (recovery path). */
+  /** Legacy timestamp from sessions auto-finalized before explicit recovery. */
   autoFinalizedAt?: Timestamp;
   durationMin?: number;
   notes?: string;
@@ -396,11 +422,12 @@ export interface SessionDoc {
   intensity?: "low" | "moderate" | "high";
   /** Estimated calories burned during the session. */
   caloriesBurned?: number;
+  /** Optional heart-rate summaries, entered manually or supplied by a future import. */
+  averageHeartRateBpm?: number;
+  maxHeartRateBpm?: number;
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }
-
-
 
 // ---------------------------------------------------------------------------
 // users/{uid}/daily/{YYYY-MM-DD}

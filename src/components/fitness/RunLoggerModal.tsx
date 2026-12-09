@@ -41,7 +41,7 @@ export default function RunLoggerModal({
   useBodyScrollLock(open);
 
   const { user } = useAuth();
-  const { activeDate, hasActiveDay } = useActiveDay();
+  const { actualDate } = useActiveDay();
   const [runType, setRunType] = useState<RunType>(initialRunType);
   const [distanceStr, setDistanceStr] = useState("");
   const [durationMinStr, setDurationMinStr] = useState("");
@@ -90,10 +90,6 @@ export default function RunLoggerModal({
       setError("You need to be signed in before logging a run.");
       return;
     }
-    if (!hasActiveDay) {
-      setError("Start your day before logging a run.");
-      return;
-    }
     if (distKm <= 0 && durMin <= 0) {
       setError("Please enter a valid distance or duration.");
       return;
@@ -108,8 +104,10 @@ export default function RunLoggerModal({
       const sessionName = presetObj ? presetObj.label : "Run";
 
       const payload = withoutUndefined<Partial<SessionDoc>>({
-        localDate: activeDate,
+        localDate: actualDate,
+        originalLocalDate: actualDate,
         name: sessionName,
+        source: "compass",
         activityType: "running",
         runType: runType,
         status: "completed",
@@ -291,16 +289,6 @@ export default function RunLoggerModal({
             />
           </div>
 
-          {!hasActiveDay ? (
-            <div
-              role="alert"
-              aria-live="polite"
-              className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200"
-            >
-              Start your day before logging a run.
-            </div>
-          ) : null}
-
           <div className="mt-2 flex items-center justify-end gap-2.5">
             <button
               type="button"
@@ -311,7 +299,7 @@ export default function RunLoggerModal({
             </button>
             <button
               type="submit"
-              disabled={submitting || !hasActiveDay}
+              disabled={submitting}
               className="inline-flex h-10 items-center justify-center rounded-xl bg-cyan-500 px-5 text-xs font-semibold text-neutral-950 transition-all hover:bg-cyan-400 disabled:opacity-50"
             >
               {submitting ? "Logging..." : "Log Run"}

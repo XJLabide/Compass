@@ -43,6 +43,9 @@ Consolidates daily activities into 3 Smart Focus Tabs:
 * Includes a 7-day DatePicker header enabling historical inspection and backfilling.
 
 ### 3.2 Workout Module (`/workout`)
+
+The current Fitness product direction, including lifting, running, sports, the week dashboard, offline logging, and the later Apple Health companion, is documented in [PRD_FITNESS.md](PRD_FITNESS.md).
+
 * Program rotation scheduler (Upper A, Lower A, Upper B, Lower B).
 * Set-by-set logging with RPE, weight steppers, and pre-filled values from past completed sessions.
 * Automatic PR detection (e1RM calculation + 🔥 badges).

@@ -1,4 +1,4 @@
-const CACHE_VERSION = "compass-shell-v5";
+const CACHE_VERSION = "compass-shell-v6";
 const STATIC_ASSETS = [
   "/manifest.webmanifest",
   "/apple-touch-icon.png",
@@ -13,7 +13,20 @@ const STATIC_ASSETS = [
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_VERSION).then((cache) => cache.addAll(STATIC_ASSETS)),
+    (async () => {
+      const cache = await caches.open(CACHE_VERSION);
+      await cache.addAll(STATIC_ASSETS);
+      // Cache the stable logger shell and its entry assets before an offline
+      // workout is started. The session itself still comes from Firestore's
+      // persistent local cache and the local pending-set queue.
+      const response = await fetch("/workout/offline");
+      if (!response.ok) return;
+      await cache.put("/workout/offline", response.clone());
+      const html = await response.text();
+      const assets = [...html.matchAll(/(?:src|href)="(\/_next\/static\/[^\"]+)"/g)]
+        .map((match) => match[1]);
+      await Promise.allSettled(assets.map((asset) => cache.add(asset)));
+    })(),
   );
 });
 
@@ -48,7 +61,26 @@ self.addEventListener("fetch", (event) => {
   if (url.pathname.startsWith("/__/auth/")) return;
 
   if (request.mode === "navigate") {
-    event.respondWith(fetch(request));
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response.ok && (url.pathname.startsWith("/workout/") || url.pathname === "/fitness")) {
+            const copy = response.clone();
+            caches.open(CACHE_VERSION).then((cache) => cache.put(request, copy));
+          }
+          return response;
+        })
+        .catch(async () => {
+          const cache = await caches.open(CACHE_VERSION);
+          const cached = await cache.match(request, { ignoreSearch: url.pathname === "/workout/offline" });
+          if (cached) return cached;
+          if (url.pathname.startsWith("/workout/") && url.pathname !== "/workout/offline") {
+            const id = url.pathname.split("/")[2];
+            return Response.redirect(new URL(`/workout/offline?id=${encodeURIComponent(id)}`, self.location.origin), 302);
+          }
+          return Response.error();
+        }),
+    );
     return;
   }
 

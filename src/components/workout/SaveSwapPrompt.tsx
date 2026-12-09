@@ -17,6 +17,8 @@ export interface SaveSwapPromptProps {
   fromName: string;
   toName: string;
   sessionName: string;
+  planChanges?: boolean;
+  error?: string | null;
   busy?: boolean;
   onYes: () => void;
   onNo: () => void;
@@ -27,6 +29,8 @@ export default function SaveSwapPrompt({
   fromName,
   toName,
   sessionName,
+  planChanges = false,
+  error,
   busy,
   onYes,
   onNo,
@@ -66,15 +70,19 @@ export default function SaveSwapPrompt({
               id="save-swap-title"
               className="text-sm font-semibold text-neutral-100"
             >
-              Save swap to program?
+              {planChanges ? "Save plan changes?" : "Save swap to program?"}
             </h2>
             <p className="mt-1 text-xs leading-relaxed text-muted">
-              Replace <span className="text-neutral-200">{fromName}</span> with{" "}
-              <span className="text-neutral-200">{toName}</span> for future{" "}
-              <span className="text-neutral-200">{sessionName}</span> sessions.
+              {planChanges ? (
+                <>Use these exercises, sets, and rep targets for future <span className="text-neutral-200">{sessionName}</span> sessions?</>
+              ) : (
+                <>Replace <span className="text-neutral-200">{fromName}</span> with <span className="text-neutral-200">{toName}</span> for future <span className="text-neutral-200">{sessionName}</span> sessions.</>
+              )}
             </p>
           </div>
         </div>
+
+        {error ? <p role="alert" className="px-5 pb-3 text-xs text-red-300">{error}</p> : null}
 
         <div className="flex items-center justify-end gap-2 border-t border-border bg-neutral-900/40 px-4 py-3">
           <button

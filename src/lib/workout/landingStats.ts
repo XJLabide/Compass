@@ -10,7 +10,7 @@ import type { RotationView } from "@/lib/workout/scheduling";
 
 export interface WeeklyStats {
   workoutsThisWeek: number;
-  workoutsTarget: number;
+  workoutsTarget: number | null;
   volumeThisWeekKg: number;
   volumeLastWeekKg: number;
   /** Percent change vs last week. 0 when last week was 0 (avoid Infinity). */
@@ -18,9 +18,6 @@ export interface WeeklyStats {
   /** Consecutive-day streak ending today OR yesterday (see streakDays logic). */
   streakDays: number;
 }
-
-const DAY_MS = 86_400_000;
-const WEEK_MS = 7 * DAY_MS;
 
 /** Pull a JS Date from a Firestore Timestamp-ish value. Tolerates undefined. */
 function toDate(ts: unknown): Date | null {
@@ -51,29 +48,15 @@ export function sessionVolumeKg(session: SessionDoc): number {
   return total;
 }
 
-/**
- * Find the Sunday-anchored start of the calendar week containing `date`.
- *
- * Calendar week (Sun..Sat) keeps the math simple and matches what most users
- * expect from a "this week" label. We intentionally don't try to be clever
- * with the user's timezone here — caller passes a Date that's already in the
- * right zone (or accepts the system zone for v1). The week boundary error
- * window is at most a few hours around midnight Saturday/Sunday.
- */
-function startOfCalendarWeek(date: Date): Date {
-  const d = new Date(date);
-  d.setHours(0, 0, 0, 0);
-  const dow = d.getDay(); // 0..6, Sun = 0
-  d.setDate(d.getDate() - dow);
-  return d;
+function shiftLocalDate(key: string, days: number): string {
+  const [year, month, day] = key.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
 }
 
-/** YYYY-MM-DD in local tz. Matches what `SessionDoc.localDate` looks like. */
-function ymdLocal(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
+function mondayOfLocalDate(key: string): string {
+  const [year, month, day] = key.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return shiftLocalDate(key, -((date.getUTCDay() + 6) % 7));
 }
 
 /**
@@ -89,7 +72,7 @@ function ymdLocal(date: Date): string {
  */
 function computeStreak(
   sessions: SessionDoc[],
-  now: Date,
+  todayKey: string,
 ): number {
   const completedDays = new Set<string>();
   for (const s of sessions) {
@@ -99,7 +82,7 @@ function computeStreak(
     let key = s.localDate;
     if (!key) {
       const d = toDate(s.date);
-      if (d) key = ymdLocal(d);
+      if (d) key = d.toISOString().slice(0, 10);
     }
     if (key) completedDays.add(key);
   }
@@ -107,17 +90,12 @@ function computeStreak(
 
   // Decide the anchor: today if it has a session, else yesterday if it does,
   // else streak is 0.
-  const today = new Date(now);
-  today.setHours(0, 0, 0, 0);
-  const todayKey = ymdLocal(today);
-
-  let anchor: Date;
+  let anchor: string;
   if (completedDays.has(todayKey)) {
-    anchor = today;
+    anchor = todayKey;
   } else {
-    const yesterday = new Date(today);
-    yesterday.setDate(yesterday.getDate() - 1);
-    if (completedDays.has(ymdLocal(yesterday))) {
+    const yesterday = shiftLocalDate(todayKey, -1);
+    if (completedDays.has(yesterday)) {
       anchor = yesterday;
     } else {
       return 0;
@@ -126,12 +104,12 @@ function computeStreak(
 
   // Walk back from the anchor until we find a day with no session.
   let streak = 0;
-  const cursor = new Date(anchor);
+  let cursor = anchor;
   // Cap the loop at 365 to avoid runaway in any edge case.
   for (let i = 0; i < 365; i += 1) {
-    if (!completedDays.has(ymdLocal(cursor))) break;
+    if (!completedDays.has(cursor)) break;
     streak += 1;
-    cursor.setDate(cursor.getDate() - 1);
+    cursor = shiftLocalDate(cursor, -1);
   }
   return streak;
 }
@@ -139,22 +117,21 @@ function computeStreak(
 /**
  * Compute weekly stats from the user's recent sessions.
  *
- * Caller passes whatever sessions they already have loaded; we filter for
- * `completed` and use `startedAt` (falling back to `date`) as the timestamp.
+ * Weeks follow the Monday-starting localDate convention used across Fitness.
  * Ideally caller passes at least the last ~30 days so the previous-week delta
  * is correct. Smaller windows still work — the delta will just compare against
  * zero.
  */
 export function computeWeeklyStats(
   sessions: SessionDoc[],
-  options?: { now?: Date; target?: number },
+  options?: { now?: Date; localDate?: string; target?: number },
 ): WeeklyStats {
   const now = options?.now ?? new Date();
-  const target = options?.target ?? 4;
+  const todayKey = options?.localDate ?? now.toISOString().slice(0, 10);
+  const target = options?.target ?? null;
 
-  const thisWeekStart = startOfCalendarWeek(now);
-  const lastWeekStart = new Date(thisWeekStart.getTime() - WEEK_MS);
-  const lastWeekEnd = thisWeekStart;
+  const thisWeekStart = mondayOfLocalDate(todayKey);
+  const lastWeekStart = shiftLocalDate(thisWeekStart, -7);
 
   let workoutsThisWeek = 0;
   let volumeThisWeekKg = 0;
@@ -162,14 +139,13 @@ export function computeWeeklyStats(
 
   for (const s of sessions) {
     if (s.status && s.status !== "completed") continue;
-    const ts =
-      toDate(s.startedAt) ?? toDate(s.finishedAt) ?? toDate(s.date);
-    if (!ts) continue;
+    const key = s.localDate || toDate(s.startedAt)?.toISOString().slice(0, 10) || toDate(s.date)?.toISOString().slice(0, 10);
+    if (!key) continue;
 
-    if (ts >= thisWeekStart && ts <= now) {
+    if (key >= thisWeekStart && key <= todayKey) {
       workoutsThisWeek += 1;
       volumeThisWeekKg += sessionVolumeKg(s);
-    } else if (ts >= lastWeekStart && ts < lastWeekEnd) {
+    } else if (key >= lastWeekStart && key < thisWeekStart) {
       volumeLastWeekKg += sessionVolumeKg(s);
     }
   }
@@ -184,7 +160,7 @@ export function computeWeeklyStats(
     volumeDeltaPct = 100;
   }
 
-  const streakDays = computeStreak(sessions, now);
+  const streakDays = computeStreak(sessions, todayKey);
 
   return {
     workoutsThisWeek,

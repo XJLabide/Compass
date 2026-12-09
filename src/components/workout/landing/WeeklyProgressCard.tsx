@@ -36,7 +36,7 @@ export default function WeeklyProgressCard({
     streakDays,
   } = weeklyStats;
 
-  const targetSafe = Math.max(1, workoutsTarget);
+  const targetSafe = Math.max(1, workoutsTarget ?? 1);
   const pct = Math.max(
     0,
     Math.min(100, Math.round((workoutsThisWeek / targetSafe) * 100)),
@@ -80,9 +80,13 @@ export default function WeeklyProgressCard({
           </p>
           <p className="mt-1 text-2xl font-semibold tabular-nums text-neutral-100">
             {workoutsThisWeek}
-            <span className="text-muted"> / {workoutsTarget}</span>
+            {workoutsTarget != null ? <span className="text-muted"> / {workoutsTarget}</span> : null}
           </p>
-          <Progress value={pct} className="mt-2 h-1.5 bg-neutral-800" />
+          {workoutsTarget != null ? (
+            <Progress value={pct} className="mt-2 h-1.5 bg-neutral-800" />
+          ) : (
+            <p className="mt-2 text-xs text-muted">No weekly target set</p>
+          )}
         </div>
 
         {/* Volume */}

@@ -1,7 +1,6 @@
 "use client";
 
-import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
+import FitnessTabs from "@/components/fitness/FitnessTabs";
 import WorkoutPage from "../../workout/page";
 
 /**
@@ -11,15 +10,7 @@ import WorkoutPage from "../../workout/page";
 export default function CuratedWeightLiftingPage() {
   return (
     <div>
-      <div className="mb-4">
-        <Link
-          href="/fitness"
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-accent hover:underline"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          Back to Fitness Hub
-        </Link>
-      </div>
+      <FitnessTabs active="strength" />
       <WorkoutPage />
     </div>
   );

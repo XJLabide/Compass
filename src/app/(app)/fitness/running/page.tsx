@@ -13,9 +13,9 @@ import { useAuth } from "@/lib/auth/useAuth";
 import { profilePath, sessionsPath } from "@/lib/db/paths";
 import type { Profile, RunType, SessionDoc } from "@/lib/db/types";
 import { computeLocalDate } from "@/lib/workout/scheduling";
+import { fourWeekTrend, isCompleted, weekStart } from "@/lib/fitness/overview";
 import {
   Navigation,
-  ArrowLeft,
   Flame,
   Trophy,
   Zap,
@@ -25,10 +25,10 @@ import {
 } from "lucide-react";
 import CompassLoader from "@/components/ui/CompassLoader";
 import RunLoggerModal from "@/components/fitness/RunLoggerModal";
+import FitnessTabs from "@/components/fitness/FitnessTabs";
 
 type RecentRow = { id: string; session: SessionDoc };
-const RECENT_LIMIT = 40;
-const WEEKLY_GOAL_KM = 20;
+const RECENT_LIMIT = 200;
 const RUN_HERO_IMAGE =
   "https://images.unsplash.com/photo-1476480862126-209bfaa8edc8?auto=format&fit=crop&w=1600&q=80";
 
@@ -112,7 +112,7 @@ export default function CuratedRunningPage() {
       (snap: QuerySnapshot<SessionDoc>) => {
         const rows = snap.docs
           .map((d) => ({ id: d.id, session: d.data() }))
-          .filter((r) => r.session.activityType === "running");
+          .filter((r) => r.session.activityType === "running" && isCompleted(r.session));
         setRecent(rows);
         setLoaded(true);
       },
@@ -139,15 +139,15 @@ export default function CuratedRunningPage() {
         totalRuns: 0,
       };
 
-    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    const monday = weekStart(localDate);
     let weeklyKm = 0;
     let longestKm = 0;
     let fastestPaceMin = Infinity;
-    const totalRuns = recent.length;
+    const totalRuns = recent.filter(({ session }) => session.healthKitStatus !== "deleted").length;
 
     for (const row of recent) {
       const s = row.session;
-      const d = timestampToDate(s.date) ?? timestampToDate(s.createdAt);
+      if (s.healthKitStatus === "deleted") continue;
 
       const dist = s.distanceKm ?? 0;
       if (dist > longestKm) longestKm = dist;
@@ -155,7 +155,7 @@ export default function CuratedRunningPage() {
       const pace = s.paceMinPerKm ?? 0;
       if (pace > 0 && pace < fastestPaceMin) fastestPaceMin = pace;
 
-      if (d && d >= sevenDaysAgo) {
+      if (s.localDate >= monday && s.localDate <= localDate) {
         weeklyKm += dist;
       }
     }
@@ -166,7 +166,7 @@ export default function CuratedRunningPage() {
       fastestPaceMin: fastestPaceMin === Infinity ? 0 : fastestPaceMin,
       totalRuns,
     };
-  }, [recent]);
+  }, [recent, localDate]);
 
   const handleLaunchPreset = (type: RunType) => {
     setSelectedRunType(type);
@@ -180,26 +180,19 @@ export default function CuratedRunningPage() {
     return `${mins}:${secs < 10 ? "0" : ""}${secs} /km`;
   };
 
-  const weeklyProgress = Math.min(
-    100,
-    Math.round((analytics.weeklyKm / WEEKLY_GOAL_KM) * 100),
-  );
+  const weeklyGoalKm = profile?.fitnessGoals?.runningKm ?? null;
+  const distanceTrend = useMemo(() => fourWeekTrend(recent ?? [], localDate), [recent, localDate]);
+  const weeklyProgress = weeklyGoalKm
+    ? Math.min(100, Math.round((analytics.weeklyKm / weeklyGoalKm) * 100))
+    : 0;
   const remainingKm = Math.max(
     0,
-    Math.round((WEEKLY_GOAL_KM - analytics.weeklyKm) * 10) / 10,
+    Math.round(((weeklyGoalKm ?? 0) - analytics.weeklyKm) * 10) / 10,
   );
 
   return (
     <section className="pb-12 text-neutral-100">
-      <div>
-        <Link
-          href="/fitness"
-          className="inline-flex min-h-9 items-center gap-1.5 text-xs font-semibold text-accent hover:underline"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          Back to Fitness Hub
-        </Link>
-      </div>
+      <FitnessTabs active="running" />
 
       {error && (
         <div className="mt-3 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300">
@@ -271,22 +264,33 @@ export default function CuratedRunningPage() {
       <div className="mt-4 rounded-xl border border-cyan-400/20 bg-panel p-4">
         <div className="flex items-center justify-between gap-3">
           <div>
-            <h2 className="text-sm font-semibold">Weekly target</h2>
+            <h2 className="text-sm font-semibold">This week</h2>
             <p className="mt-1 text-xs text-muted">
-              {remainingKm} km left to hit {WEEKLY_GOAL_KM} km.
+              {weeklyGoalKm ? `${remainingKm} km left to hit ${weeklyGoalKm} km.` : "No running target set."}
             </p>
           </div>
           <span className="text-sm font-semibold text-cyan-200">
-            {analytics.weeklyKm} / {WEEKLY_GOAL_KM} km
+            {analytics.weeklyKm}{weeklyGoalKm ? ` / ${weeklyGoalKm}` : ""} km
           </span>
         </div>
-        <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-neutral-950">
-          <div
-            className="h-full rounded-full bg-cyan-400 transition-all duration-500"
-            style={{ width: `${weeklyProgress}%` }}
-          />
-        </div>
+        {weeklyGoalKm ? (
+          <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-neutral-950">
+            <div className="h-full rounded-full bg-cyan-400 transition-all duration-500" style={{ width: `${weeklyProgress}%` }} />
+          </div>
+        ) : null}
       </div>
+
+      <section className="mt-5 rounded-lg border border-border bg-panel p-4">
+        <h2 className="text-sm font-semibold">Running distance · four weeks</h2>
+        <div className="mt-3 grid grid-cols-4 gap-3">
+          {distanceTrend.map((week) => (
+            <div key={week.start} className="border-t border-border pt-2">
+              <p className="text-xs text-muted">{week.start.slice(5)}</p>
+              <p className="mt-1 text-sm font-semibold tabular-nums">{week.runningKm} <span className="font-normal text-muted">km</span></p>
+            </div>
+          ))}
+        </div>
+      </section>
 
       <div className="mt-6">
         <h2 className="text-base font-semibold">Run presets</h2>
@@ -342,6 +346,8 @@ export default function CuratedRunningPage() {
                           {session.distanceKm} km
                         </span>
                       )}
+                      {session.source === "apple_health" ? <span className="text-[10px] text-muted">Apple Watch</span> : null}
+                      {session.healthKitStatus === "deleted" ? <span className="text-[10px] text-muted">Removed in Health</span> : null}
                     </div>
                     <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
                       <span>{session.localDate}</span>
@@ -369,6 +375,7 @@ export default function CuratedRunningPage() {
                     </span>
                   </div>
                 )}
+                <Link href={`/fitness/activity/${id}`} className="text-xs font-medium text-cyan-300 hover:underline">Edit details</Link>
               </div>
             ))}
           </div>

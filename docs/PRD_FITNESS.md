@@ -1,0 +1,106 @@
+# PRD: Fitness
+
+**Status:** PWA-first product direction confirmed; Phase 1 implementation in progress
+**Owner:** Xander
+**Last updated:** 2026-12-09
+
+## Purpose and usage
+
+Compass Fitness is a private, single-user training home optimized first for Xander's iPhone PWA and Apple Watch routine. Opening Fitness should make the next workout easy to start or resume without limiting the user to lifting: strength training, running, and sports all belong here. The interface should also make recent work and longer-term progress understandable through its own compact dashboard.
+
+The first version serves Xander's routine. Broader support for other lifters can follow after that workflow is reliable.
+
+## Fitness home and progress
+
+- Put the next available workout and a resume action within easy reach. A freestyle workout is also available.
+- Show a week map containing planned, in-progress, and completed activity as distinct states. A missed planned day does not skip a rotation session or count as failure.
+- Let the user navigate backward and forward by week; keep the selected week in the URL. Starting a planned workout from a past week gives the session that day’s local date while retaining its real creation/start timestamps.
+- For a completed session that is under 48 hours old and assigned to the wrong day, offer a one-tap correction to the current local date. Preserve the original assigned date in history.
+- Include a mini dashboard on the Fitness home: completed session count, active time, and an activity breakdown for the current week, plus a four-week trend. Longer ranges can be available on demand.
+- Show strength progress through recent working sets and PRs for individual exercises; total lifting volume is secondary. Running details show distance and pace trends. Sports details show sessions and time by sport; heart rate is session information, not a composite performance score.
+- Offer separate optional weekly targets for lifting sessions, running distance, and sports time. Do not assume a target on the user's behalf.
+- Count completed manual and imported sessions once. Do not count discarded or unfinished sessions as completed activity.
+- Keep Fitness usable when Nutrition setup is incomplete. Reminders are off unless the user opts in.
+
+## Strength training
+
+- Support a planned, rotation-based program and freestyle workouts. Calendar dates are optional plans; the next rotation session remains available when a planned day is missed.
+- Let the user start from a template or build a custom rotation, exercise list, sets, and targets.
+- During a session, allow exercise swaps, added sets, and other changes. The user chooses whether a change applies only to the current session or is saved to the future program.
+- Optimize for logging immediately after a set: weight and reps are the core input, with prior values ready to reuse. Rest timers and effort ratings are optional.
+- Preserve an interrupted session and ask the user to finish or discard it. Do not silently mark a stale session complete.
+- Support offline creation of new sets on the iPhone. A set appears saved immediately with a pending-sync state, and new appends merge by stable set identity on reconnect. Editing or deleting a logged set requires an internet connection. Avoid a multi-choice conflict flow in the single-user PWA first release; reject a concurrent edit to a changed set with a clear message. If the original session was finished elsewhere, offer to preserve queued sets in a new workout.
+- Watch measurements may inform trends but never automatically alter the lifting program.
+
+## Running and sports
+
+- A completed Apple Watch run should appear in Compass automatically once integration is available. Manual run logging remains available. Show distance, elapsed time, average pace, available heart-rate data, and splits when available. GPS route maps are outside the initial scope.
+- Make sports quick to log. A sports record can include sport, duration, available average and peak BPM, available energy burned, and optional match result, score, and notes.
+- Permit a custom sport name even when Apple Health provides a broader workout category.
+- Allow the user to correct an imported workout's sport classification and add notes in Compass without changing the original Apple Health record.
+
+## Apple Health and Apple Watch integration
+
+The PWA is the only planned Compass client; a native companion app will not be deployed. iOS web apps cannot call HealthKit directly, so automatic Apple Watch sync is not currently available from the PWA alone. Before implementing imports, validate a user-triggered PWA-compatible handoff such as an Apple Shortcut that exports workout data for upload. Apple documents HealthKit access as an app capability requiring authorization; Shortcuts includes a “Find Health Samples” action ([HealthKit setup](https://developer.apple.com/documentation/healthkit/setting-up-healthkit), [Shortcuts find actions](https://support.apple.com/guide/shortcuts/intro-to-find-and-filter-actions-apd3c845e881/ios)).
+
+- The first integration imports completed workouts recorded by Apple Watch, not every third-party app writing to Apple Health. It imports workouts recorded after connection; there is no automatic historical backfill.
+- Import workout type, time, duration, and available distance, energy, and heart-rate summaries. Steps, sleep, and GPS route maps are deferred.
+- Imported workouts sync to the private Compass account and contribute to the week map, dashboard, and activity-specific trends.
+- Background sync runs when iOS permits. Show the last successful sync time and a manual Sync action. Watch measurements become available after a Watch workout is saved; live Watch BPM in the PWA is outside the initial scope.
+- Preserve an imported Apple Health workout as its own record identified by `HKWorkout.uuid`. When it corresponds to a separate Compass session, store a relationship linking the two records; do not collapse their identities. Deduplicate repeated imports by HealthKit UUID. Compass owns its set log, reps, and notes; the Watch workout supplies its available measurements. An arriving Watch record does not automatically finish an open Compass session.
+- Match clear duplicates automatically. If a match is uncertain, ask the user to link or keep the records separate. Never silently double-count or discard a record.
+- Preserve Compass-entered sets and notes if the Apple Health workout is edited or deleted. Reflect changes to imported measurements with a visible notice. Keep the Apple Health source identifiable on each imported record.
+
+## Delivery order
+
+1. **First release — iPhone PWA:** Strength, running, and sports flows; rotation and freestyle; reliable append-only offline set logging; explicit session lifecycle; navigable week map; mini dashboard; optional goals; and Fitness independent of Nutrition setup.
+2. **Later — PWA-compatible Apple Health import:** Validate the Shortcut/export handoff first. Automatic background HealthKit sync is out of scope unless the PWA-only constraint changes. Preserve source labels, HealthKit UUID deduplication, linked-but-distinct Compass sessions, and activity-specific measurements for any supported imported workout.
+
+## Data privacy
+
+Fitness records, including heart-rate data, stay in the owner's private Compass account. Firebase is the service used to sync records for the app. Do not add analytics, public sharing, or another third-party data transfer path for Fitness without asking first.
+
+## Implementation checklist
+
+Work through these steps in order. Check implementation steps as their behavior lands in code; Step 9 is the separate installed-iPhone acceptance pass. Existing functionality should be extended where possible rather than rebuilt.
+
+### Phase 1 — iPhone PWA
+
+- [x] **Step 1 — Reconcile the existing Fitness behavior with this PRD.** Inventory the current session schema, strength rotation, run and sports loggers, weekly calculations, setup gate, and offline persistence. Record the specific gaps and data migrations needed before changing session behavior. In particular, resolve the current stale-session auto-finalization, fixed lifting and running targets, and Nutrition setup gate against the decisions above.
+- [x] **Step 2 — Finish the strength program model.** Keep the existing template/custom program editor and rotation; add freestyle starts, past planned-day starts, and a full-plan choice between this workout and future workouts.
+- [x] **Step 3 — Make live set logging fast and explicit.** Retain previous-value prefill, optional effort and rest details, in-session exercise and set changes, explicit finish/discard, and resume without a timer that auto-completes the session.
+- [x] **Step 4 — Make lifting reliable offline.** Save new sets locally on iPhone, show pending and failed sync states, and merge new appends by stable identity when connected. Require a connection for editing or deleting an existing set. If the original session finished elsewhere, offer to preserve queued sets in a new workout.
+- [x] **Step 5 — Complete manual running and sports logs.** Keep quick logging, add manual sports BPM and custom sport names, and allow run/sports details to be edited without Watch data.
+- [x] **Step 6 — Build the week map from one activity model.** Show planned, in-progress, and completed sessions separately across lifting, running, and sports. Navigate weeks, keep the selected week in the URL, start a past planned workout on its assigned date, and correct a recent wrong date while preserving its original date.
+- [x] **Step 7 — Build the Fitness mini dashboard and trends.** Show current-week completed sessions, active time, activity breakdown, and a four-week trend. Keep exercise progress and PRs in Strength, pace and distance in Running, and time by sport in Sports.
+- [x] **Step 8 — Make goals optional and remove setup coupling.** Persist independent optional weekly lifting, running, and sports targets with no assumed goals. Fitness no longer depends on Nutrition setup; reminders remain opt-in.
+- [ ] **Step 9 — Verify the PWA on an iPhone.** Walk through a planned lift, freestyle lift, offline set logging and recovery, manual run, sports log, week map, and dashboard at mobile size. Confirm the same session is never counted twice and that errors and pending sync are visible.
+
+### Later phase — PWA-compatible Apple Health import
+
+- [ ] **Step 10 — Prove a PWA-only handoff.** Check which workout fields Apple Shortcuts can export, how the user grants access, what runs require the phone unlocked, and whether workout source/device and laps are available. Do not claim background sync.
+- [ ] **Step 11 — Define the import file and privacy boundary.** Select a minimal format carrying completed workouts only; parse it locally in the PWA and upload only the fields the user chose to Compass.
+- [ ] **Step 12 — Import workouts safely.** Map supported Apple Watch strength, run, and sports records, preserve HealthKit UUID deduplication, and retain source, time, duration, distance, energy, available heart-rate summaries, and available run splits. Exclude routes, steps, sleep, and third-party writers.
+- [ ] **Step 13 — Reconcile and surface imported workouts.** Keep imports distinct from Compass sessions, avoid double-counting linked records, preserve Compass sets/notes, ask about uncertain links, and reflect Health edits/deletions where the handoff provides that information.
+- [ ] **Step 14 — Verify the Watch-to-PWA flow.** Export a Watch lift, run, and sport through the chosen handoff; confirm each imports once into the correct local week, with link decisions and errors visible.
+
+No native Xcode companion is planned. The Shortcut/export handoff and its available fields still need to be validated before Phase 2 implementation.
+
+### Step 1 audit — 2026-12-09
+
+- The program editor, templates, rotation selection, per-session exercise overrides, set edits, prefilled values, PR calculation, run logger, and sports logger already exist. Extend these paths; do not create parallel session stores.
+- Starting strength currently requires an active day and a nonempty rotation. There is no freestyle start. Run and sports logging also require an active day.
+- `checkAndAutoFinalize` marks a session complete after 24 hours, contrary to explicit finish/discard. Resume and discard actions already exist.
+- Firestore persistent local cache is enabled outside emulator mode. New set appends queue locally with a pending-sync state; editing and deleting sets require an internet connection. If the originating session has already finished elsewhere, queued sets can be saved into a separate recovered workout. Installed-iPhone-PWA offline behavior remains to be verified.
+- The Fitness hub's seven-day summary and activity totals include non-discarded in-progress sessions; running and sports summaries have the same status issue. The strength landing has a separate Sunday-anchored weekly calculation. Replace these with one local-date, completed-only definition before showing shared dashboard totals.
+- The strength landing assumes four weekly sessions, and Running assumes 20 km. Targets need optional persisted values with no default goal presented as user intent.
+- The global onboarding wizard waits for Nutrition setup, blocking Fitness. Separate the profile gate from Nutrition completion.
+- Existing `SessionDoc` records may omit `activityType` or `status`; interpret those legacy records as completed strength sessions where appropriate. New goal and planning fields should be optional, so existing Firestore documents need no eager rewrite. Update security rules for any new fields and transitions.
+
+## Initial boundaries
+
+Live Watch BPM in the PWA, GPS route maps, sleep and step imports, automatic program changes, and social features are deferred. The approved product behavior is separate from the visual design exploration; this document does not lock a screen layout or visual style.
+
+## Success check
+
+After four weeks of personal use, Xander can log each lifting session without friction and trust that Watch runs and sports appear once, in the correct week, with useful activity-specific trends. Offline sets remain intact and any sync or matching problem is visible and recoverable.

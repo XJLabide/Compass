@@ -3,12 +3,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  addDoc,
+  doc,
   limit,
   onSnapshot,
   orderBy,
   query,
   serverTimestamp,
+  setDoc,
   updateDoc,
   where,
   type QuerySnapshot,
@@ -32,12 +33,11 @@ import type {
 } from "@/lib/db/types";
 import { EXERCISE_MASTER } from "@/lib/data/exerciseMaster";
 import { getRotationView } from "@/lib/workout/scheduling";
-import { checkAndAutoFinalize } from "@/lib/workout/recovery";
 import {
   heaviestSetByExercise,
   type PrefillMap,
 } from "@/lib/workout/prefill";
-import { applyProgramSwap } from "@/lib/workout/applyProgramSwap";
+import { applyProgramPlan, programPlansEqual } from "@/lib/workout/applyProgramSwap";
 import { getMasterExercise } from "@/lib/workout/exerciseSubs";
 import {
   computeWeeklyStats,
@@ -53,7 +53,6 @@ import EditPlannedExercisesDialog, {
   type PlannedExerciseSwap,
 } from "@/components/workout/EditPlannedExercisesDialog";
 import SaveSwapPrompt from "@/components/workout/SaveSwapPrompt";
-import StartDayPrompt from "@/components/day/StartDayPrompt";
 
 import WorkoutHero from "@/components/workout/landing/WorkoutHero";
 import NextUpCard from "@/components/workout/landing/NextUpCard";
@@ -68,7 +67,6 @@ type RecentRow = { id: string; session: SessionDoc };
 // fuel — not UI rows.
 const RECENT_LIMIT = 60;
 
-const DEFAULT_WEEKLY_TARGET = 4;
 
 function timestampToDate(ts: unknown): Date | null {
   if (!ts) return null;
@@ -99,7 +97,7 @@ function normalizeSessionName(name: string | undefined): string {
  *   - SaveSwapPrompt for "save this swap to your program?"
  *   - ResumeBanner for any in-progress session
  *   - Edit Program link in the header
- *   - 24h auto-finalize sweep on mount
+ *   - Explicit finish/discard for interrupted workouts; no timed auto-finish
  *   - Rotation logic via `getRotationView`
  *
  * New behavior:
@@ -113,7 +111,7 @@ function normalizeSessionName(name: string | undefined): string {
 export default function WorkoutPage() {
   const router = useRouter();
   const { user } = useAuth();
-  const { activeDate, hasActiveDay } = useActiveDay();
+  const { actualDate } = useActiveDay();
 
   const [program, setProgram] = useState<ProgramDoc | null>(null);
   const [programLoaded, setProgramLoaded] = useState(false);
@@ -131,8 +129,8 @@ export default function WorkoutPage() {
   const [pendingOverride, setPendingOverride] = useState<PlannedExercise[] | null>(
     null,
   );
-  /** Swap prompts queued by the most recent edit-save. We drain one at a time. */
-  const [swapQueue, setSwapQueue] = useState<PlannedExerciseSwap[]>([]);
+  const [programSaveDraft, setProgramSaveDraft] = useState<{ sessionId: string; sessionName: string; exercises: PlannedExercise[] } | null>(null);
+  const [programSaveError, setProgramSaveError] = useState("");
   const [savingSwap, setSavingSwap] = useState(false);
 
   // Detail sheet state — open when set; cleared on close.
@@ -293,31 +291,6 @@ export default function WorkoutPage() {
   }, [user?.uid]);
 
   // ---------------------------------------------------------------------------
-  // On mount (per uid), scan for in-progress sessions older than 24h and
-  // auto-finalize them. Best-effort.
-  // ---------------------------------------------------------------------------
-  useEffect(() => {
-    if (!user?.uid) return;
-    let cancelled = false;
-    checkAndAutoFinalize(user.uid)
-      .then((result) => {
-        if (cancelled) return;
-        if (result.errors.length > 0) {
-          // eslint-disable-next-line no-console
-          console.warn("Auto-finalize encountered errors:", result.errors);
-        }
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        // eslint-disable-next-line no-console
-        console.warn("Auto-finalize failed:", err);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [user?.uid]);
-
-  // ---------------------------------------------------------------------------
   // Compute rotation view.
   // ---------------------------------------------------------------------------
   const rotation = useMemo(() => {
@@ -399,7 +372,7 @@ export default function WorkoutPage() {
   // ---------------------------------------------------------------------------
   // Derived state.
   // ---------------------------------------------------------------------------
-  const localDate = activeDate;
+  const localDate = actualDate;
 
   // Most-recent COMPLETED session (the in-progress one is shown via ResumeBanner).
   const lastCompletedSession = useMemo<RecentRow | null>(() => {
@@ -419,9 +392,10 @@ export default function WorkoutPage() {
   const weeklyStats = useMemo(
     () =>
       computeWeeklyStats(recentSessions, {
-        target: DEFAULT_WEEKLY_TARGET,
+        target: profile?.fitnessGoals?.strengthSessions,
+        localDate,
       }),
-    [recentSessions],
+    [recentSessions, profile?.fitnessGoals?.strengthSessions, localDate],
   );
 
   const estimatedMinutes = useMemo(() => {
@@ -456,20 +430,21 @@ export default function WorkoutPage() {
   // ---------------------------------------------------------------------------
   // Start session: write an in-progress session doc and route to the logger.
   // ---------------------------------------------------------------------------
-  const handleStart = useCallback(async () => {
-    if (!user?.uid || !rotation?.next) return;
-    if (!hasActiveDay) {
-      setStartError("Start your day before starting a workout.");
-      return;
-    }
+  const startSession = useCallback(async (kind: "planned" | "freestyle") => {
+    if (!user?.uid || (kind === "planned" && !rotation?.next)) return;
     setStarting(true);
     setStartError(null);
     try {
       const sessionsCol = sessionsPath(user.uid);
       const payload: Partial<SessionDoc> = {
         localDate,
-        name: rotation.next.name,
-        programSessionId: rotation.next.id,
+        originalLocalDate: localDate,
+        name: kind === "freestyle" ? "Freestyle workout" : rotation!.next!.name,
+        source: "compass",
+        ...(kind === "planned"
+          ? { programSessionId: rotation!.next!.id }
+          : { plannedExercises: [] }),
+        activityType: "weight_lifting",
         status: "in_progress",
         sets: [],
         date: serverTimestamp() as unknown as SessionDoc["date"],
@@ -477,66 +452,66 @@ export default function WorkoutPage() {
         createdAt: serverTimestamp() as unknown as SessionDoc["createdAt"],
         updatedAt: serverTimestamp() as unknown as SessionDoc["updatedAt"],
       };
-      if (pendingOverride) {
+      if (kind === "planned" && pendingOverride) {
         payload.plannedExercises = pendingOverride;
       }
-      const ref = await addDoc(sessionsCol, payload as SessionDoc);
+      const ref = doc(sessionsCol);
+      const write = setDoc(ref, payload as SessionDoc);
+      if (navigator.onLine) await write;
+      else void write.catch((cause) => console.warn("Offline workout start failed:", cause));
       setPendingOverride(null);
-      router.push(`/workout/${ref.id}`);
+      if (navigator.onLine) router.push(`/workout/${ref.id}`);
+      else window.location.assign(`/workout/offline?id=${encodeURIComponent(ref.id)}`);
     } catch (err) {
       const message =
         err instanceof Error ? err.message : "Failed to start session.";
       setStartError(message);
       setStarting(false);
     }
-  }, [user?.uid, rotation, hasActiveDay, localDate, router, pendingOverride]);
+  }, [user?.uid, rotation, localDate, router, pendingOverride]);
+
+  const handleStart = useCallback(() => {
+    void startSession("planned");
+  }, [startSession]);
 
   // ---------------------------------------------------------------------------
   // Edit + swap-save handlers (preserved from prior version).
   // ---------------------------------------------------------------------------
   const handleEditSave = useCallback(
-    (next: PlannedExercise[], swaps: PlannedExerciseSwap[]) => {
+    (next: PlannedExercise[], _swaps: PlannedExerciseSwap[]) => {
       setPendingOverride(next);
       setEditOpen(false);
-      if (swaps.length > 0) setSwapQueue(swaps);
+      setProgramSaveError("");
+      if (rotation?.next && program && !programPlansEqual(next, rotation.next.exercises)) {
+        setProgramSaveDraft({ sessionId: rotation.next.id, sessionName: rotation.next.name, exercises: next });
+      }
     },
-    [],
+    [rotation, program],
   );
 
   const handleSwapYes = useCallback(async () => {
-    if (!user?.uid || !program || swapQueue.length === 0) return;
-    const [head, ...rest] = swapQueue;
+    if (!user?.uid || !program || !programSaveDraft) return;
     setSavingSwap(true);
     try {
-      await applyProgramSwap({
+      await applyProgramPlan({
         uid: user.uid,
         program,
-        sessionId: head.sessionId,
-        sessionName: head.sessionName,
-        fromId: head.fromId,
-        toId: head.toId,
+        sessionId: programSaveDraft.sessionId,
+        exercises: programSaveDraft.exercises,
       });
+      setProgramSaveDraft(null);
+      setProgramSaveError("");
     } catch (err) {
-      // eslint-disable-next-line no-console
-      console.warn("Save swap to program failed:", err);
+      setProgramSaveError(err instanceof Error ? err.message : "Could not save this plan to your program.");
     } finally {
       setSavingSwap(false);
-      setSwapQueue(rest);
     }
-  }, [user?.uid, program, swapQueue]);
+  }, [user?.uid, program, programSaveDraft]);
 
   const handleSwapNo = useCallback(() => {
-    setSwapQueue((q) => q.slice(1));
+    setProgramSaveDraft(null);
+    setProgramSaveError("");
   }, []);
-
-  // Friendly display names for the active swap prompt.
-  const activeSwap = swapQueue[0] ?? null;
-  const swapFromName = activeSwap
-    ? getMasterExercise(activeSwap.fromId)?.name ?? activeSwap.fromId
-    : "";
-  const swapToName = activeSwap
-    ? getMasterExercise(activeSwap.toId)?.name ?? activeSwap.toId
-    : "";
 
   // ---------------------------------------------------------------------------
   // Detail sheet + kebab actions.
@@ -660,12 +635,6 @@ export default function WorkoutPage() {
         </div>
       ) : null}
 
-      {!hasActiveDay ? (
-        <div className="mt-5">
-          <StartDayPrompt scope="workouts" />
-        </div>
-      ) : null}
-
       {/* Resume in-progress session (if any) */}
       {user?.uid ? (
         <ResumeBanner uid={user.uid} inProgress={inProgress} />
@@ -675,6 +644,18 @@ export default function WorkoutPage() {
       <div className="mt-5">
         <WorkoutHero />
       </div>
+
+      <button
+        type="button"
+        onClick={() => void startSession("freestyle")}
+        disabled={starting || !user?.uid}
+        className="mt-3 inline-flex min-h-11 items-center rounded-lg border border-border bg-panel px-4 text-sm font-medium text-neutral-100 hover:bg-panel2 disabled:opacity-50"
+      >
+        Start freestyle workout
+      </button>
+      {!rotation?.next && startError ? (
+        <p role="alert" className="mt-2 text-sm text-red-300">{startError}</p>
+      ) : null}
 
       {/* 2. Next Up */}
       <div className="mt-5">
@@ -741,10 +722,12 @@ export default function WorkoutPage() {
 
       {/* Save-swap-to-program prompt (drains queue one at a time) */}
       <SaveSwapPrompt
-        open={!!activeSwap}
-        fromName={swapFromName}
-        toName={swapToName}
-        sessionName={activeSwap?.sessionName ?? ""}
+        open={!!programSaveDraft}
+        planChanges
+        fromName=""
+        toName=""
+        sessionName={programSaveDraft?.sessionName ?? ""}
+        error={programSaveError}
         busy={savingSwap}
         onYes={handleSwapYes}
         onNo={handleSwapNo}

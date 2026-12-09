@@ -13,9 +13,9 @@ import { useAuth } from "@/lib/auth/useAuth";
 import { profilePath, sessionsPath } from "@/lib/db/paths";
 import type { Profile, SessionDoc } from "@/lib/db/types";
 import { computeLocalDate } from "@/lib/workout/scheduling";
+import { isCompleted, weekStart } from "@/lib/fitness/overview";
 import {
   Trophy,
-  ArrowLeft,
   Flame,
   Clock,
   Plus,
@@ -25,10 +25,11 @@ import {
 } from "lucide-react";
 import CompassLoader from "@/components/ui/CompassLoader";
 import SportsLoggerModal from "@/components/fitness/SportsLoggerModal";
+import FitnessTabs from "@/components/fitness/FitnessTabs";
 import clsx from "clsx";
 
 type RecentRow = { id: string; session: SessionDoc };
-const RECENT_LIMIT = 40;
+const RECENT_LIMIT = 200;
 const SPORTS_HERO_IMAGE =
   "https://images.unsplash.com/photo-1546519638-68e109498ffc?auto=format&fit=crop&w=1600&q=80";
 
@@ -87,7 +88,7 @@ export default function CuratedSportsPage() {
       (snap: QuerySnapshot<SessionDoc>) => {
         const rows = snap.docs
           .map((d) => ({ id: d.id, session: d.data() }))
-          .filter((r) => r.session.activityType === "sports");
+          .filter((r) => r.session.activityType === "sports" && isCompleted(r.session));
         setRecent(rows);
         setLoaded(true);
       },
@@ -107,17 +108,21 @@ export default function CuratedSportsPage() {
   }, [profile?.timezone]);
 
   const stats = useMemo(() => {
-    if (!recent) return { wins: 0, losses: 0, draws: 0, totalMin: 0, matchCount: 0 };
+    if (!recent) return { wins: 0, losses: 0, draws: 0, totalMin: 0, minutesThisWeek: 0, matchCount: 0 };
 
     let wins = 0;
     let losses = 0;
     let draws = 0;
     let totalMin = 0;
+    let minutesThisWeek = 0;
     let matchCount = 0;
+    const monday = weekStart(localDate);
 
     for (const row of recent) {
       const s = row.session;
+      if (s.healthKitStatus === "deleted") continue;
       totalMin += s.durationMin ?? 0;
+      if (s.localDate >= monday && s.localDate <= localDate) minutesThisWeek += s.durationMin ?? 0;
 
       if (s.gameType === "match") {
         matchCount += 1;
@@ -127,7 +132,22 @@ export default function CuratedSportsPage() {
       }
     }
 
-    return { wins, losses, draws, totalMin, matchCount };
+    return { wins, losses, draws, totalMin, minutesThisWeek, matchCount };
+  }, [recent, localDate]);
+
+  const sportsGoal = profile?.fitnessGoals?.sportsMinutes;
+
+  const sportTotals = useMemo(() => {
+    const totals = new Map<string, { sessions: number; minutes: number }>();
+    for (const { session } of recent ?? []) {
+      if (session.healthKitStatus === "deleted") continue;
+      const name = session.sportName ?? session.name;
+      const current = totals.get(name) ?? { sessions: 0, minutes: 0 };
+      current.sessions += 1;
+      current.minutes += session.durationMin ?? 0;
+      totals.set(name, current);
+    }
+    return [...totals].sort((a, b) => b[1].minutes - a[1].minutes).slice(0, 5);
   }, [recent]);
 
   const handleLaunchSport = (sportName: string) => {
@@ -137,15 +157,7 @@ export default function CuratedSportsPage() {
 
   return (
     <section className="pb-12 text-neutral-100">
-      <div>
-        <Link
-          href="/fitness"
-          className="inline-flex min-h-9 items-center gap-1.5 text-xs font-semibold text-accent hover:underline"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          Back to Fitness Hub
-        </Link>
-      </div>
+      <FitnessTabs active="sports" />
 
       {error && (
         <div className="mt-3 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300">
@@ -212,6 +224,30 @@ export default function CuratedSportsPage() {
             </div>
           </div>
         </div>
+      </div>
+
+      <section className="mt-5 rounded-lg border border-border bg-panel p-4">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-sm font-semibold">Sports time this week</h2>
+          <p className="text-sm tabular-nums">{stats.minutesThisWeek}{sportsGoal ? ` / ${sportsGoal}` : ""} min</p>
+        </div>
+        <p className="mt-1 text-xs text-muted">{sportsGoal ? `${Math.max(0, sportsGoal - stats.minutesThisWeek)} min to your optional goal.` : "No weekly target set."}</p>
+      </section>
+
+      <div className="mt-6">
+        <h2 className="text-base font-semibold">Time by sport</h2>
+        {sportTotals.length === 0 ? (
+          <p className="mt-2 text-sm text-muted">No sports activity logged yet.</p>
+        ) : (
+          <dl className="mt-3 divide-y divide-border rounded-lg border border-border bg-panel px-4">
+            {sportTotals.map(([name, total]) => (
+              <div key={name} className="flex items-center justify-between gap-3 py-3 text-sm">
+                <dt>{name} <span className="text-muted">· {total.sessions} sessions</span></dt>
+                <dd className="tabular-nums">{total.minutes} min</dd>
+              </div>
+            ))}
+          </dl>
+        )}
       </div>
 
       <div className="mt-6">
@@ -295,6 +331,8 @@ export default function CuratedSportsPage() {
                               : "MATCH"}
                           </span>
                         )}
+                        {session.source === "apple_health" ? <span className="text-[10px] text-muted">Apple Watch</span> : null}
+                        {session.healthKitStatus === "deleted" ? <span className="text-[10px] text-muted">Removed in Health</span> : null}
                       </div>
 
                       <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
@@ -308,6 +346,15 @@ export default function CuratedSportsPage() {
                             </span>
                           </>
                         )}
+                        {session.averageHeartRateBpm ? (
+                          <>
+                            <span>•</span>
+                            <span>{session.averageHeartRateBpm} avg BPM{session.maxHeartRateBpm ? ` · ${session.maxHeartRateBpm} peak` : ""}</span>
+                          </>
+                        ) : null}
+                        {session.averageHeartRateBpm ? (
+                          <><span>•</span><span>{session.averageHeartRateBpm} avg BPM</span></>
+                        ) : null}
                         {session.score && (
                           <>
                             <span>•</span>
@@ -332,6 +379,7 @@ export default function CuratedSportsPage() {
                       </span>
                     </div>
                   )}
+                  <Link href={`/fitness/activity/${id}`} className="text-xs font-medium text-accent hover:underline">Edit details</Link>
                 </div>
               );
             })}

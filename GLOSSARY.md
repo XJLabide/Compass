@@ -68,6 +68,14 @@ _Avoid_: Workout (for one session)
 One planned or completed instance of training, with its own date and logged activity.
 _Avoid_: Training program
 
+**Assigned workout date**:
+The local calendar date a workout session was planned for. It is separate from when the session was actually created or started; date corrections preserve the original assigned date.
+_Avoid_: Start timestamp
+
+**HealthKit workout identity**:
+Apple Health's stable `HKWorkout.uuid` for one imported Watch workout. The HealthKit workout remains its own record and may link to a separate Compass workout session.
+_Avoid_: Merged Compass/Watch workout
+
 **Saved meal**:
 A reusable meal entry containing combined nutrition totals, optionally broken down into ingredient portions.
 _Avoid_: Food favorite (when the saved entry is a full meal)

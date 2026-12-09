@@ -46,7 +46,7 @@ export default function OfflineIndicator() {
       style={{ top: "calc(env(safe-area-inset-top) + 0.5rem)" }}
     >
       <div className="pointer-events-auto rounded-full bg-amber-500/95 px-3 py-1 text-xs font-medium text-white shadow-md ring-1 ring-amber-700/30">
-        Offline — changes will sync when you reconnect
+        Offline — new sets save on this iPhone. Set edits need a connection.
       </div>
     </div>
   );

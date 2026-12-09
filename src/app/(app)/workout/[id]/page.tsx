@@ -2,17 +2,19 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
+  doc,
   onSnapshot,
   serverTimestamp,
-  Timestamp,
+  setDoc,
   updateDoc,
   type FieldValue,
 } from "firebase/firestore";
 
 import { useAuth } from "@/lib/auth/useAuth";
-import { exercisesPath, profilePath, programPath, sessionPath } from "@/lib/db/paths";
+import { useActiveDay } from "@/lib/day/ActiveDayProvider";
+import { exercisesPath, profilePath, programPath, sessionPath, sessionsPath } from "@/lib/db/paths";
 import type {
   Exercise,
   LoggedSet,
@@ -36,9 +38,19 @@ import {
 } from "@/lib/workout/prefill";
 import { finishSession as runPRDetection } from "@/lib/workout/finishSession";
 import { isPastEditWindow } from "@/lib/workout/recovery";
-import { applyProgramSwap } from "@/lib/workout/applyProgramSwap";
+import { applyProgramPlan, programPlansEqual } from "@/lib/workout/applyProgramSwap";
 import { getMasterExercise } from "@/lib/workout/exerciseSubs";
 import { isPlaceholderSet } from "@/lib/workout/placeholderSet";
+import {
+  applySetOperations,
+  deleteSetOnline,
+  readSetOperations,
+  SetConflictError,
+  syncSetOperations,
+  updateSetOnline,
+  writeSetOperations,
+  type SetOperation,
+} from "@/lib/workout/offlineSets";
 import { Calendar, Pencil } from "lucide-react";
 
 /** Format a YYYY-MM-DD string for display, e.g. "May 22, 2026". */
@@ -50,29 +62,6 @@ function formatLocalDate(yyyyMmDd: string): string {
     month: "long",
     day: "numeric",
   });
-}
-
-/** Return today's date as YYYY-MM-DD in local time. */
-function todayLocalDate(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-
-/** Return the date 2 years ago as YYYY-MM-DD. */
-function twoYearsAgoDate(): string {
-  const now = new Date();
-  const y = now.getFullYear() - 2;
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-
-/** Parse a YYYY-MM-DD string and return a Date at local midnight. */
-function parseLocalDateAtMidnight(yyyyMmDd: string): Date {
-  return new Date(`${yyyyMmDd}T00:00:00`);
 }
 
 /**
@@ -103,11 +92,25 @@ function parseLocalDateAtMidnight(yyyyMmDd: string): Date {
  */
 export default function WorkoutSessionPage() {
   const params = useParams<{ id: string }>();
-  const sessionId = params?.id;
+  const searchParams = useSearchParams();
+  const sessionId = params?.id ?? searchParams.get("id") ?? undefined;
   const router = useRouter();
   const { user } = useAuth();
+  const { actualDate } = useActiveDay();
 
-  const [session, setSession] = useState<SessionDoc | null>(null);
+  const [serverSession, setServerSession] = useState<SessionDoc | null>(null);
+  const [pendingSets, setPendingSets] = useState<SetOperation[]>([]);
+  const pendingSetsRef = useRef<SetOperation[]>([]);
+  const [online, setOnline] = useState(true);
+  const [retrySync, setRetrySync] = useState(0);
+  const [syncingSets, setSyncingSets] = useState(false);
+  const [setConflict, setSetConflict] = useState(false);
+  const [setSyncError, setSetSyncError] = useState("");
+  const syncingSetsRef = useRef(false);
+  const session = useMemo(
+    () => serverSession ? { ...serverSession, sets: applySetOperations(serverSession.sets ?? [], pendingSets) } : null,
+    [serverSession, pendingSets],
+  );
   const [program, setProgram] = useState<ProgramDoc | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
 
@@ -127,58 +130,30 @@ export default function WorkoutSessionPage() {
   const [finishing, setFinishing] = useState(false);
   const [finishError, setFinishError] = useState<string | null>(null);
 
-  // Date edit popover state.
-  const [datePopoverOpen, setDatePopoverOpen] = useState(false);
-  const [datePicked, setDatePicked] = useState<string>("");
-  const [dateSaving, setDateSaving] = useState(false);
-  const [dateError, setDateError] = useState<string | null>(null);
-  const datePopoverRef = useRef<HTMLDivElement>(null);
-
-  // Close date popover on outside click.
-  useEffect(() => {
-    if (!datePopoverOpen) return;
-    function handleClick(e: MouseEvent) {
-      if (
-        datePopoverRef.current &&
-        !datePopoverRef.current.contains(e.target as Node)
-      ) {
-        setDatePopoverOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handleClick);
-    return () => document.removeEventListener("mousedown", handleClick);
-  }, [datePopoverOpen]);
-
-  const handleDateEditOpen = useCallback(() => {
-    setDatePicked(session?.localDate ?? todayLocalDate());
-    setDateError(null);
-    setDatePopoverOpen(true);
-  }, [session?.localDate]);
-
-  const handleDateSave = useCallback(async () => {
-    if (!user?.uid || !sessionId || !session || !datePicked) return;
-    setDateSaving(true);
-    setDateError(null);
+  const [dateFixing, setDateFixing] = useState(false);
+  const [dateFixError, setDateFixError] = useState("");
+  const fixDateToToday = useCallback(async () => {
+    if (!user?.uid || !sessionId || !session || isPastEditWindow(session)) return;
+    setDateFixing(true);
+    setDateFixError("");
     try {
-      const newStartedAt = Timestamp.fromDate(parseLocalDateAtMidnight(datePicked));
       await updateDoc(sessionPath(user.uid, sessionId), {
-        localDate: datePicked,
-        startedAt: newStartedAt,
+        originalLocalDate: session.originalLocalDate ?? session.localDate,
+        localDate: actualDate,
         updatedAt: serverTimestamp(),
       });
-      setDatePopoverOpen(false);
-    } catch (err) {
-      setDateError(err instanceof Error ? err.message : "Failed to update date.");
+    } catch (cause) {
+      setDateFixError(cause instanceof Error ? cause.message : "Could not correct this session date.");
     } finally {
-      setDateSaving(false);
+      setDateFixing(false);
     }
-  }, [user?.uid, sessionId, session, datePicked]);
+  }, [user?.uid, sessionId, session, actualDate]);
 
   // Mid-session edit state.
   const [editOpen, setEditOpen] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
-  /** Swap prompts queued by the most recent edit-save. Drained one at a time. */
-  const [swapQueue, setSwapQueue] = useState<PlannedExerciseSwap[]>([]);
+  const [programSaveDraft, setProgramSaveDraft] = useState<{ sessionId: string; sessionName: string; exercises: PlannedExercise[] } | null>(null);
+  const [programSaveError, setProgramSaveError] = useState("");
   const [savingSwap, setSavingSwap] = useState(false);
 
   // ---------------------------------------------------------------------------
@@ -189,7 +164,7 @@ export default function WorkoutSessionPage() {
     const unsub = onSnapshot(
       sessionPath(user.uid, sessionId),
       (snap) => {
-        setSession(snap.data() ?? null);
+        setServerSession(snap.data() ?? null);
         setLoaded(true);
       },
       (err) => {
@@ -199,6 +174,94 @@ export default function WorkoutSessionPage() {
     );
     return () => unsub();
   }, [user?.uid, sessionId]);
+
+  useEffect(() => {
+    if (!user?.uid || !sessionId) return;
+    const stored = readSetOperations(user.uid, sessionId);
+    pendingSetsRef.current = stored;
+    setPendingSets(stored);
+    setOnline(navigator.onLine);
+    const connected = () => { setOnline(true); setRetrySync((value) => value + 1); };
+    const disconnected = () => setOnline(false);
+    window.addEventListener("online", connected);
+    window.addEventListener("offline", disconnected);
+    return () => {
+      window.removeEventListener("online", connected);
+      window.removeEventListener("offline", disconnected);
+    };
+  }, [user?.uid, sessionId]);
+
+  const queueSetOperations = useCallback((operations: SetOperation[]) => {
+    if (!user?.uid || !sessionId) throw new Error("Session not ready.");
+    const next = [...pendingSetsRef.current, ...operations];
+    writeSetOperations(user.uid, sessionId, next);
+    pendingSetsRef.current = next;
+    setPendingSets(next);
+    setSetSyncError("");
+  }, [user?.uid, sessionId]);
+
+  useEffect(() => {
+    if (!user?.uid || !sessionId || !online || setConflict || pendingSets.length === 0 || syncingSetsRef.current) return;
+    const batch = pendingSets;
+    syncingSetsRef.current = true;
+    setSyncingSets(true);
+    syncSetOperations(user.uid, sessionId, batch)
+      .then(() => {
+        setServerSession((current) => current ? {
+          ...current,
+          sets: applySetOperations(current.sets ?? [], batch),
+        } : current);
+        const done = new Set(batch.map((operation) => operation.id));
+        setPendingSets((current) => {
+          const next = current.filter((operation) => !done.has(operation.id));
+          writeSetOperations(user.uid, sessionId, next);
+          pendingSetsRef.current = next;
+          return next;
+        });
+        setSetSyncError("");
+      })
+      .catch((cause) => {
+        if (cause instanceof SetConflictError) setSetConflict(true);
+        else setSetSyncError(cause instanceof Error ? cause.message : "Could not sync sets.");
+      })
+      .finally(() => {
+        syncingSetsRef.current = false;
+        setSyncingSets(false);
+      });
+  }, [user?.uid, sessionId, online, setConflict, pendingSets, retrySync]);
+
+  const recoverPendingSets = useCallback(async () => {
+    if (!user?.uid || !sessionId || !session || pendingSets.length === 0) return;
+    setSyncingSets(true);
+    try {
+      const ref = doc(sessionsPath(user.uid));
+      await setDoc(ref, {
+        localDate: session.localDate,
+        originalLocalDate: session.originalLocalDate ?? session.localDate,
+        name: `Recovered ${session.name}`,
+        activityType: "weight_lifting",
+        source: "compass",
+        programSessionId: session.programSessionId,
+        status: "in_progress",
+        sets: applySetOperations([], pendingSets).map((set, index) => ({ ...set, order: index })),
+        plannedExercises: session.plannedExercises ?? [],
+        date: serverTimestamp(),
+        startedAt: serverTimestamp(),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      writeSetOperations(user.uid, sessionId, []);
+      pendingSetsRef.current = [];
+      setPendingSets([]);
+      router.replace(`/workout/${ref.id}`);
+      setSetConflict(false);
+      setSetSyncError("");
+    } catch (cause) {
+      setSetSyncError(cause instanceof Error ? cause.message : "Could not sync sets.");
+    } finally {
+      setSyncingSets(false);
+    }
+  }, [user?.uid, sessionId, session, pendingSets, router]);
 
   useEffect(() => {
     if (!user?.uid) return;
@@ -281,7 +344,7 @@ export default function WorkoutSessionPage() {
 
     // Prefer the per-session override when present (the user edited this
     // session's plan). Otherwise fall back to the program template.
-    if (session.plannedExercises && session.plannedExercises.length > 0) {
+    if (Array.isArray(session.plannedExercises)) {
       const inOrder = [...session.plannedExercises].sort(
         (a, b) => a.order - b.order,
       );
@@ -381,21 +444,16 @@ export default function WorkoutSessionPage() {
       // all of them in a single immutable replacement so the write is atomic
       // and onSnapshot fires once with the final state.
       const newSets: LoggedSet[] = Array.from({ length: count }, (_, i) => ({
+        clientId: crypto.randomUUID(),
         exerciseId: input.exerciseId,
         weightKg: input.weightKg,
         reps: input.reps,
         order: baseOrder + i,
         ...(typeof input.rpe === "number" ? { rpe: input.rpe } : {}),
       }));
-      const nextSets: LoggedSet[] = [...existing, ...newSets];
-
-      const patch: { sets: LoggedSet[]; updatedAt: FieldValue } = {
-        sets: nextSets,
-        updatedAt: serverTimestamp(),
-      };
-      await updateDoc(sessionPath(user.uid, sessionId), patch);
+      queueSetOperations(newSets.map((set) => ({ id: set.clientId!, kind: "add", set })));
     },
-    [user?.uid, sessionId, session],
+    [user?.uid, sessionId, session, queueSetOperations],
   );
 
   // ---------------------------------------------------------------------------
@@ -410,25 +468,20 @@ export default function WorkoutSessionPage() {
         throw new Error("Session not ready.");
       }
       const existing = session.sets ?? [];
-      const nextSets: LoggedSet[] = existing.map((s) =>
-        s.order === setOrder
-          ? {
-              ...s,
-              weightKg: updates.weightKg,
-              reps: updates.reps,
-              ...(typeof updates.rpe === "number"
-                ? { rpe: updates.rpe }
-                : { rpe: undefined }),
-            }
-          : s,
-      );
-      const patch: { sets: LoggedSet[]; updatedAt: FieldValue } = {
-        sets: nextSets,
-        updatedAt: serverTimestamp(),
+      const before = existing.find((set) => set.order === setOrder);
+      if (!before) throw new Error("Set not found.");
+      if (!navigator.onLine) throw new Error("Connect to the internet to edit a set. New set logging still works offline.");
+      if (pendingSets.some((operation) => operation.set.clientId === before.clientId)) throw new Error("This set is waiting to sync. You can edit it after sync finishes.");
+      const { rpe: _previousRpe, ...withoutRpe } = before;
+      const set: LoggedSet = {
+        ...withoutRpe,
+        weightKg: updates.weightKg,
+        reps: updates.reps,
+        ...(typeof updates.rpe === "number" ? { rpe: updates.rpe } : {}),
       };
-      await updateDoc(sessionPath(user.uid, sessionId), patch);
+      await updateSetOnline(user.uid, sessionId, before, set);
     },
-    [user?.uid, sessionId, session],
+    [user?.uid, sessionId, session, pendingSets],
   );
 
   // ---------------------------------------------------------------------------
@@ -439,15 +492,11 @@ export default function WorkoutSessionPage() {
       if (!user?.uid || !sessionId || !session) {
         throw new Error("Session not ready.");
       }
+      if (!navigator.onLine) throw new Error("Connect to the internet to remove a set. New set logging still works offline.");
       const existing = session.sets ?? [];
-      const nextSets: LoggedSet[] = existing.filter(
-        (s) => s.order !== setOrder,
-      );
-      const patch: { sets: LoggedSet[]; updatedAt: FieldValue } = {
-        sets: nextSets,
-        updatedAt: serverTimestamp(),
-      };
-      await updateDoc(sessionPath(user.uid, sessionId), patch);
+      const before = existing.find((set) => set.order === setOrder);
+      if (!before) throw new Error("Set not found.");
+      await deleteSetOnline(user.uid, sessionId, before);
     },
     [user?.uid, sessionId, session],
   );
@@ -484,19 +533,16 @@ export default function WorkoutSessionPage() {
       const nextOrder =
         existing.reduce((max, s) => Math.max(max, s.order), -1) + 1;
       const anchor: LoggedSet = {
+        clientId: crypto.randomUUID(),
         exerciseId: input.exerciseId,
         weightKg: 0,
         reps: 0,
         order: nextOrder,
         placeholder: true,
       };
-      const patch: { sets: LoggedSet[]; updatedAt: FieldValue } = {
-        sets: [...existing, anchor],
-        updatedAt: serverTimestamp(),
-      };
-      await updateDoc(sessionPath(user.uid, sessionId), patch);
+      queueSetOperations([{ id: anchor.clientId!, kind: "add", set: anchor }]);
     },
-    [user?.uid, sessionId, session, program],
+    [user?.uid, sessionId, session, program, queueSetOperations],
   );
 
   // ---------------------------------------------------------------------------
@@ -508,6 +554,10 @@ export default function WorkoutSessionPage() {
   const handleFinish = useCallback(async () => {
     if (!user?.uid || !sessionId || !session) return;
     if (finishing) return;
+    if (pendingSets.length > 0) {
+      setFinishError("Sync your pending sets before finishing this session.");
+      return;
+    }
     setFinishing(true);
     setFinishError(null);
     try {
@@ -552,7 +602,7 @@ export default function WorkoutSessionPage() {
       setFinishError(message);
       setFinishing(false);
     }
-  }, [user?.uid, sessionId, session, finishing, router]);
+  }, [user?.uid, sessionId, session, finishing, router, pendingSets.length]);
 
   // ---------------------------------------------------------------------------
   // Mid-session edit handlers.
@@ -567,7 +617,7 @@ export default function WorkoutSessionPage() {
   }, [session?.sets]);
 
   const handleEditSave = useCallback(
-    async (next: PlannedExercise[], swaps: PlannedExerciseSwap[]) => {
+    async (next: PlannedExercise[], _swaps: PlannedExerciseSwap[]) => {
       if (!user?.uid || !sessionId) return;
       setEditError(null);
       try {
@@ -578,53 +628,49 @@ export default function WorkoutSessionPage() {
           };
         await updateDoc(sessionPath(user.uid, sessionId), patch);
         setEditOpen(false);
-        if (swaps.length > 0) setSwapQueue(swaps);
+        setProgramSaveError("");
+        const original = session?.programSessionId
+          ? program?.sessions.find((item) => item.id === session.programSessionId)
+          : null;
+        if (original && !programPlansEqual(next, original.exercises)) {
+          setProgramSaveDraft({ sessionId: original.id, sessionName: original.name, exercises: next });
+        }
       } catch (err) {
         const message =
           err instanceof Error ? err.message : "Failed to save edits.";
         setEditError(message);
       }
     },
-    [user?.uid, sessionId],
+    [user?.uid, sessionId, session, program],
   );
 
   const handleSwapYes = useCallback(async () => {
-    if (!user?.uid || !program || swapQueue.length === 0) return;
-    const [head, ...rest] = swapQueue;
+    if (!user?.uid || !program || !programSaveDraft) return;
     setSavingSwap(true);
     try {
-      await applyProgramSwap({
+      await applyProgramPlan({
         uid: user.uid,
         program,
-        sessionId: head.sessionId,
-        sessionName: head.sessionName,
-        fromId: head.fromId,
-        toId: head.toId,
+        sessionId: programSaveDraft.sessionId,
+        exercises: programSaveDraft.exercises,
       });
+      setProgramSaveDraft(null);
+      setProgramSaveError("");
     } catch (err) {
-      // eslint-disable-next-line no-console
-      console.warn("Save swap to program failed:", err);
+      setProgramSaveError(err instanceof Error ? err.message : "Could not save this plan to your program.");
     } finally {
       setSavingSwap(false);
-      setSwapQueue(rest);
     }
-  }, [user?.uid, program, swapQueue]);
+  }, [user?.uid, program, programSaveDraft]);
 
   const handleSwapNo = useCallback(() => {
-    setSwapQueue((q) => q.slice(1));
+    setProgramSaveDraft(null);
+    setProgramSaveError("");
   }, []);
-
-  const activeSwap = swapQueue[0] ?? null;
-  const swapFromName = activeSwap
-    ? getMasterExercise(activeSwap.fromId)?.name ?? activeSwap.fromId
-    : "";
-  const swapToName = activeSwap
-    ? getMasterExercise(activeSwap.toId)?.name ?? activeSwap.toId
-    : "";
 
   // Initial planned list for the dialog: prefer override, else program template.
   const editInitial: PlannedExercise[] = useMemo(() => {
-    if (session?.plannedExercises && session.plannedExercises.length > 0) {
+    if (Array.isArray(session?.plannedExercises)) {
       return [...session.plannedExercises].sort((a, b) => a.order - b.order);
     }
     if (session?.programSessionId && program) {
@@ -684,54 +730,24 @@ export default function WorkoutSessionPage() {
         </div>
       </div>
       <p className="mt-1 flex items-center gap-1 text-xs text-muted">
-        {/* Tappable date with popover */}
-        <span className="relative" ref={datePopoverRef}>
-          <button
-            type="button"
-            onClick={handleDateEditOpen}
-            className="inline-flex items-center gap-1 rounded hover:text-neutral-200 transition-colors"
-            aria-label="Edit session date"
-          >
-            <Calendar aria-hidden="true" className="h-3 w-3 shrink-0" />
-            {session?.localDate ? formatLocalDate(session.localDate) : "—"}
-          </button>
-          {datePopoverOpen ? (
-            <div className="absolute left-0 top-full z-50 mt-1 w-64 rounded-lg border border-border bg-neutral-900 p-3 shadow-lg">
-              <p className="mb-2 text-[11px] font-medium text-neutral-300">Edit session date</p>
-              <input
-                type="date"
-                value={datePicked}
-                min={twoYearsAgoDate()}
-                max={todayLocalDate()}
-                onChange={(e) => setDatePicked(e.target.value)}
-                className="w-full rounded-md border border-border bg-neutral-800 px-2 py-1.5 text-xs text-neutral-100 focus:outline-none focus:ring-1 focus:ring-accent"
-              />
-              {dateError ? (
-                <p className="mt-1.5 text-[11px] text-red-400">{dateError}</p>
-              ) : null}
-              <div className="mt-2.5 flex gap-2">
-                <button
-                  type="button"
-                  onClick={handleDateSave}
-                  disabled={dateSaving || !datePicked}
-                  className="flex-1 rounded-md bg-accent2 px-2 py-1.5 text-[11px] font-semibold text-neutral-900 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {dateSaving ? "Saving…" : "Save"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDatePopoverOpen(false)}
-                  className="flex-1 rounded-md border border-border bg-neutral-800 px-2 py-1.5 text-[11px] font-medium text-neutral-300 transition hover:bg-neutral-700"
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
-          ) : null}
+        <span className="inline-flex items-center gap-1">
+          <Calendar aria-hidden="true" className="h-3 w-3 shrink-0" />
+          {session?.localDate ? formatLocalDate(session.localDate) : "—"}
         </span>
         <span aria-hidden="true"> · </span>
         {totalSets} {totalSets === 1 ? "set" : "sets"} logged
       </p>
+      {session?.source === "apple_health" ? <p className="mt-1 text-xs text-muted">Imported from Apple Watch</p> : null}
+      {session?.healthKitStatus === "deleted" ? <p role="status" className="mt-2 rounded-md border border-border bg-panel px-3 py-2 text-sm text-muted">Removed from Apple Health. This Compass record and its set history are preserved.</p> : null}
+      {session?.originalLocalDate && session.originalLocalDate !== session.localDate ? (
+        <p className="mt-1 text-xs text-muted">Originally planned for {formatLocalDate(session.originalLocalDate)}</p>
+      ) : null}
+      {session?.status === "completed" && session.localDate !== actualDate && !isLocked ? (
+        <button type="button" onClick={() => void fixDateToToday()} disabled={dateFixing} className="mt-2 min-h-11 text-xs font-medium text-accent hover:underline disabled:opacity-50">
+          {dateFixing ? "Updating date…" : `Fix date to ${formatLocalDate(actualDate)}`}
+        </button>
+      ) : null}
+      {dateFixError ? <p role="alert" className="mt-1 text-xs text-red-300">{dateFixError}</p> : null}
 
       {error ? (
         <div
@@ -750,6 +766,23 @@ export default function WorkoutSessionPage() {
           className="mt-4 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-300"
         >
           {editError}
+        </div>
+      ) : null}
+
+      {pendingSets.length > 0 ? (
+        <div role="status" aria-live="polite" className="mt-4 rounded-lg border border-border bg-panel p-3 text-sm">
+          <p className="font-medium">
+            {setConflict ? "This workout finished elsewhere; your sets are still saved on this iPhone" : syncingSets ? "Syncing sets…" : online ? "Sets saved on this iPhone; waiting to sync" : "Offline — sets saved on this iPhone"}
+          </p>
+          <p className="mt-1 text-xs text-muted">{pendingSets.length} new {pendingSets.length === 1 ? "set" : "sets"} waiting to sync</p>
+          {setSyncError ? <p className="mt-2 text-xs text-red-300">{setSyncError}</p> : null}
+          {setConflict ? (
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button type="button" onClick={() => void recoverPendingSets()} disabled={syncingSets} className="min-h-11 rounded-md bg-accent px-3 text-xs font-semibold text-neutral-950 disabled:opacity-50">Save pending sets as a new workout</button>
+            </div>
+          ) : online && !syncingSets ? (
+            <button type="button" onClick={() => setRetrySync((value) => value + 1)} className="mt-2 min-h-11 text-xs font-medium text-accent">Retry sync</button>
+          ) : null}
         </div>
       ) : null}
 
@@ -864,10 +897,12 @@ export default function WorkoutSessionPage() {
 
       {/* Save-swap-to-program prompt */}
       <SaveSwapPrompt
-        open={!!activeSwap}
-        fromName={swapFromName}
-        toName={swapToName}
-        sessionName={activeSwap?.sessionName ?? ""}
+        open={!!programSaveDraft}
+        planChanges
+        fromName=""
+        toName=""
+        sessionName={programSaveDraft?.sessionName ?? ""}
+        error={programSaveError}
         busy={savingSwap}
         onYes={handleSwapYes}
         onNo={handleSwapNo}

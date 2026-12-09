@@ -9,7 +9,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import { serverTimestamp, setDoc, type PartialWithFieldValue } from "firebase/firestore";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   Activity,
   ArrowLeft,
@@ -130,6 +130,7 @@ export default function OnboardingWizard() {
   const { user } = useAuth();
   const { profile, profileLoaded } = useUserData();
   const router = useRouter();
+  const pathname = usePathname();
   const {
     step,
     setStep,
@@ -164,8 +165,10 @@ export default function OnboardingWizard() {
 
   const profileSetupComplete = profile?.onboarded === true;
   const nutritionSetupComplete = profile?.nutritionSetupComplete === true;
+  const nutritionRoute = pathname === "/nutrition" || pathname.startsWith("/nutrition/");
   const flowComplete =
     completed ||
+    (profileSetupComplete && !nutritionRoute) ||
     (profileSetupComplete && nutritionSetupComplete && !saving && !error);
   const shouldShow =
     initialized &&
@@ -296,7 +299,7 @@ export default function OnboardingWizard() {
     }
   };
 
-  if (!profileLoaded || !user || !profile || !initialized || flowComplete) return null;
+  if (!shouldShow) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 sm:p-5">

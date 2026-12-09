@@ -28,6 +28,7 @@ const SPORTS_CATEGORIES = [
   { label: "Volleyball", emoji: "🏐" },
   { label: "Martial Arts", emoji: "🥊" },
   { label: "General Sports", emoji: "⚡" },
+  { label: "Other", emoji: "" },
 ];
 
 function withoutUndefined<T extends Record<string, unknown>>(value: T): T {
@@ -45,8 +46,9 @@ export default function SportsLoggerModal({
   useBodyScrollLock(open);
 
   const { user } = useAuth();
-  const { activeDate, hasActiveDay } = useActiveDay();
+  const { actualDate } = useActiveDay();
   const [selectedSport, setSelectedSport] = useState(initialSport);
+  const [customSport, setCustomSport] = useState("");
   const [gameType, setGameType] = useState<"casual" | "match">("casual");
   const [matchOutcome, setMatchOutcome] = useState<MatchOutcome>("win");
   const [score, setScore] = useState("");
@@ -54,6 +56,8 @@ export default function SportsLoggerModal({
   const [durationMinStr, setDurationMinStr] = useState("60");
   const [intensity, setIntensity] = useState<"low" | "moderate" | "high">("moderate");
   const [caloriesStr, setCaloriesStr] = useState("");
+  const [averageHeartRate, setAverageHeartRate] = useState("");
+  const [maxHeartRate, setMaxHeartRate] = useState("");
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -70,11 +74,12 @@ export default function SportsLoggerModal({
       setError("You need to be signed in before logging a sports activity.");
       return;
     }
-    if (!hasActiveDay) {
-      setError("Start your day before logging a sports activity.");
+    const durMin = parseFloat(durationMinStr) || 0;
+    const sportName = selectedSport === "Other" ? customSport.trim() : selectedSport;
+    if (!sportName || sportName.length > 80) {
+      setError("Enter a sport name up to 80 characters.");
       return;
     }
-    const durMin = parseFloat(durationMinStr) || 0;
     if (durMin <= 0) {
       setError("Please enter a valid workout duration.");
       return;
@@ -85,12 +90,21 @@ export default function SportsLoggerModal({
 
     try {
       const cals = parseFloat(caloriesStr) || undefined;
+      const averageBpm = averageHeartRate ? Number(averageHeartRate) : undefined;
+      const maxBpm = maxHeartRate ? Number(maxHeartRate) : undefined;
+      if ((averageBpm !== undefined && (!Number.isInteger(averageBpm) || averageBpm < 30 || averageBpm > 250)) ||
+        (maxBpm !== undefined && (!Number.isInteger(maxBpm) || maxBpm < 30 || maxBpm > 250)) ||
+        (averageBpm !== undefined && maxBpm !== undefined && maxBpm < averageBpm)) {
+        throw new Error("Enter valid heart rates between 30 and 250 BPM.");
+      }
 
       const payload = withoutUndefined<Partial<SessionDoc>>({
-        localDate: activeDate,
-        name: selectedSport,
+        localDate: actualDate,
+        originalLocalDate: actualDate,
+        name: sportName,
+        source: "compass",
         activityType: "sports",
-        sportName: selectedSport,
+        sportName,
         gameType: gameType,
         matchOutcome: gameType === "match" ? matchOutcome : "none",
         score: gameType === "match" && score.trim() ? score.trim() : undefined,
@@ -100,6 +114,8 @@ export default function SportsLoggerModal({
         sets: [],
         durationMin: Math.round(durMin),
         caloriesBurned: cals,
+        averageHeartRateBpm: averageBpm,
+        maxHeartRateBpm: maxBpm,
         notes: notes.trim() || undefined,
         date: serverTimestamp() as unknown as SessionDoc["date"],
         startedAt: serverTimestamp() as unknown as SessionDoc["startedAt"],
@@ -141,6 +157,7 @@ export default function SportsLoggerModal({
               <p className="text-xs text-muted">Games, matches & team sports</p>
             </div>
           </div>
+
           <button
             type="button"
             onClick={onClose}
@@ -182,6 +199,12 @@ export default function SportsLoggerModal({
               })}
             </div>
           </div>
+
+          {selectedSport === "Other" ? (
+            <label className="block text-xs font-medium text-muted">Sport name
+              <input type="text" maxLength={80} value={customSport} onChange={(event) => setCustomSport(event.target.value)} className="mt-1 block h-11 w-full rounded-lg border border-border bg-neutral-900 px-3 text-sm text-neutral-100" />
+            </label>
+          ) : null}
 
           {/* Game Type Switcher */}
           <div>
@@ -363,6 +386,15 @@ export default function SportsLoggerModal({
             />
           </div>
 
+          <div className="grid grid-cols-2 gap-3">
+            <label className="text-xs font-medium text-muted">Average BPM (optional)
+              <input type="number" min="30" max="250" step="1" inputMode="numeric" value={averageHeartRate} onChange={(event) => setAverageHeartRate(event.target.value)} className="mt-1 block h-11 w-full rounded-lg border border-border bg-neutral-900 px-3 text-sm text-neutral-100" />
+            </label>
+            <label className="text-xs font-medium text-muted">Peak BPM (optional)
+              <input type="number" min="30" max="250" step="1" inputMode="numeric" value={maxHeartRate} onChange={(event) => setMaxHeartRate(event.target.value)} className="mt-1 block h-11 w-full rounded-lg border border-border bg-neutral-900 px-3 text-sm text-neutral-100" />
+            </label>
+          </div>
+
           <div>
             <label
               htmlFor="sports-notes"
@@ -380,16 +412,6 @@ export default function SportsLoggerModal({
             />
           </div>
 
-          {!hasActiveDay ? (
-            <div
-              role="alert"
-              aria-live="polite"
-              className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200"
-            >
-              Start your day before logging a sports activity.
-            </div>
-          ) : null}
-
           <div className="mt-2 flex items-center justify-end gap-2.5">
             <button
               type="button"
@@ -400,7 +422,7 @@ export default function SportsLoggerModal({
             </button>
             <button
               type="submit"
-              disabled={submitting || !hasActiveDay}
+              disabled={submitting}
               className="inline-flex h-10 items-center justify-center rounded-xl bg-purple-500 px-5 text-xs font-semibold text-neutral-950 transition-all hover:bg-purple-400 disabled:opacity-50"
             >
               {submitting ? "Logging..." : "Log Sport Activity"}

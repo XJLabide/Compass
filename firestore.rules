@@ -56,6 +56,20 @@ service cloud.firestore {
       // sets must be a list; per-set validation handled at write time on client.
       // We at least require it to be a list and the metadata to be well-shaped.
       return data.localDate is string
+        && (!('originalLocalDate' in data) || data.originalLocalDate is string)
+        && (!('healthKitWorkoutUUID' in data) || data.healthKitWorkoutUUID is string)
+        && (!('source' in data) || data.source in ['compass', 'apple_health'])
+        && (!('linkedSessionId' in data) || data.linkedSessionId is string)
+        && (!('linkedHealthKitWorkoutUUID' in data) || data.linkedHealthKitWorkoutUUID is string)
+        && (!('healthKitStatus' in data) || data.healthKitStatus in ['available', 'deleted'])
+        && (!('healthKitDeletedAt' in data) || data.healthKitDeletedAt is timestamp)
+        && (!('healthKitActivityOverride' in data) || data.healthKitActivityOverride is bool)
+        && (!('healthKitSourceBundleIdentifier' in data) || data.healthKitSourceBundleIdentifier is string)
+        && (!('healthKitSourceName' in data) || data.healthKitSourceName is string)
+        && (!('healthKitSourceProductType' in data) || data.healthKitSourceProductType is string)
+        && (!('healthKitActivityTypeRaw' in data) || data.healthKitActivityTypeRaw is string)
+        && (!('healthKitLinkStatus' in data) || data.healthKitLinkStatus in ['unlinked', 'needs_review', 'linked', 'separate'])
+        && (!('healthKitLinkCandidates' in data) || (data.healthKitLinkCandidates is list && data.healthKitLinkCandidates.size() <= 20))
         && data.name is string
         && data.sets is list
         && (!('plannedExercises' in data) || data.plannedExercises is list)
@@ -72,7 +86,9 @@ service cloud.firestore {
         && (!('score' in data) || data.score is string)
         && (!('opponent' in data) || data.opponent is string)
         && (!('intensity' in data) || data.intensity in ['low', 'moderate', 'high'])
-        && (!('caloriesBurned' in data) || (data.caloriesBurned is number && data.caloriesBurned >= 0));
+        && (!('caloriesBurned' in data) || (data.caloriesBurned is number && data.caloriesBurned >= 0))
+        && isIntOpt(data, 'averageHeartRateBpm', 30, 250)
+        && isIntOpt(data, 'maxHeartRateBpm', 30, 250);
     }
 
 
@@ -95,6 +111,12 @@ service cloud.firestore {
         && data.timezone is string
         && (!('currency' in data) || (data.currency is string && data.currency.size() == 3))
         && (!('budgets' in data) || data.budgets is map)
+        && (!('fitnessGoals' in data) || (
+          data.fitnessGoals is map
+          && isIntOpt(data.fitnessGoals, 'strengthSessions', 1, 14)
+          && isNumOpt(data.fitnessGoals, 'runningKm', 0.1, 1000)
+          && isIntOpt(data.fitnessGoals, 'sportsMinutes', 1, 10080)
+        ))
         && (!('customCategories' in data) || (data.customCategories is list && data.customCategories.size() <= 50))
         && (!('onboarded' in data) || data.onboarded is bool)
         && (!('notificationsEnabled' in data) || data.notificationsEnabled is bool)
