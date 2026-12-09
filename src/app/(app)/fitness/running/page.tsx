@@ -13,7 +13,7 @@ import { useAuth } from "@/lib/auth/useAuth";
 import { profilePath, sessionsPath } from "@/lib/db/paths";
 import type { Profile, RunType, SessionDoc } from "@/lib/db/types";
 import { computeLocalDate } from "@/lib/workout/scheduling";
-import { fourWeekTrend, isCompleted, weekStart } from "@/lib/fitness/overview";
+import { fitnessSummaryRows, fourWeekTrend, isCompleted, weekStart } from "@/lib/fitness/overview";
 import {
   Navigation,
   Flame,
@@ -143,11 +143,11 @@ export default function CuratedRunningPage() {
     let weeklyKm = 0;
     let longestKm = 0;
     let fastestPaceMin = Infinity;
-    const totalRuns = recent.filter(({ session }) => session.healthKitStatus !== "deleted").length;
+    const summary = fitnessSummaryRows(recent.filter(({ session }) => session.healthKitStatus !== "deleted"));
+    const totalRuns = summary.length;
 
-    for (const row of recent) {
+    for (const row of summary) {
       const s = row.session;
-      if (s.healthKitStatus === "deleted") continue;
 
       const dist = s.distanceKm ?? 0;
       if (dist > longestKm) longestKm = dist;
@@ -181,7 +181,7 @@ export default function CuratedRunningPage() {
   };
 
   const weeklyGoalKm = profile?.fitnessGoals?.runningKm ?? null;
-  const distanceTrend = useMemo(() => fourWeekTrend(recent ?? [], localDate), [recent, localDate]);
+  const distanceTrend = useMemo(() => fourWeekTrend(fitnessSummaryRows(recent ?? []), localDate), [recent, localDate]);
   const weeklyProgress = weeklyGoalKm
     ? Math.min(100, Math.round((analytics.weeklyKm / weeklyGoalKm) * 100))
     : 0;
@@ -346,7 +346,7 @@ export default function CuratedRunningPage() {
                           {session.distanceKm} km
                         </span>
                       )}
-                      {session.source === "apple_health" ? <span className="text-[10px] text-muted">Apple Watch</span> : null}
+                      {session.source === "apple_health" || session.linkedHealthKitWorkoutUUID ? <span className="text-[10px] text-muted">{session.source === "apple_health" ? (session.healthKitLinkStatus === "needs_review" ? "Apple Watch · link needed" : "Apple Watch") : "Apple Watch linked"}</span> : null}
                       {session.healthKitStatus === "deleted" ? <span className="text-[10px] text-muted">Removed in Health</span> : null}
                     </div>
                     <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">

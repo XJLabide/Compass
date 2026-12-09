@@ -13,7 +13,7 @@ import { useAuth } from "@/lib/auth/useAuth";
 import { profilePath, sessionsPath } from "@/lib/db/paths";
 import type { Profile, SessionDoc } from "@/lib/db/types";
 import { computeLocalDate } from "@/lib/workout/scheduling";
-import { isCompleted, weekStart } from "@/lib/fitness/overview";
+import { fitnessSummaryRows, isCompleted, weekStart } from "@/lib/fitness/overview";
 import {
   Trophy,
   Flame,
@@ -118,7 +118,7 @@ export default function CuratedSportsPage() {
     let matchCount = 0;
     const monday = weekStart(localDate);
 
-    for (const row of recent) {
+    for (const row of fitnessSummaryRows(recent)) {
       const s = row.session;
       if (s.healthKitStatus === "deleted") continue;
       totalMin += s.durationMin ?? 0;
@@ -139,7 +139,7 @@ export default function CuratedSportsPage() {
 
   const sportTotals = useMemo(() => {
     const totals = new Map<string, { sessions: number; minutes: number }>();
-    for (const { session } of recent ?? []) {
+    for (const { session } of fitnessSummaryRows(recent ?? [])) {
       if (session.healthKitStatus === "deleted") continue;
       const name = session.sportName ?? session.name;
       const current = totals.get(name) ?? { sessions: 0, minutes: 0 };
@@ -331,7 +331,7 @@ export default function CuratedSportsPage() {
                               : "MATCH"}
                           </span>
                         )}
-                        {session.source === "apple_health" ? <span className="text-[10px] text-muted">Apple Watch</span> : null}
+                      {session.source === "apple_health" || session.linkedHealthKitWorkoutUUID ? <span className="text-[10px] text-muted">{session.source === "apple_health" ? (session.healthKitLinkStatus === "needs_review" ? "Apple Watch · link needed" : "Apple Watch") : "Apple Watch linked"}</span> : null}
                         {session.healthKitStatus === "deleted" ? <span className="text-[10px] text-muted">Removed in Health</span> : null}
                       </div>
 

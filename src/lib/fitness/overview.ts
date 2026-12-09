@@ -50,12 +50,73 @@ export function completedRows(rows: FitnessSessionRow[]): FitnessSessionRow[] {
   return rows.filter(({ session }) => isCompleted(session));
 }
 
+/**
+ * Keeps linked Watch and Compass records distinct in Firestore while treating
+ * a matched pair as one completed activity in summaries.
+ */
+export function fitnessSummaryRows(rows: FitnessSessionRow[]): FitnessSessionRow[] {
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const consumed = new Set<string>();
+  const result: FitnessSessionRow[] = [];
+
+  for (const healthRow of rows) {
+    const health = healthRow.session;
+    if (
+      health.source !== "apple_health"
+      || health.healthKitStatus === "deleted"
+      || health.healthKitLinkStatus !== "linked"
+      || !health.linkedSessionId
+    ) continue;
+    const manual = byId.get(health.linkedSessionId);
+    if (!manual || manual.session.source === "apple_health") continue;
+    if (
+      manual.session.linkedHealthKitWorkoutUUID
+      && manual.session.linkedHealthKitWorkoutUUID !== health.healthKitWorkoutUUID
+    ) continue;
+    if (consumed.has(manual.id)) continue;
+
+    consumed.add(manual.id);
+    consumed.add(healthRow.id);
+    const manualCompleted = isCompleted(manual.session);
+    const primary = manualCompleted ? manual : healthRow;
+    result.push({
+      id: primary.id,
+      session: {
+        ...primary.session,
+        sets: manual.session.sets ?? primary.session.sets,
+        durationMin: manual.session.durationMin ?? health.durationMin,
+        durationSeconds: manual.session.durationSeconds ?? health.durationSeconds,
+        distanceKm: manual.session.distanceKm ?? health.distanceKm,
+        paceMinPerKm: manual.session.paceMinPerKm ?? health.paceMinPerKm,
+        caloriesBurned: manual.session.caloriesBurned ?? health.caloriesBurned,
+        averageHeartRateBpm: manual.session.averageHeartRateBpm ?? health.averageHeartRateBpm,
+        minHeartRateBpm: manual.session.minHeartRateBpm ?? health.minHeartRateBpm,
+        maxHeartRateBpm: manual.session.maxHeartRateBpm ?? health.maxHeartRateBpm,
+        linkedHealthKitWorkoutUUID: health.healthKitWorkoutUUID,
+        healthKitSourceName: health.healthKitSourceName,
+        healthKitSourceBundleIdentifier: health.healthKitSourceBundleIdentifier,
+        healthKitSourceProductType: health.healthKitSourceProductType,
+      },
+    });
+  }
+
+  for (const row of rows) {
+    if (consumed.has(row.id)) continue;
+    if (row.session.source === "apple_health" && row.session.healthKitLinkStatus === "needs_review") continue;
+    result.push(row);
+  }
+  return result;
+}
+
 export function weekDays(
   rows: FitnessSessionRow[],
   today: string,
   program: ProgramDoc | null,
 ): FitnessWeekDay[] {
   const monday = parseLocalDate(weekStart(today));
+  const completedSummaryRows = fitnessSummaryRows(
+    rows.filter(({ session }) => session.healthKitStatus !== "deleted"),
+  );
   return Array.from({ length: 7 }, (_, index) => {
     const date = new Date(monday.getTime() + index * DAY_MS);
     const key = formatLocalDate(date);
@@ -74,7 +135,7 @@ export function weekDays(
     return {
       date: key,
       day: new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" }).format(date),
-      completed: completedRows(dayRows.filter(({ session }) => session.healthKitStatus !== "deleted")),
+      completed: completedRows(completedSummaryRows.filter(({ session }) => session.localDate === key)),
       inProgress: dayRows.filter(({ session }) => session.status === "in_progress"),
       plannedName: plannedSession?.name ?? null,
       plannedSessionId: plannedSession?.id ?? null,
@@ -92,7 +153,7 @@ export function weekTotals(rows: FitnessSessionRow[], start: string): FitnessWee
     running: 0,
     sports: 0,
   };
-  for (const { session } of rows) {
+  for (const { session } of fitnessSummaryRows(rows)) {
     if (!isCompleted(session) || session.healthKitStatus === "deleted" || session.localDate < start || session.localDate >= end) continue;
     totals.sessions += 1;
     totals.activeMinutes += session.durationMin ?? 0;

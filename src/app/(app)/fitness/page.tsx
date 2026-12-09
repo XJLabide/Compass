@@ -526,7 +526,7 @@ export default function FitnessPage() {
                         >
                           {isRun ? "Run" : isSports ? "Sports" : "Strength"}
                         </span>
-                        {session.source === "apple_health" ? <span className="text-[10px] text-muted">Apple Watch</span> : null}
+                        {session.source === "apple_health" || session.linkedHealthKitWorkoutUUID ? <span className="text-[10px] text-muted">{session.source === "apple_health" ? (session.healthKitLinkStatus === "needs_review" ? "Apple Watch · link needed" : "Apple Watch") : "Apple Watch linked"}</span> : null}
                         {session.healthKitStatus === "deleted" ? <span className="text-[10px] text-muted">Removed in Health</span> : null}
                       </div>
                       <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
@@ -559,7 +559,7 @@ export default function FitnessPage() {
                     </div>
                   )}
                   <Link
-                    href={isRun || isSports ? `/fitness/activity/${id}` : `/workout/${id}`}
+                    href={session.source === "apple_health" || isRun || isSports ? `/fitness/activity/${id}` : `/workout/${id}`}
                     className="text-xs font-medium text-accent hover:underline"
                   >
                     View details

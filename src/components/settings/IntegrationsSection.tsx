@@ -1,9 +1,10 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { CalendarDays, GraduationCap, Trophy, type LucideIcon } from "lucide-react";
+import { CalendarDays, GraduationCap, HeartPulse, Trophy, type LucideIcon } from "lucide-react";
 
 import GoogleCalendarIntegrationSection from "@/components/settings/GoogleCalendarIntegrationSection";
+import ConduitHealthIntegrationSection from "@/components/settings/ConduitHealthIntegrationSection";
 
 type IntegrationShell = {
   id: string;
@@ -15,6 +16,14 @@ type IntegrationShell = {
 };
 
 const integrations: IntegrationShell[] = [
+  {
+    id: "conduit-health-sync",
+    name: "Apple Health via Conduit",
+    description: "Import Apple Watch workouts through a private webhook.",
+    state: "available",
+    icon: HeartPulse,
+    panel: <ConduitHealthIntegrationSection />,
+  },
   {
     id: "google-calendar",
     name: "Google Calendar",

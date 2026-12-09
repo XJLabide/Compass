@@ -355,6 +355,11 @@ export type FitnessActivityType = "weight_lifting" | "running" | "sports";
 export type RunType = "easy" | "tempo" | "intervals" | "long_run" | "general";
 export type MatchOutcome = "win" | "loss" | "draw" | "none";
 
+export interface RunSplit {
+  index: number;
+  durationSeconds: number;
+}
+
 export interface SessionDoc {
   /** Client-computed `YYYY-MM-DD` in user tz. */
   localDate: LocalDate;
@@ -370,12 +375,20 @@ export interface SessionDoc {
   healthKitStatus?: "available" | "deleted";
   healthKitDeletedAt?: Timestamp;
   healthKitActivityOverride?: boolean;
+  healthKitNameOverride?: boolean;
+  healthKitDateOverride?: boolean;
   healthKitSourceBundleIdentifier?: string;
   healthKitSourceName?: string;
   healthKitSourceProductType?: string;
   healthKitActivityTypeRaw?: string;
   healthKitLinkStatus?: "unlinked" | "needs_review" | "linked" | "separate";
   healthKitLinkCandidates?: string[];
+  /** Hash of the latest Conduit sample body for idempotent imports. */
+  healthKitPayloadHash?: string;
+  /** HealthKit-provided heart-rate summaries, retained separately from sample-derived values. */
+  healthKitSummaryAverageHeartRateBpm?: number;
+  healthKitSummaryMinHeartRateBpm?: number;
+  healthKitSummaryMaxHeartRateBpm?: number;
   /** Server timestamp the session was recorded. */
   date: Timestamp;
   /** Id from `ProgramDoc.sessions[].id` if logged from a template. */
@@ -393,6 +406,8 @@ export interface SessionDoc {
   /** Legacy timestamp from sessions auto-finalized before explicit recovery. */
   autoFinalizedAt?: Timestamp;
   durationMin?: number;
+  /** Exact duration supplied by the Watch, when available. */
+  durationSeconds?: number;
   notes?: string;
   sets: LoggedSet[];
   /**
@@ -406,6 +421,8 @@ export interface SessionDoc {
   distanceKm?: number;
   /** Calculated running pace in minutes per kilometer. */
   paceMinPerKm?: number;
+  /** Watch lap events for a run, when provided by HealthKit. */
+  runSplits?: RunSplit[];
   /** Run category preset type. */
   runType?: RunType;
   /** Sport category name (e.g. "Basketball", "Soccer", "Tennis", "Swimming"). */
@@ -424,6 +441,7 @@ export interface SessionDoc {
   caloriesBurned?: number;
   /** Optional heart-rate summaries, entered manually or supplied by a future import. */
   averageHeartRateBpm?: number;
+  minHeartRateBpm?: number;
   maxHeartRateBpm?: number;
   createdAt: Timestamp;
   updatedAt: Timestamp;

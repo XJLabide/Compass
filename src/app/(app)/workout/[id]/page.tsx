@@ -738,6 +738,7 @@ export default function WorkoutSessionPage() {
         {totalSets} {totalSets === 1 ? "set" : "sets"} logged
       </p>
       {session?.source === "apple_health" ? <p className="mt-1 text-xs text-muted">Imported from Apple Watch</p> : null}
+      {session?.linkedHealthKitWorkoutUUID ? <p className="mt-1 text-xs text-muted">Apple Watch record: <Link className="text-orange-300 hover:underline" href={"/fitness/activity/health-" + session.linkedHealthKitWorkoutUUID}>Open imported record</Link></p> : null}
       {session?.healthKitStatus === "deleted" ? <p role="status" className="mt-2 rounded-md border border-border bg-panel px-3 py-2 text-sm text-muted">Removed from Apple Health. This Compass record and its set history are preserved.</p> : null}
       {session?.originalLocalDate && session.originalLocalDate !== session.localDate ? (
         <p className="mt-1 text-xs text-muted">Originally planned for {formatLocalDate(session.originalLocalDate)}</p>

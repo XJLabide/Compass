@@ -64,17 +64,22 @@ service cloud.firestore {
         && (!('healthKitStatus' in data) || data.healthKitStatus in ['available', 'deleted'])
         && (!('healthKitDeletedAt' in data) || data.healthKitDeletedAt is timestamp)
         && (!('healthKitActivityOverride' in data) || data.healthKitActivityOverride is bool)
+        && (!('healthKitNameOverride' in data) || data.healthKitNameOverride is bool)
+        && (!('healthKitDateOverride' in data) || data.healthKitDateOverride is bool)
         && (!('healthKitSourceBundleIdentifier' in data) || data.healthKitSourceBundleIdentifier is string)
         && (!('healthKitSourceName' in data) || data.healthKitSourceName is string)
         && (!('healthKitSourceProductType' in data) || data.healthKitSourceProductType is string)
         && (!('healthKitActivityTypeRaw' in data) || data.healthKitActivityTypeRaw is string)
         && (!('healthKitLinkStatus' in data) || data.healthKitLinkStatus in ['unlinked', 'needs_review', 'linked', 'separate'])
         && (!('healthKitLinkCandidates' in data) || (data.healthKitLinkCandidates is list && data.healthKitLinkCandidates.size() <= 20))
+        && (!('healthKitPayloadHash' in data) || data.healthKitPayloadHash is string)
         && data.name is string
         && data.sets is list
         && (!('plannedExercises' in data) || data.plannedExercises is list)
         && (!('durationMin' in data)
             || (data.durationMin is number && data.durationMin >= 0 && data.durationMin <= 1440))
+        && (!('durationSeconds' in data)
+            || (data.durationSeconds is number && data.durationSeconds >= 0 && data.durationSeconds <= 86400))
         && (!('notes' in data) || data.notes is string)
         && (!('activityType' in data) || data.activityType in ['weight_lifting', 'running', 'sports'])
         && (!('distanceKm' in data) || (data.distanceKm is number && data.distanceKm >= 0))
@@ -87,7 +92,12 @@ service cloud.firestore {
         && (!('opponent' in data) || data.opponent is string)
         && (!('intensity' in data) || data.intensity in ['low', 'moderate', 'high'])
         && (!('caloriesBurned' in data) || (data.caloriesBurned is number && data.caloriesBurned >= 0))
+        && (!('runSplits' in data) || (data.runSplits is list && data.runSplits.size() <= 200))
+        && isIntOpt(data, 'healthKitSummaryAverageHeartRateBpm', 30, 250)
+        && isIntOpt(data, 'healthKitSummaryMinHeartRateBpm', 30, 250)
+        && isIntOpt(data, 'healthKitSummaryMaxHeartRateBpm', 30, 250)
         && isIntOpt(data, 'averageHeartRateBpm', 30, 250)
+        && isIntOpt(data, 'minHeartRateBpm', 30, 250)
         && isIntOpt(data, 'maxHeartRateBpm', 30, 250);
     }
 
@@ -353,6 +363,18 @@ service cloud.firestore {
         allow delete: if isOwner(uid);
       }
 
+      // Conduit integration state, raw heart-rate samples, and import tombstones
+      // are managed only by the authenticated server receiver.
+      match /fitnessIntegrations/{integrationId} {
+        allow read, write: if false;
+      }
+      match /fitnessHeartRateSamples/{sampleId} {
+        allow read, write: if false;
+      }
+      match /fitnessHealthTombstones/{sampleId} {
+        allow read, write: if false;
+      }
+
       match /daily/{dateId} {
         allow read: if isOwner(uid);
         allow create, update: if isOwner(uid) && dailyValid(request.resource.data);
@@ -435,6 +457,10 @@ service cloud.firestore {
           allow read, write: if isOwner(uid);
         }
       }
+    }
+
+    match /fitnessWebhookCredentials/{credentialId} {
+      allow read, write: if false;
     }
 
     match /integrationSecrets/{secretId} {
