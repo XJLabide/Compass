@@ -639,6 +639,14 @@ export interface ExpenseDoc {
   currency: string;
   /** "expense" subtracts from totals, "income" adds. */
   kind: "expense" | "income";
+  /** Linked account/cash balance. Optional only for entries saved before account linking. */
+  accountId?: string;
+  /** Account name at the time of entry, retained for transaction history. */
+  accountName?: string;
+  /** Signed adjustment applied to the linked account, in that account's minor units. */
+  accountBalanceDeltaMinor?: number;
+  /** Currency used for accountBalanceDeltaMinor. */
+  accountBalanceCurrency?: string;
   /** Category — built-in (`ExpenseCategory`) OR a user-defined custom string. */
   category: string;
   /** Optional short note ("lunch w/ john"). */
@@ -739,6 +747,7 @@ export type AccountCardBrand =
   | "bdo"
   | "maya"
   | "maribank"
+  | "wallet"
   | "other";
 
 export interface AccountBalanceDoc {
@@ -746,6 +755,8 @@ export interface AccountBalanceDoc {
   type: AccountType;
   /** Saved card artwork selection; optional for accounts created before this field existed. */
   cardBrand?: AccountCardBrand;
+  /** Marks the persistent default cash wallet created for this user. */
+  isDefaultCashWallet?: boolean;
   /** Stored in minor units (e.g. cents). Positive for assets, negative for credit/debts. */
   balanceMinor: number;
   currency: string;

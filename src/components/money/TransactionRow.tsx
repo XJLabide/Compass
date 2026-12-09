@@ -47,6 +47,11 @@ export default function TransactionRow({
           <p className="mt-1 text-xs text-muted">
             {isIncome ? "Income" : "Expense"} · {formatTransactionDate(row.data.localDate)}
           </p>
+          {row.data.accountName ? (
+            <p className="mt-0.5 truncate text-xs text-muted" title={row.data.accountName}>
+              {isIncome ? "Into " : "From "}{row.data.accountName}
+            </p>
+          ) : null}
         </div>
       </div>
 

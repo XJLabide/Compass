@@ -4,13 +4,14 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import Link from "next/link";
 import {
   addDoc,
-  deleteDoc,
+  doc,
   onSnapshot,
   orderBy,
   query,
   serverTimestamp,
   setDoc,
   where,
+  writeBatch,
 } from "firebase/firestore";
 import {
   ArrowDownRight,
@@ -30,12 +31,13 @@ import clsx from "clsx";
 import { useUserData } from "@/lib/data/UserDataProvider";
 import { useActiveDay } from "@/lib/day/ActiveDayProvider";
 import {
+  accountsPath,
   budgetPath,
   budgetsPath,
   expensePath,
   expensesPath,
 } from "@/lib/db/paths";
-import type { BudgetDoc, ExpenseDoc } from "@/lib/db/types";
+import type { AccountBalanceDoc, BudgetDoc, ExpenseDoc } from "@/lib/db/types";
 import Skeleton from "@/components/ui/Skeleton";
 import StartDayPrompt from "@/components/day/StartDayPrompt";
 import RecurringFeesSection from "@/components/money/RecurringFeesSection";
@@ -51,6 +53,12 @@ import {
 } from "@/components/money/financeHeroStyles";
 import TransactionRow from "@/components/money/TransactionRow";
 import { formatCurrencyAmount, getCurrencySymbol } from "@/lib/money/currency";
+import {
+  convertMinorAmount,
+  stageAccountBalanceChange,
+} from "@/lib/money/accountBalanceLedger";
+import { ensureDefaultCashWallet } from "@/lib/money/defaultCashWallet";
+import { isLegacySeededAccount } from "@/lib/money/legacyFinanceSeeds";
 
 const WRITE_ACK_GUARD_MS = 1200;
 const TRANSACTION_LOAD_TIMEOUT_MS = 10_000;
@@ -75,6 +83,7 @@ function formatMoney(minor: number, currency: string, hideAmounts: boolean = fal
 
 type BudgetRow = { id: string; data: BudgetDoc };
 type ExpenseRow = { id: string; data: ExpenseDoc };
+type FinanceAccountRow = { id: string; data: AccountBalanceDoc };
 type BudgetMode = "allowance" | "monthly";
 
 function monthStartFor(localDate: string): string {
@@ -133,12 +142,17 @@ export default function FinancePage() {
   // Spending state
   const [budgets, setBudgets] = useState<BudgetRow[] | null>(null);
   const [rows, setRows] = useState<ExpenseRow[] | null>(null);
+  const [financeAccounts, setFinanceAccounts] = useState<FinanceAccountRow[] | null>(null);
+  const [financeAccountsError, setFinanceAccountsError] = useState<string | null>(null);
+  const [defaultCashAccountId, setDefaultCashAccountId] = useState<string | null>(null);
+  const [defaultCashSetupError, setDefaultCashSetupError] = useState<string | null>(null);
   const [transactionsError, setTransactionsError] = useState<string | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
   const [budgetError, setBudgetError] = useState<string | null>(null);
   const [entryError, setEntryError] = useState<string | null>(null);
   const [entryNotice, setEntryNotice] = useState<string | null>(null);
   const [amount, setAmount] = useState("");
+  const [accountId, setAccountId] = useState("");
   const [category, setCategory] = useState<string>("food");
   const [kind, setKind] = useState<"expense" | "income">("expense");
   const [note, setNote] = useState("");
@@ -166,6 +180,58 @@ export default function FinancePage() {
 
     return () => window.clearTimeout(timeoutId);
   }, [entryNotice]);
+
+  useEffect(() => {
+    setFinanceAccounts(null);
+    setFinanceAccountsError(null);
+    setDefaultCashAccountId(null);
+    setDefaultCashSetupError(null);
+    if (!uid) return;
+
+    let active = true;
+    void ensureDefaultCashWallet(uid, userCurrency)
+      .then((id) => {
+        if (active) setDefaultCashAccountId(id);
+      })
+      .catch(() => {
+        if (active) setDefaultCashSetupError("Could not prepare the default cash wallet. Refresh to try again.");
+      });
+    const unsubscribe = onSnapshot(
+      accountsPath(uid),
+      (snapshot) => {
+        const accounts = snapshot.docs.flatMap((account) => {
+            const data = account.data();
+            return isLegacySeededAccount(data)
+              ? []
+              : [{ id: account.id, data }];
+          });
+        accounts.sort(
+          (left, right) =>
+            Number(Boolean(right.data.isDefaultCashWallet)) -
+            Number(Boolean(left.data.isDefaultCashWallet)),
+        );
+        setFinanceAccounts(accounts);
+        setDefaultCashAccountId(accounts.find((account) => account.data.isDefaultCashWallet)?.id ?? null);
+        setFinanceAccountsError(null);
+      },
+      (error) => {
+        setFinanceAccounts([]);
+        setFinanceAccountsError(error.message);
+      },
+    );
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [uid, userCurrency]);
+
+  useEffect(() => {
+    if (editingExpenseId || accountId || !defaultCashAccountId) return;
+    if (financeAccounts?.some((account) => account.id === defaultCashAccountId)) {
+      setAccountId(defaultCashAccountId);
+    }
+  }, [accountId, defaultCashAccountId, editingExpenseId, financeAccounts]);
 
   const categoryOptions = useMemo(() => listExpenseCategories(profile), [profile]);
 
@@ -364,6 +430,26 @@ export default function FinancePage() {
     async (e: FormEvent) => {
       e.preventDefault();
       if (!uid) return;
+      if (!financeAccounts) {
+        setEntryError("Accounts are still loading. Try again in a moment.");
+        return;
+      }
+      if (financeAccountsError) {
+        setEntryError("Accounts could not load. Reconnect and try again.");
+        return;
+      }
+      const selectedAccount = financeAccounts.find((account) => account.id === accountId);
+      if (!selectedAccount) {
+        setEntryError("Choose the account or cash balance for this entry.");
+        return;
+      }
+      const originalEntry = editingExpenseId
+        ? rows?.find((row) => row.id === editingExpenseId)?.data ?? null
+        : null;
+      if (editingExpenseId && !originalEntry) {
+        setEntryError("Could not load the original entry. Refresh the list and try again.");
+        return;
+      }
 
       const num = parseFloat(amount);
       if (!Number.isFinite(num) || num <= 0) {
@@ -379,44 +465,62 @@ export default function FinancePage() {
       try {
         const trimmedNote = note.trim();
         const localDate = entryDate || today;
-        const payload = {
+        const accountCurrency = selectedAccount.data.currency || userCurrency;
+        const accountAmountMinor = await convertMinorAmount(
+          amountMinor,
+          userCurrency,
+          accountCurrency,
+        );
+        const accountBalanceDeltaMinor =
+          kind === "income" ? accountAmountMinor : -accountAmountMinor;
+        const payload: ExpenseDoc = {
           amountMinor,
           currency: userCurrency,
           kind,
           category: category.trim() || "other",
           localDate,
+          accountId: selectedAccount.id,
+          accountName: selectedAccount.data.name,
+          accountBalanceDeltaMinor,
+          accountBalanceCurrency: accountCurrency,
           date: serverTimestamp() as any,
+          createdAt: originalEntry?.createdAt ?? (serverTimestamp() as any),
           ...(trimmedNote ? { note: trimmedNote } : {}),
           updatedAt: serverTimestamp() as any,
         };
 
-        let write: Promise<unknown>;
+        const expenseCollection = expensesPath(uid);
+        const batch = writeBatch(expenseCollection.firestore);
+        stageAccountBalanceChange(
+          batch,
+          uid,
+          originalEntry,
+          payload,
+          new Set(financeAccounts.map((account) => account.id)),
+          expenseCollection.firestore,
+        );
         if (editingExpenseId) {
-          write = setDoc(expensePath(uid, editingExpenseId), payload as Partial<ExpenseDoc>, {
-            merge: true,
-          });
+          batch.set(expensePath(uid, editingExpenseId), payload, { merge: true });
         } else {
-          write = addDoc(expensesPath(uid), {
-            ...payload,
-            createdAt: serverTimestamp() as any,
-          } as ExpenseDoc);
+          batch.set(doc(expenseCollection), payload);
         }
-
+        const write = batch.commit();
         const writeStatus = await waitForWriteAcknowledgement(write);
 
         setAmount("");
+        setAccountId(defaultCashAccountId ?? "");
         setNote("");
         setEditingExpenseId(null);
         setDeletedExpense(null);
         const successNotice =
           localDate < periodStart || localDate > periodEnd
-            ? `Saved for ${localDate}. It is outside the current budget period, so it will not appear in this list.`
+            ? "Saved to " + selectedAccount.data.name + " for " + localDate + ". It is outside the current budget period, so it will not appear in this list."
             : editingExpenseId
-              ? "Entry updated."
-              : "Entry saved.";
+              ? "Entry updated in " + selectedAccount.data.name + "."
+              : "Entry saved to " + selectedAccount.data.name + ".";
 
         if (writeStatus === "pending") {
-          const pendingNotice = `${successNotice} Saved locally; syncing to Firestore.`;
+          const pendingNotice = successNotice + " Saved locally; syncing to Firestore.";
           setEntryNotice(pendingNotice);
           void write
             .then(() => {
@@ -448,6 +552,11 @@ export default function FinancePage() {
       entryDate,
       today,
       note,
+      accountId,
+      financeAccounts,
+      financeAccountsError,
+      defaultCashAccountId,
+      rows,
       editingExpenseId,
       periodEnd,
       periodStart,
@@ -457,6 +566,7 @@ export default function FinancePage() {
   const handleEditExpense = useCallback((row: ExpenseRow) => {
     setEditingExpenseId(row.id);
     setAmount(String(row.data.amountMinor / 100));
+    setAccountId(row.data.accountId ?? "");
     setKind(row.data.kind);
     setCategory(row.data.category || "other");
     setEntryDate(row.data.localDate || today);
@@ -468,6 +578,7 @@ export default function FinancePage() {
   const handleCancelEdit = useCallback(() => {
     setEditingExpenseId(null);
     setAmount("");
+    setAccountId("");
     setNote("");
     setEntryDate(today);
     setEntryError(null);
@@ -476,29 +587,90 @@ export default function FinancePage() {
   const handleDeleteExpense = useCallback(
     async (row: ExpenseRow) => {
       if (!uid) return;
+      if (row.data.accountId && !financeAccounts) {
+        setEntryError("Accounts are still loading. Try deleting this entry again in a moment.");
+        return;
+      }
+      if (row.data.accountId && financeAccountsError) {
+        setEntryError("Accounts could not load. Reconnect before deleting this entry.");
+        return;
+      }
       try {
         setEntryError(null);
         setEntryNotice(null);
         setDeletedExpense(row);
-        await deleteDoc(expensePath(uid, row.id));
-        setEntryNotice("Entry deleted.");
+        const expenseCollection = expensesPath(uid);
+        const batch = writeBatch(expenseCollection.firestore);
+        stageAccountBalanceChange(
+          batch,
+          uid,
+          row.data,
+          null,
+          new Set((financeAccounts ?? []).map((account) => account.id)),
+          expenseCollection.firestore,
+        );
+        batch.delete(expensePath(uid, row.id));
+        const write = batch.commit();
+        const writeStatus = await waitForWriteAcknowledgement(write);
+        const successNotice = "Entry deleted from " + (row.data.accountName || "its account") + ".";
+        if (writeStatus === "pending") {
+          const pendingNotice = successNotice + " Saved locally; syncing to Firestore.";
+          setEntryNotice(pendingNotice);
+          void write
+            .then(() => {
+              setEntryNotice((current) =>
+                current === pendingNotice ? successNotice : current,
+              );
+            })
+            .catch((err) => {
+              setEntryError(
+                err instanceof Error ? err.message : "Failed to delete entry.",
+              );
+              setEntryNotice(null);
+              setDeletedExpense(null);
+            });
+        } else {
+          setEntryNotice(successNotice);
+        }
       } catch (err) {
+        setDeletedExpense(null);
         setEntryError(err instanceof Error ? err.message : "Failed to delete entry.");
       }
     },
-    [uid],
+    [uid, financeAccounts, financeAccountsError],
   );
 
   const handleUndoDelete = useCallback(async () => {
     if (!uid || !deletedExpense) return;
+    if (deletedExpense.data.accountId && !financeAccounts) {
+      setEntryError("Accounts are still loading. Try restoring this entry again in a moment.");
+      return;
+    }
+    if (deletedExpense.data.accountId && financeAccountsError) {
+      setEntryError("Accounts could not load. Reconnect before restoring this entry.");
+      return;
+    }
     try {
-      await setDoc(expensePath(uid, deletedExpense.id), deletedExpense.data);
+      const expenseCollection = expensesPath(uid);
+      const batch = writeBatch(expenseCollection.firestore);
+      stageAccountBalanceChange(
+        batch,
+        uid,
+        null,
+        deletedExpense.data,
+        new Set((financeAccounts ?? []).map((account) => account.id)),
+        expenseCollection.firestore,
+      );
+      batch.set(expensePath(uid, deletedExpense.id), deletedExpense.data);
+      await batch.commit();
       setDeletedExpense(null);
-      setEntryNotice("Entry restored.");
+      setEntryNotice(
+        "Entry restored to " + (deletedExpense.data.accountName || "its account") + ".",
+      );
     } catch (err) {
       setEntryError(err instanceof Error ? err.message : "Failed to restore entry.");
     }
-  }, [deletedExpense, uid]);
+  }, [deletedExpense, uid, financeAccounts, financeAccountsError]);
 
   if (!uid) return null;
 
@@ -618,7 +790,17 @@ export default function FinancePage() {
       )}
 
       {activeTab === "accounts" && (
-        <BalancesTab uid={uid} userCurrency={userCurrency} hideAmounts={hideAmounts} />
+        <BalancesTab
+          uid={uid}
+          userCurrency={userCurrency}
+          hideAmounts={hideAmounts}
+          transactions={rows}
+          defaultCashSetupError={defaultCashSetupError}
+          transactionsError={transactionsError}
+          periodStart={periodStart}
+          periodEnd={periodEnd}
+          onRetryTransactions={() => setTransactionReloadKey((key) => key + 1)}
+        />
       )}
 
       {activeTab === "investments" && (
@@ -988,7 +1170,7 @@ export default function FinancePage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-3 min-[380px]:grid-cols-2 md:grid-cols-3">
+              <div className="grid grid-cols-1 gap-3 min-[380px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-5">
                 <div className="min-w-0">
                   <label htmlFor="cashflow-date" className="block text-sm font-medium text-neutral-300">
                     Date
@@ -1022,6 +1204,39 @@ export default function FinancePage() {
                 </div>
 
                 <div className="min-w-0">
+                  <label htmlFor="cashflow-account" className="block text-sm font-medium text-neutral-300">
+                    {kind === "expense" ? "Paid from account / cash" : "Deposit to account / cash"}
+                  </label>
+                  <select
+                    id="cashflow-account"
+                    required
+                    value={accountId}
+                    onChange={(e) => setAccountId(e.target.value)}
+                    disabled={!financeAccounts || financeAccounts.length === 0 || Boolean(financeAccountsError)}
+                    aria-describedby="cashflow-account-help"
+                    className="mt-1.5 h-11 w-full rounded-lg border border-border bg-neutral-800 px-3 text-base text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    <option value="" disabled>
+                      {!financeAccounts
+                        ? "Loading accounts..."
+                        : financeAccounts.length === 0
+                          ? "Add an account first"
+                          : "Choose an account"}
+                    </option>
+                    {financeAccounts?.map((account) => (
+                      <option key={account.id} value={account.id}>
+                        {account.data.name}
+                        {account.data.isDefaultCashWallet ? " · Default" : ""}
+                        {" · " + (account.data.type === "cash" ? "Cash" : account.data.type)}
+                      </option>
+                    ))}
+                  </select>
+                  <p id="cashflow-account-help" className="mt-1 text-[11px] text-muted">
+                    Cash Wallet is selected by default; choose another account when needed.
+                  </p>
+                </div>
+
+                <div className="min-w-0">
                   <label htmlFor="cashflow-note" className="block text-sm font-medium text-neutral-300">
                     Note
                   </label>
@@ -1035,10 +1250,10 @@ export default function FinancePage() {
                   />
                 </div>
 
-                <div className="flex min-w-0 items-end md:col-start-3">
+                <div className="flex min-w-0 items-end md:col-start-3 xl:col-start-auto">
                   <button
                     type="submit"
-                    disabled={adding}
+                    disabled={adding || !accountId || !financeAccounts?.length || Boolean(financeAccountsError)}
                     className="h-11 w-full rounded-lg bg-accent px-3 text-sm font-semibold text-accent-foreground transition-colors hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-neutral-950 disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     {adding ? "Saving..." : editingExpenseId ? "Update" : "Log Entry"}

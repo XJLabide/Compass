@@ -9,8 +9,11 @@ import {
 } from "react";
 import {
   addDoc,
+  doc,
+  onSnapshot,
   serverTimestamp,
   setDoc,
+  writeBatch,
 } from "firebase/firestore";
 import {
   CheckSquare,
@@ -27,11 +30,13 @@ import { useUserData } from "@/lib/data/UserDataProvider";
 import { useActiveDay } from "@/lib/day/ActiveDayProvider";
 import { useBodyScrollLock } from "@/lib/ui/useBodyScrollLock";
 import {
+  accountsPath,
   dailyPath,
   expensesPath,
   todosPath,
 } from "@/lib/db/paths";
 import type {
+  AccountBalanceDoc,
   DailyDoc,
   ExpenseDoc,
   Profile,
@@ -39,6 +44,12 @@ import type {
 } from "@/lib/db/types";
 import { lbToKg } from "@/lib/workout/units";
 import { listExpenseCategories } from "@/lib/money/categories";
+import {
+  convertMinorAmount,
+  stageAccountBalanceChange,
+} from "@/lib/money/accountBalanceLedger";
+import { ensureDefaultCashWallet } from "@/lib/money/defaultCashWallet";
+import { isLegacySeededAccount } from "@/lib/money/legacyFinanceSeeds";
 
 /**
  * Quick-capture floating action button. Available app-wide; opens a small
@@ -58,6 +69,8 @@ const MOOD_LABELS: Record<number, string> = {
   4: "🙂 Good",
   5: "😄 Great",
 };
+
+type ExpenseAccountRow = { id: string; data: AccountBalanceDoc };
 
 export default function QuickCaptureFab() {
   const pathname = usePathname();
@@ -392,26 +405,105 @@ function ExpenseForm({
 }) {
   const [amount, setAmount] = useState("");
   const [category, setCategory] = useState<string>("food");
+  const [accounts, setAccounts] = useState<ExpenseAccountRow[] | null>(null);
+  const [accountId, setAccountId] = useState("");
+  const [accountsError, setAccountsError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
   const categoryOptions = listExpenseCategories(profile);
+
+  useEffect(() => {
+    setAccounts(null);
+    setAccountsError(null);
+    let active = true;
+    void ensureDefaultCashWallet(uid, currency)
+      .then((id) => {
+        if (active && id) setAccountId((current) => current || id);
+      })
+      .catch(() => {});
+    const unsubscribe = onSnapshot(
+      accountsPath(uid),
+      (snapshot) => {
+        const rows = snapshot.docs.flatMap((account) => {
+            const data = account.data();
+            return isLegacySeededAccount(data)
+              ? []
+              : [{ id: account.id, data }];
+          });
+        rows.sort(
+          (left, right) =>
+            Number(Boolean(right.data.isDefaultCashWallet)) -
+            Number(Boolean(left.data.isDefaultCashWallet)),
+        );
+        setAccounts(rows);
+        const defaultCash = rows.find((account) => account.data.isDefaultCashWallet);
+        if (defaultCash) setAccountId((current) => current || defaultCash.id);
+        setAccountsError(null);
+      },
+      (error) => {
+        setAccounts([]);
+        setAccountsError(error.message);
+      },
+    );
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [uid, currency]);
+
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const v = parseFloat(amount);
-    if (!Number.isFinite(v) || v <= 0) return;
+    if (!Number.isFinite(v) || v <= 0) {
+      setErr("Please enter a valid positive amount.");
+      return;
+    }
+    if (!accounts || accountsError) {
+      setErr("Accounts are still loading. Try again in a moment.");
+      return;
+    }
+    const selectedAccount = accounts.find((account) => account.id === accountId);
+    if (!selectedAccount) {
+      setErr("Choose the account or cash balance for this expense.");
+      return;
+    }
     setSaving(true);
+    setErr(null);
     try {
-      await addDoc(expensesPath(uid), {
-        amountMinor: Math.round(v * 100),
+      const amountMinor = Math.round(v * 100);
+      const accountCurrency = selectedAccount.data.currency || currency;
+      const accountAmountMinor = await convertMinorAmount(
+        amountMinor,
+        currency,
+        accountCurrency,
+      );
+      const payload = {
+        amountMinor,
         currency,
         kind: "expense",
         category,
         localDate: today,
+        accountId: selectedAccount.id,
+        accountName: selectedAccount.data.name,
+        accountBalanceDeltaMinor: -accountAmountMinor,
+        accountBalanceCurrency: accountCurrency,
         date: serverTimestamp(),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
-      } as unknown as ExpenseDoc);
+      } as unknown as ExpenseDoc;
+      const expenseCollection = expensesPath(uid);
+      const batch = writeBatch(expenseCollection.firestore);
+      stageAccountBalanceChange(
+        batch,
+        uid,
+        null,
+        payload,
+        new Set(accounts.map((account) => account.id)),
+        expenseCollection.firestore,
+      );
+      batch.set(doc(expenseCollection), payload);
+      await batch.commit();
       onDone();
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Failed to save");
@@ -420,6 +512,28 @@ function ExpenseForm({
   };
   return (
     <form onSubmit={submit} className="space-y-3">
+      <label className="block">
+        <span className="block text-[10px] uppercase tracking-wide text-muted">Paid from account / cash</span>
+        <select
+          required
+          value={accountId}
+          onChange={(event) => setAccountId(event.target.value)}
+          disabled={!accounts || accounts.length === 0 || Boolean(accountsError)}
+          className="mt-1 h-10 w-full rounded-md border border-border bg-neutral-900 px-3 text-sm text-neutral-100 focus:border-accent focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          <option value="" disabled>
+            {!accounts ? "Loading accounts..." : accounts.length === 0 ? "Add an account in Finances first" : "Choose an account"}
+          </option>
+          {accounts?.map((account) => (
+            <option key={account.id} value={account.id}>
+              {account.data.name}
+              {account.data.isDefaultCashWallet ? " · Default" : ""}
+              {" · " + (account.data.type === "cash" ? "Cash" : account.data.type)}
+            </option>
+          ))}
+        </select>
+        {accountsError ? <p role="alert" className="mt-1 text-xs text-rose-300">Could not load accounts.</p> : null}
+      </label>
       <NumberField
         label={`Amount (${currency})`}
         value={amount}
@@ -449,7 +563,10 @@ function ExpenseForm({
         </div>
       </div>
       {err ? <ErrMsg msg={err} /> : null}
-      <SubmitBtn label={saving ? "Saving…" : "Save expense"} disabled={saving || !amount} />
+      <SubmitBtn
+        label={saving ? "Saving…" : "Save expense"}
+        disabled={saving || !amount || !accountId || !accounts?.length || Boolean(accountsError)}
+      />
     </form>
   );
 }

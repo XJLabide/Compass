@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { onSnapshot, orderBy, query } from "firebase/firestore";
+import { format, isValid, parseISO } from "date-fns";
 import { ArrowLeft, Eye, EyeOff } from "lucide-react";
 
 import Skeleton from "@/components/ui/Skeleton";
@@ -18,6 +19,26 @@ type TransactionKindFilter = "all" | "expense" | "income";
 
 const LOAD_TIMEOUT_MS = 10_000;
 
+interface TransactionRouteFilter {
+  accountId: string | null;
+  accountName: string | null;
+  startDate: string | null;
+  endDate: string | null;
+}
+
+const EMPTY_ROUTE_FILTER: TransactionRouteFilter = {
+  accountId: null,
+  accountName: null,
+  startDate: null,
+  endDate: null,
+};
+
+function formatPeriodDate(localDate: string | null): string | null {
+  if (!localDate) return null;
+  const date = parseISO(localDate);
+  return isValid(date) ? format(date, "MMM d, yyyy") : localDate;
+}
+
 function transactionTimestamp(row: TransactionRowData): number {
   const date = row.data.date as { toMillis?: () => number } | undefined;
   return typeof date?.toMillis === "function" ? date.toMillis() : 0;
@@ -31,10 +52,29 @@ export default function TransactionsPage() {
   const [reloadKey, setReloadKey] = useState(0);
   const [search, setSearch] = useState("");
   const [kindFilter, setKindFilter] = useState<TransactionKindFilter>("all");
+  const [routeFilter, setRouteFilter] = useState(EMPTY_ROUTE_FILTER);
+  const [routeFilterReady, setRouteFilterReady] = useState(false);
   const [hideAmounts, setHideAmounts] = useState<boolean>(() => {
     if (typeof window === "undefined") return false;
     return localStorage.getItem("compass_finances_privacy_mode") === "true";
   });
+
+  useEffect(() => {
+    const updateRouteFilter = () => {
+      const params = new URLSearchParams(window.location.search);
+      setRouteFilter({
+        accountId: params.get("accountId"),
+        accountName: params.get("accountName"),
+        startDate: params.get("startDate"),
+        endDate: params.get("endDate"),
+      });
+      setRouteFilterReady(true);
+    };
+
+    updateRouteFilter();
+    window.addEventListener("popstate", updateRouteFilter);
+    return () => window.removeEventListener("popstate", updateRouteFilter);
+  }, []);
 
   useEffect(() => {
     if (!uid) return;
@@ -91,9 +131,20 @@ export default function TransactionsPage() {
     [rows],
   );
 
+  const scopedRows = useMemo(
+    () =>
+      orderedRows.filter(({ data }) => {
+        if (routeFilter.accountId && data.accountId !== routeFilter.accountId) return false;
+        if (routeFilter.startDate && data.localDate < routeFilter.startDate) return false;
+        if (routeFilter.endDate && data.localDate > routeFilter.endDate) return false;
+        return true;
+      }),
+    [orderedRows, routeFilter],
+  );
+
   const filteredRows = useMemo(() => {
     const term = search.trim().toLocaleLowerCase();
-    return orderedRows.filter(({ data }) => {
+    return scopedRows.filter(({ data }) => {
       if (kindFilter !== "all" && data.kind !== kindFilter) return false;
       if (!term) return true;
       return [displayCategory(data.category), data.note ?? "", data.localDate]
@@ -101,7 +152,18 @@ export default function TransactionsPage() {
         .toLocaleLowerCase()
         .includes(term);
     });
-  }, [kindFilter, orderedRows, search]);
+  }, [kindFilter, scopedRows, search]);
+
+  const periodStartLabel = formatPeriodDate(routeFilter.startDate);
+  const periodEndLabel = formatPeriodDate(routeFilter.endDate);
+  const pageTitle = routeFilter.accountId
+    ? `Transactions · ${routeFilter.accountName || "Selected account"}`
+    : "All transactions";
+  const pageDescription = routeFilter.accountId
+    ? periodStartLabel && periodEndLabel
+      ? `Transactions from ${periodStartLabel} through ${periodEndLabel}.`
+      : "Transactions for this account across all dates."
+    : "Income and expenses across all dates.";
 
   const toggleHideAmounts = () => {
     setHideAmounts((previous) => {
@@ -127,11 +189,18 @@ export default function TransactionsPage() {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h1 className="text-xl font-semibold tracking-tight text-neutral-100 sm:text-2xl">
-              All transactions
+              {pageTitle}
             </h1>
-            <p className="mt-1 text-sm text-muted">
-              Income and expenses across all dates.
-            </p>
+            <p className="mt-1 text-sm text-muted">{pageDescription}</p>
+            {routeFilter.accountId ? (
+              <Link
+                href="/money/transactions"
+                onClick={() => setRouteFilter(EMPTY_ROUTE_FILTER)}
+                className="mt-2 inline-flex text-xs font-semibold text-accent transition hover:text-neutral-100"
+              >
+                Clear account filter
+              </Link>
+            ) : null}
           </div>
           <button
             type="button"
@@ -188,7 +257,7 @@ export default function TransactionsPage() {
             Retry
           </button>
         </div>
-      ) : rows === null ? (
+      ) : rows === null || !routeFilterReady ? (
         <div className="space-y-2" aria-label="Loading transactions">
           <Skeleton className="h-16 w-full" />
           <Skeleton className="h-16 w-full" />
@@ -197,12 +266,14 @@ export default function TransactionsPage() {
       ) : (
         <>
           <p className="text-xs text-muted" aria-live="polite">
-            {filteredRows.length} of {orderedRows.length} {orderedRows.length === 1 ? "transaction" : "transactions"}
+            {filteredRows.length} of {scopedRows.length} {scopedRows.length === 1 ? "transaction" : "transactions"}
           </p>
 
-          {orderedRows.length === 0 ? (
+          {scopedRows.length === 0 ? (
             <div className="rounded-lg border border-border/50 p-6 text-center text-sm text-muted">
-              No transactions have been logged yet.
+              {routeFilter.accountId
+                ? `No transactions for ${routeFilter.accountName || "this account"} in this period.`
+                : "No transactions have been logged yet."}
             </div>
           ) : filteredRows.length === 0 ? (
             <div className="rounded-lg border border-border/50 p-6 text-center text-sm text-muted">

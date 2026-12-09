@@ -3,6 +3,7 @@
 import {
   addDoc,
   deleteField,
+  doc,
   getDoc,
   getDocs,
   limit as fbLimit,
@@ -13,10 +14,13 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
   type Firestore,
 } from "firebase/firestore";
 
 import {
+  accountPath,
+  accountsPath,
   dailyCollectionPath,
   dailyPath,
   expensesPath,
@@ -43,6 +47,8 @@ import {
 import { computeLocalDate } from "@/lib/workout/scheduling";
 import { lbToKg } from "@/lib/workout/units";
 import { findTool } from "@/lib/nori/tools";
+import { convertMinorAmount, stageAccountBalanceChange } from "@/lib/money/accountBalanceLedger";
+import { isLegacySeededAccount } from "@/lib/money/legacyFinanceSeeds";
 
 /**
  * Executes a tool call from Nori. Returns a string suitable for posting back
@@ -125,6 +131,8 @@ export async function executeTool(
         return await listTodos(ctx, args);
       case "list_routines":
         return await listRoutines(ctx, args);
+      case "list_accounts":
+        return await listAccounts(ctx);
       case "list_expenses":
         return await listExpenses(ctx, args);
       case "get_check_in":
@@ -254,8 +262,30 @@ async function listExpenses(
       category: e.category,
       note: e.note ?? null,
       date: e.localDate,
+      accountName: e.accountName ?? null,
     })),
   });
+}
+
+async function listAccounts(ctx: ToolContext): Promise<string> {
+  const snapshot = await getDocs(accountsPath(ctx.uid, ctx.db));
+  const accounts = snapshot.docs.flatMap((account) => {
+    const data = account.data();
+    if (isLegacySeededAccount(data)) return [];
+    return [{
+      id: account.id,
+      name: data.name,
+      type: data.type,
+      currency: data.currency,
+      balance: data.balanceMinor / 100,
+      isDefaultCashWallet: Boolean(data.isDefaultCashWallet),
+    }];
+  });
+  accounts.sort(
+    (left, right) =>
+      Number(right.isDefaultCashWallet) - Number(left.isDefaultCashWallet),
+  );
+  return JSON.stringify({ ok: true, count: accounts.length, accounts });
 }
 
 async function getCheckIn(
@@ -457,32 +487,77 @@ async function addExpense(
   if (!Number.isFinite(amount) || amount <= 0) {
     return JSON.stringify({ ok: false, error: "amount must be > 0" });
   }
+  const accountId = String(args.accountId ?? "").trim();
+  const accountName = String(args.accountName ?? "").trim();
+  if (!accountId || !accountName) {
+    return JSON.stringify({
+      ok: false,
+      error: "An account is required. Use the default cash wallet unless the user named another account; if no default is available, ask which account to use.",
+    });
+  }
+  const accountRef = accountPath(ctx.uid, accountId, ctx.db);
+  const accountSnapshot = await getDoc(accountRef);
+  if (!accountSnapshot.exists()) {
+    return JSON.stringify({
+      ok: false,
+      error: "That account is no longer available. Call list_accounts and choose an active account.",
+    });
+  }
+  const account = accountSnapshot.data();
+  if (account.name.trim().toLocaleLowerCase() !== accountName.toLocaleLowerCase()) {
+    return JSON.stringify({
+      ok: false,
+      error: "The account changed. Call list_accounts again and confirm the correct account.",
+    });
+  }
+
   const kind = (args.kind as "expense" | "income") ?? "expense";
   const category = (args.category as string) ?? (kind === "income" ? "income" : "other");
   const date = (args.date as string) ?? today(ctx);
-  const payload: Record<string, unknown> = {
-    amountMinor: Math.round(amount * 100),
+  const amountMinor = Math.round(amount * 100);
+  const accountCurrency = account.currency || ctx.currency;
+  const accountAmountMinor = await convertMinorAmount(
+    amountMinor,
+    ctx.currency,
+    accountCurrency,
+  );
+  const payload: ExpenseDoc = {
+    amountMinor,
     currency: ctx.currency,
     kind,
     category,
     localDate: date,
-    date: serverTimestamp(),
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
+    accountId,
+    accountName: account.name,
+    accountBalanceDeltaMinor: kind === "income" ? accountAmountMinor : -accountAmountMinor,
+    accountBalanceCurrency: accountCurrency,
+    date: serverTimestamp() as never,
+    createdAt: serverTimestamp() as never,
+    updatedAt: serverTimestamp() as never,
   };
   const note = (args.note as string | undefined)?.trim();
   if (note) payload.note = note;
-  const ref = await addDoc(
-    expensesPath(ctx.uid),
-    payload as unknown as ExpenseDoc,
+  const expenseCollection = expensesPath(ctx.uid, ctx.db);
+  const expenseRef = doc(expenseCollection);
+  const batch = writeBatch(ctx.db);
+  stageAccountBalanceChange(
+    batch,
+    ctx.uid,
+    null,
+    payload,
+    new Set([accountId]),
+    ctx.db,
   );
+  batch.set(expenseRef, payload);
+  await batch.commit();
   return JSON.stringify({
     ok: true,
-    id: ref.id,
+    id: expenseRef.id,
     amount,
     kind,
     category,
     date,
+    accountName: account.name,
   });
 }
 

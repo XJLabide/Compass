@@ -1,17 +1,30 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { addDoc, deleteDoc, onSnapshot, serverTimestamp, setDoc } from "firebase/firestore";
-import { Plus, Wallet } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { addDoc, deleteDoc, onSnapshot, serverTimestamp, setDoc, writeBatch } from "firebase/firestore";
+import { Edit2, Plus, Wallet, X } from "lucide-react";
+import { format, isValid, parseISO } from "date-fns";
 
 import { accountPath, accountsPath } from "@/lib/db/paths";
 import type { AccountBalanceDoc, AccountCardBrand, AccountType } from "@/lib/db/types";
 import CompassLoader from "@/components/ui/CompassLoader";
+import Skeleton from "@/components/ui/Skeleton";
 import BankAccountCard, { guessAccountCardBrand } from "@/components/money/BankAccountCard";
+import CashWalletAccount from "@/components/money/CashWalletAccount";
+import type { TransactionRowData } from "@/components/money/TransactionRow";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   FINANCE_HERO_BACKGROUND_STYLE,
   FINANCE_HERO_CARD_CLASS,
 } from "@/components/money/financeHeroStyles";
+import { displayCategory } from "@/lib/money/categories";
 import { formatCurrencyAmount, getCurrencySymbol } from "@/lib/money/currency";
 import { isLegacySeededAccount } from "@/lib/money/legacyFinanceSeeds";
 
@@ -20,17 +33,100 @@ export interface AccountRow {
   data: AccountBalanceDoc;
 }
 
+interface AccountCardOriginRect {
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+}
+
+const ACCOUNT_CARD_OPEN_MS = 420;
+const ACCOUNT_CARD_CLOSE_MS = 300;
+const ACCOUNT_CARD_OPEN_EASING = "cubic-bezier(0.76, 0, 0.24, 1)";
+const ACCOUNT_CARD_CLOSE_EASING = "cubic-bezier(0.55, 0.055, 0.675, 0.19)";
+const useBrowserLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
+
+function formatPeriodDate(localDate: string): string {
+  const date = parseISO(localDate);
+  return isValid(date) ? format(date, "MMM d") : localDate;
+}
+
+function transactionTimestamp(row: TransactionRowData): number {
+  const date = row.data.date as { toMillis?: () => number } | undefined;
+  return typeof date?.toMillis === "function" ? date.toMillis() : 0;
+}
+
+function formatTransactionDate(localDate: string): string {
+  const date = parseISO(localDate);
+  return isValid(date) ? format(date, "MMM d, yyyy") : localDate;
+}
+
+function AccountTransactionRow({
+  row,
+  fallbackCurrency,
+  hideAmounts,
+}: {
+  row: TransactionRowData;
+  fallbackCurrency: string;
+  hideAmounts: boolean;
+}) {
+  const isIncome = row.data.kind === "income";
+  const category = displayCategory(row.data.category);
+  const title = row.data.note?.trim() || category;
+  const details = [row.data.note?.trim() ? category : null, formatTransactionDate(row.data.localDate)]
+    .filter(Boolean)
+    .join(" · ");
+
+  return (
+    <div className="flex min-h-[76px] items-center justify-between gap-4 border-b border-white/10 py-4 last:border-b-0">
+      <div className="min-w-0">
+        <p className="truncate text-base font-semibold text-neutral-100" title={title}>
+          {title}
+        </p>
+        <p className="mt-1 truncate text-sm text-neutral-400">{details}</p>
+      </div>
+      <span className="shrink-0 text-right text-base font-medium tabular-nums text-neutral-100">
+        {isIncome ? "+" : "−"}
+        {formatCurrencyAmount(
+          row.data.amountMinor / 100,
+          row.data.currency || fallbackCurrency,
+          2,
+          hideAmounts,
+        )}
+      </span>
+    </div>
+  );
+}
+
 export default function BalancesTab({
   uid,
   userCurrency = "PHP",
   hideAmounts = false,
+  transactions,
+  defaultCashSetupError,
+  transactionsError,
+  periodStart,
+  periodEnd,
+  onRetryTransactions,
 }: {
   uid: string;
   userCurrency?: string;
   hideAmounts?: boolean;
+  transactions: TransactionRowData[] | null;
+  defaultCashSetupError: string | null;
+  transactionsError: string | null;
+  periodStart: string;
+  periodEnd: string;
+  onRetryTransactions: () => void;
 }) {
   const [accounts, setAccounts] = useState<AccountRow[] | null>(null);
   const [accountsError, setAccountsError] = useState<string | null>(null);
+  const [detailAccountId, setDetailAccountId] = useState<string | null>(null);
+  const [detailPhase, setDetailPhase] = useState<"idle" | "opening" | "open" | "closing">("idle");
+  const [originRect, setOriginRect] = useState<AccountCardOriginRect | null>(null);
+  const detailCardRef = useRef<HTMLDivElement>(null);
+  const originTransformRef = useRef<string | null>(null);
+  const cardAnimationRef = useRef<Animation | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [editAccount, setEditAccount] = useState<AccountRow | null>(null);
 
@@ -40,6 +136,7 @@ export default function BalancesTab({
   const [cardBrand, setCardBrand] = useState<AccountCardBrand | "">("");
   const [balance, setBalance] = useState("");
   const [saving, setSaving] = useState(false);
+  const [defaultError, setDefaultError] = useState<string | null>(null);
 
   // Subscribe to user accounts
   useEffect(() => {
@@ -57,6 +154,11 @@ export default function BalancesTab({
           }
           return [{ id: d.id, data }];
         });
+        rows.sort(
+          (left, right) =>
+            Number(Boolean(right.data.isDefaultCashWallet)) -
+            Number(Boolean(left.data.isDefaultCashWallet)),
+        );
         setAccounts(rows);
       },
       (err) => {
@@ -65,24 +167,103 @@ export default function BalancesTab({
       },
     );
     return unsub;
-  }, [uid, userCurrency]);
+  }, [uid]);
+
+  useEffect(() => () => cardAnimationRef.current?.cancel(), []);
+
+  const detailAccount = accounts?.find((account) => account.id === detailAccountId) ?? null;
+  const detailTransactions = useMemo(() => {
+    if (!transactions || !detailAccountId) return [];
+    return transactions
+      .filter((row) => row.data.accountId === detailAccountId)
+      .sort((left, right) => {
+        const dateDifference = right.data.localDate.localeCompare(left.data.localDate);
+        return dateDifference || transactionTimestamp(right) - transactionTimestamp(left);
+      })
+      .slice(0, 5);
+  }, [detailAccountId, transactions]);
+
+  useBrowserLayoutEffect(() => {
+    if (!detailAccountId || detailPhase !== "opening" || !originRect) return;
+
+    const detailCard = detailCardRef.current;
+    if (!detailCard) {
+      setDetailPhase("open");
+      return;
+    }
+
+    const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (prefersReducedMotion) {
+      setDetailPhase("open");
+      return;
+    }
+
+    const destination = detailCard.getBoundingClientRect();
+    if (!destination.width || !destination.height) {
+      setDetailPhase("open");
+      return;
+    }
+
+    const translateX = originRect.left - destination.left;
+    const translateY = originRect.top - destination.top;
+    const scaleX = originRect.width / destination.width;
+    const scaleY = originRect.height / destination.height;
+    const initialTransform = `translate3d(${translateX}px, ${translateY}px, 0) scale(${scaleX}, ${scaleY})`;
+    originTransformRef.current = initialTransform;
+    detailCard.style.transformOrigin = "top left";
+    detailCard.style.willChange = "transform";
+
+    const animation = detailCard.animate(
+      [
+        { transform: initialTransform },
+        { transform: "translate3d(0, 0, 0) scale(1, 1)" },
+      ],
+      {
+        duration: ACCOUNT_CARD_OPEN_MS,
+        easing: ACCOUNT_CARD_OPEN_EASING,
+        fill: "both",
+      },
+    );
+    cardAnimationRef.current = animation;
+    void animation.finished
+      .then(() => {
+        if (cardAnimationRef.current !== animation) return;
+        animation.cancel();
+        cardAnimationRef.current = null;
+        if (detailCardRef.current === detailCard) {
+          detailCard.style.transformOrigin = "";
+          detailCard.style.willChange = "";
+        }
+        setDetailPhase((current) => (current === "opening" ? "open" : current));
+      })
+      .catch(() => {});
+
+    return () => {
+      if (cardAnimationRef.current === animation) {
+        animation.cancel();
+        cardAnimationRef.current = null;
+      }
+    };
+  }, [detailAccountId, detailPhase, originRect]);
 
   const handleSaveAccount = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!uid || !name || !cardBrand) return;
+    if (!uid || !name || (!cardBrand && type !== "cash")) return;
     setSaving(true);
 
     try {
       const num = parseFloat(balance);
       const balanceMinor = Number.isFinite(num) ? Math.round(num * 100) : 0;
+      const savedType = editAccount?.data.isDefaultCashWallet ? "cash" : type;
+      const savedCardBrand: AccountCardBrand = savedType === "cash" ? "wallet" : cardBrand || "other";
 
       if (editAccount) {
         await setDoc(
           accountPath(uid, editAccount.id),
           {
             name: name.trim(),
-            type,
-            cardBrand,
+            type: savedType,
+            cardBrand: savedCardBrand,
             balanceMinor,
             currency: userCurrency,
             updatedAt: serverTimestamp(),
@@ -92,8 +273,8 @@ export default function BalancesTab({
       } else {
         await addDoc(accountsPath(uid), {
           name: name.trim(),
-          type,
-          cardBrand,
+          type: savedType,
+          cardBrand: savedCardBrand,
           balanceMinor,
           currency: userCurrency,
           updatedAt: serverTimestamp(),
@@ -112,13 +293,105 @@ export default function BalancesTab({
   };
 
   const handleDelete = async (id: string) => {
-    if (!uid) return;
+    if (!uid || !accounts) return;
+    if (accounts.find((account) => account.id === id)?.data.isDefaultCashWallet) return;
     try {
       await deleteDoc(accountPath(uid, id));
     } catch (err) {
       // eslint-disable-next-line no-console
       console.error("Failed to delete account:", err);
     }
+  };
+
+  const handleSetDefaultCashWallet = async (id: string) => {
+    if (!uid || !accounts?.some((account) => account.id === id && account.data.type === "cash")) return;
+    setDefaultError(null);
+    try {
+      const batch = writeBatch(accountsPath(uid).firestore);
+      for (const account of accounts) {
+        if (account.id === id || account.data.isDefaultCashWallet) {
+          batch.set(
+            accountPath(uid, account.id),
+            { isDefaultCashWallet: account.id === id, updatedAt: serverTimestamp() },
+            { merge: true },
+          );
+        }
+      }
+      await batch.commit();
+    } catch (err) {
+      setDefaultError(err instanceof Error ? err.message : "Could not set the default cash wallet.");
+    }
+  };
+
+  const handleEditAccount = (account: AccountRow) => {
+    cardAnimationRef.current?.cancel();
+    cardAnimationRef.current = null;
+    if (detailCardRef.current) {
+      detailCardRef.current.style.transformOrigin = "";
+      detailCardRef.current.style.willChange = "";
+    }
+    setDetailAccountId(null);
+    setDetailPhase("idle");
+    setOriginRect(null);
+    originTransformRef.current = null;
+    setEditAccount(account);
+    setName(account.data.name);
+    setType(account.data.type);
+    setCardBrand(
+      account.data.cardBrand ??
+        (account.data.type === "cash" ? "wallet" : guessAccountCardBrand(account.data.name)),
+    );
+    setBalance((account.data.balanceMinor / 100).toString());
+    setModalOpen(true);
+  };
+
+  const closeAccountDetails = () => {
+    if (!detailAccountId || detailPhase === "closing") return;
+
+    const detailCard = detailCardRef.current;
+    const originTransform = originTransformRef.current;
+    const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!detailCard || !originTransform || prefersReducedMotion) {
+      setDetailAccountId(null);
+      setDetailPhase("idle");
+      setOriginRect(null);
+      originTransformRef.current = null;
+      return;
+    }
+
+    const currentTransform = getComputedStyle(detailCard).transform;
+    detailCard.style.willChange = "transform";
+    detailCard.style.transformOrigin = "top left";
+    cardAnimationRef.current?.cancel();
+    const animation = detailCard.animate(
+      [
+        { transform: currentTransform === "none" ? "translate3d(0, 0, 0) scale(1, 1)" : currentTransform },
+        { transform: originTransform },
+      ],
+      {
+        duration: ACCOUNT_CARD_CLOSE_MS,
+        easing: ACCOUNT_CARD_CLOSE_EASING,
+        fill: "both",
+      },
+    );
+    cardAnimationRef.current = animation;
+    setDetailPhase("closing");
+
+    void animation.finished
+      .then(() => {
+        if (cardAnimationRef.current !== animation) return;
+        animation.cancel();
+        cardAnimationRef.current = null;
+        if (detailCardRef.current === detailCard) {
+          detailCard.style.transformOrigin = "";
+          detailCard.style.willChange = "";
+        }
+        originTransformRef.current = null;
+        setDetailAccountId(null);
+        setDetailPhase("idle");
+        setOriginRect(null);
+      })
+      .catch(() => {});
   };
 
   if (!accounts) {
@@ -161,6 +434,9 @@ export default function BalancesTab({
       </div>
 
       {/* Account Cards Grid */}
+      {defaultCashSetupError ? (
+        <p role="alert" className="mb-4 text-sm text-red-300">{defaultCashSetupError}</p>
+      ) : null}
       {accountsError ? (
         <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
           Could not load accounts: {accountsError}
@@ -172,26 +448,183 @@ export default function BalancesTab({
           <p className="mt-1 text-sm text-muted">Add bank, wallet, or cash balances to build your overview.</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2 xl:grid-cols-3">
-          {accounts.map((acc) => (
-            <BankAccountCard
-              key={acc.id}
-              account={acc.data}
-              userCurrency={userCurrency}
-              hideAmounts={hideAmounts}
-              onEdit={() => {
-                setEditAccount(acc);
-                setName(acc.data.name);
-                setType(acc.data.type);
-                setCardBrand(acc.data.cardBrand ?? guessAccountCardBrand(acc.data.name));
-                setBalance((acc.data.balanceMinor / 100).toString());
-                setModalOpen(true);
-              }}
-              onDelete={() => handleDelete(acc.id)}
-            />
-          ))}
+        <div>
+          {accounts.filter((account) => account.data.type === "cash").length > 1 &&
+          !accounts.some((account) => account.data.isDefaultCashWallet) ? (
+            <p className="mb-4 text-sm text-neutral-300">Choose a default cash wallet for new transactions.</p>
+          ) : null}
+          {defaultError ? <p role="alert" className="mb-4 text-sm text-red-300">{defaultError}</p> : null}
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2 xl:grid-cols-3">
+          {accounts.map((acc) => {
+            const onEdit = () => handleEditAccount(acc);
+            const onSelect = (clickedCard: DOMRect) => {
+              originTransformRef.current = null;
+              setOriginRect({
+                top: clickedCard.top,
+                left: clickedCard.left,
+                width: clickedCard.width,
+                height: clickedCard.height,
+              });
+              setDetailPhase("opening");
+              setDetailAccountId(acc.id);
+            };
+            const onDelete = () => handleDelete(acc.id);
+
+            return acc.data.type === "cash" ? (
+              <CashWalletAccount
+                key={acc.id}
+                account={acc.data}
+                userCurrency={userCurrency}
+                hideAmounts={hideAmounts}
+                onEdit={onEdit}
+                onDelete={onDelete}
+                onSetDefault={() => void handleSetDefaultCashWallet(acc.id)}
+                onSelect={onSelect}
+                isHidden={detailAccountId === acc.id}
+              />
+            ) : (
+              <BankAccountCard
+                key={acc.id}
+                account={acc.data}
+                userCurrency={userCurrency}
+                hideAmounts={hideAmounts}
+                onEdit={onEdit}
+                onDelete={onDelete}
+                onSelect={onSelect}
+                isHidden={detailAccountId === acc.id}
+              />
+            );
+          })}
+          </div>
         </div>
       )}
+
+      <Dialog
+        open={Boolean(detailAccount)}
+        onOpenChange={(open) => {
+          if (!open) closeAccountDetails();
+        }}
+      >
+        <DialogContent
+          hideCloseButton
+          overlayClassName="!bg-black !backdrop-blur-none"
+          className="!animate-none !fixed !inset-0 !left-0 !top-0 !z-[100] !h-[100dvh] !w-full !max-w-none !translate-x-0 !translate-y-0 !gap-0 !overflow-y-auto !rounded-none !border-0 !bg-black !p-0 !shadow-none"
+        >
+          {detailAccount ? (
+            <div className="mx-auto w-full max-w-xl px-5 pb-10 pt-[max(1.5rem,env(safe-area-inset-top))] sm:px-8">
+              <header className="mb-8 flex min-h-12 items-center gap-3">
+                <DialogClose className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-white/10 bg-[#19191d] text-neutral-100 transition hover:bg-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+                  <X aria-hidden="true" className="h-6 w-6" />
+                  <span className="sr-only">Close account details</span>
+                </DialogClose>
+                <div className="min-w-0 flex-1">
+                  <DialogTitle className="truncate text-base font-semibold text-neutral-100">
+                    {detailAccount.data.name}
+                  </DialogTitle>
+                  <DialogDescription className="mt-1 truncate text-xs text-neutral-400">
+                    {detailAccount.data.type === "cash" ? "Cash wallet" : `${detailAccount.data.type} account`}
+                  </DialogDescription>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleEditAccount(detailAccount)}
+                  className="inline-flex h-10 shrink-0 items-center gap-2 rounded-full bg-neutral-900 px-4 text-sm font-medium text-neutral-200 transition hover:bg-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                >
+                  <Edit2 aria-hidden="true" className="h-4 w-4" />
+                  Edit balance
+                </button>
+              </header>
+
+              <main className="mx-auto max-w-[520px] space-y-8">
+                {detailAccount.data.type === "cash" ? (
+                  <div ref={detailCardRef}>
+                    <CashWalletAccount
+                    account={detailAccount.data}
+                    userCurrency={userCurrency}
+                    hideAmounts={hideAmounts}
+                    onEdit={() => handleEditAccount(detailAccount)}
+                    onDelete={() => handleDelete(detailAccount.id)}
+                    onSelect={() => undefined}
+                    isDetail
+                    />
+                  </div>
+                ) : (
+                  <div ref={detailCardRef}>
+                    <BankAccountCard
+                    account={detailAccount.data}
+                    userCurrency={userCurrency}
+                    hideAmounts={hideAmounts}
+                    onEdit={() => handleEditAccount(detailAccount)}
+                    onDelete={() => handleDelete(detailAccount.id)}
+                    onSelect={() => undefined}
+                    isDetail
+                    />
+                  </div>
+                )}
+
+                <section aria-labelledby="account-transactions-title" className="space-y-3">
+                  <div className="flex flex-wrap items-end justify-between gap-3">
+                    <div>
+                      <h2 id="account-transactions-title" className="text-xl font-semibold tracking-tight text-white">
+                        Latest Transactions
+                      </h2>
+                      <p className="mt-1 text-xs text-neutral-400">
+                        Budget period · {formatPeriodDate(periodStart)} – {formatPeriodDate(periodEnd)}
+                      </p>
+                    </div>
+                    <Link
+                      href={`/money/transactions?accountId=${encodeURIComponent(detailAccount.id)}&accountName=${encodeURIComponent(detailAccount.data.name)}&startDate=${encodeURIComponent(periodStart)}&endDate=${encodeURIComponent(periodEnd)}`}
+                      onClick={() => setDetailAccountId(null)}
+                      className="text-xs font-semibold text-[#a1e4b8] transition hover:text-white"
+                    >
+                      View all
+                    </Link>
+                  </div>
+
+                  {transactionsError ? (
+                    <div className="flex flex-col gap-3 rounded-3xl bg-[#19191d] p-5 sm:flex-row sm:items-center sm:justify-between">
+                      <p role="alert" className="text-sm text-rose-300">
+                        Could not load transactions: {transactionsError}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={onRetryTransactions}
+                        className="shrink-0 self-start text-sm font-semibold text-neutral-200 underline underline-offset-4 hover:text-white sm:self-auto"
+                      >
+                        Retry
+                      </button>
+                    </div>
+                  ) : transactions === null ? (
+                    <div className="rounded-3xl bg-[#19191d] p-5" aria-label="Loading account transactions">
+                      <Skeleton className="h-16 w-full" />
+                      <Skeleton className="mt-4 h-16 w-full" />
+                      <Skeleton className="mt-4 h-16 w-full" />
+                    </div>
+                  ) : detailTransactions.length === 0 ? (
+                    <div className="rounded-3xl bg-[#19191d] px-5 py-6 text-sm text-neutral-300">
+                      <p>No transactions for {detailAccount.data.name} in this period.</p>
+                      <p className="mt-1 text-xs text-neutral-400">
+                        Older entries without an account assignment can’t be matched to a card or cash wallet.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="rounded-3xl bg-[#19191d] px-5 sm:px-6">
+                      {detailTransactions.map((row) => (
+                        <AccountTransactionRow
+                          key={row.id}
+                          row={row}
+                          fallbackCurrency={userCurrency}
+                          hideAmounts={hideAmounts}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </section>
+              </main>
+            </div>
+          ) : null}
+        </DialogContent>
+      </Dialog>
 
       {/* Account Modal */}
       {modalOpen && (
@@ -221,7 +654,13 @@ export default function BalancesTab({
                   <select
                     id="account-type"
                     value={type}
-                    onChange={(e) => setType(e.target.value as AccountType)}
+                    disabled={Boolean(editAccount?.data.isDefaultCashWallet)}
+                    onChange={(e) => {
+                      const nextType = e.target.value as AccountType;
+                      setType(nextType);
+                      if (nextType === "cash") setCardBrand("wallet");
+                      else if (cardBrand === "wallet") setCardBrand("");
+                    }}
                     className="mt-1 w-full rounded-lg border border-border bg-neutral-800 px-3 py-2 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
                   >
                     <option value="checking">Checking</option>
@@ -233,22 +672,27 @@ export default function BalancesTab({
                 </div>
 
                 <div>
-                  <label htmlFor="account-card-brand" className="text-xs font-medium text-muted">Card design</label>
+                  <label htmlFor="account-card-brand" className="text-xs font-medium text-muted">{type === "cash" ? "Cash view" : "Card design"}</label>
                   <select
                     id="account-card-brand"
-                    required
+                    required={type !== "cash"}
                     value={cardBrand}
                     onChange={(e) => setCardBrand(e.target.value as AccountCardBrand | "")}
+                    disabled={type === "cash" || Boolean(editAccount?.data.isDefaultCashWallet)}
                     className="mt-1 w-full rounded-lg border border-border bg-neutral-800 px-3 py-2 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
                   >
                     <option value="" disabled>Select a card</option>
+                    {type === "cash" ? <option value="wallet">Physical cash wallet</option> : null}
                     <option value="other">Other / generic card</option>
                     <option value="gotyme">GoTyme Visa debit</option>
                     <option value="bpi">BPI Debit Mastercard</option>
                     <option value="gcash">GCash Visa card</option>
-                    <option value="unionbank">UnionBank Go Rewards Visa</option>
+                    <option value="unionbank">UnionBank Classic Visa</option>
+                    <option value="bdo">BDO debit card</option>
+                    <option value="maya">Maya physical card</option>
+                    <option value="maribank">MariBank debit card</option>
                   </select>
-                  <p className="mt-1 text-[11px] text-muted">Choose the artwork shown for this account.</p>
+                  <p className="mt-1 text-[11px] text-muted">{type === "cash" ? "Cash accounts use the wallet view." : "Choose the artwork shown for this account."}</p>
                 </div>
 
                 <div>

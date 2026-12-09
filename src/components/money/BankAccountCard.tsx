@@ -8,7 +8,7 @@ import type { AccountBalanceDoc, AccountCardBrand, AccountType } from "@/lib/db/
 import { formatCurrencyAmount } from "@/lib/money/currency";
 
 type CardBrand = Exclude<AccountCardBrand, "other"> | "generic";
-type CardNetwork = "VISA" | "MASTERCARD" | "DEBIT" | "MAYA" | "ACCOUNT";
+type CardNetwork = "VISA" | "MASTERCARD" | "DEBIT" | "MAYA" | "CASH" | "ACCOUNT";
 
 interface AccountCardTheme {
   brand: CardBrand;
@@ -34,6 +34,7 @@ const CARD_THEMES: Record<CardBrand, Omit<AccountCardTheme, "brand">> = {
   bdo: { label: "BDO", network: "DEBIT", surface: "#143d7a", accent: "#eef5ff" },
   maya: { label: "Maya", network: "MAYA", surface: "#10171d", accent: "#a7e23a" },
   maribank: { label: "MariBank", network: "DEBIT", surface: "#df7827", accent: "#ffd487" },
+  wallet: { label: "Cash Wallet", network: "CASH", surface: "#164b37", accent: "#a1e4b8" },
   generic: { label: "Account", network: "ACCOUNT", surface: "#222a31", accent: "#78d9a8" },
 };
 
@@ -50,6 +51,9 @@ export function guessAccountCardBrand(name: string): AccountCardBrand {
 }
 
 function getAccountCardTheme(account: AccountBalanceDoc): AccountCardTheme {
+  if (account.isDefaultCashWallet || account.type === "cash" || account.cardBrand === "wallet") {
+    return { brand: "wallet", ...CARD_THEMES.wallet };
+  }
   const brand = account.cardBrand ?? guessAccountCardBrand(account.name);
   if (brand === "other") {
     return {
@@ -68,6 +72,20 @@ function getAccountCardLabel(name: string, theme: AccountCardTheme, accountType:
 }
 
 function BankCardArtwork({ theme }: { theme: AccountCardTheme }) {
+  if (theme.brand === "wallet") {
+    return (
+      <svg aria-hidden="true" viewBox="0 0 240 160" className="pointer-events-none absolute inset-0 h-full w-full">
+        <rect x="63" y="24" width="110" height="48" rx="8" fill="#7ccf98" opacity="0.95" />
+        <circle cx="119" cy="48" r="13" fill="#2b855d" opacity="0.65" />
+        <path d="M38 61c0-10 8-18 18-18h126c10 0 18 8 18 18v56c0 11-8 19-18 19H56c-10 0-18-8-18-19V61Z" fill="#1c684b" stroke="#a1e4b8" strokeWidth="3" />
+        <path d="M38 74h162v43c0 11-8 19-18 19H56c-10 0-18-8-18-19V74Z" fill="#14583f" />
+        <path d="M151 76h50v34c0 7-6 13-13 13h-37c-7 0-13-6-13-13V89c0-7 6-13 13-13Z" fill="#2b8059" stroke="#a1e4b8" strokeWidth="2" />
+        <circle cx="177" cy="96" r="4" fill="#c3f1ce" />
+        <path d="M64 104h68" stroke="#a1e4b8" strokeWidth="2" strokeLinecap="round" opacity="0.45" />
+      </svg>
+    );
+  }
+
   if (theme.brand === "gotyme") {
     const stripeWidths = ["100%", "88%", "76%", "64%", "52%"];
     return (
@@ -187,20 +205,25 @@ export default function BankAccountCard({
   hideAmounts,
   onEdit,
   onDelete,
+  onSelect,
+  isDetail = false,
+  isHidden = false,
 }: {
   account: AccountBalanceDoc;
   userCurrency: string;
   hideAmounts: boolean;
   onEdit: () => void;
   onDelete: () => void;
+  onSelect: (originRect: DOMRect) => void;
+  isDetail?: boolean;
+  isHidden?: boolean;
 }) {
   const theme = getAccountCardTheme(account);
   const accountType = ACCOUNT_TYPE_LABELS[account.type];
   const displayAccountName = getAccountCardLabel(account.name, theme, accountType);
   const balance = account.balanceMinor / 100;
 
-  return (
-    <article className="group min-w-0">
+  const cardFace = (
       <SpotlightCard
         theme="dark"
         spotlightColor={theme.accent}
@@ -214,7 +237,7 @@ export default function BankAccountCard({
         grain={0}
         ambient={false}
         flare={false}
-        className="!rounded-2xl !p-0 transition-transform duration-300 ease-out [transform:perspective(1100px)_rotateX(2deg)_rotateY(-3deg)] group-hover:[transform:perspective(1100px)_rotateX(0deg)_rotateY(0deg)_translateY(-4px)] motion-reduce:transform-none motion-reduce:transition-none"
+        className={isDetail ? "!rounded-2xl !p-0" : "!rounded-2xl !p-0 transition-transform duration-300 ease-out [transform:perspective(1100px)_rotateX(2deg)_rotateY(-3deg)] group-hover:[transform:perspective(1100px)_rotateX(0deg)_rotateY(0deg)_translateY(-4px)] motion-reduce:transform-none motion-reduce:transition-none"}
         style={
           {
             "--spotlight-card-surface": theme.surface,
@@ -240,8 +263,16 @@ export default function BankAccountCard({
           </div>
 
           <div className="flex items-center justify-between">
-            <CardChip />
-            <Wifi aria-hidden="true" className="h-5 w-5 rotate-90 text-white/80" />
+            {theme.brand === "wallet" ? (
+              <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#a1e4b8]">
+                Cash at hand
+              </span>
+            ) : (
+              <>
+                <CardChip />
+                <Wifi aria-hidden="true" className="h-5 w-5 rotate-90 text-white/80" />
+              </>
+            )}
           </div>
 
           <div className="flex min-w-0 items-end justify-between gap-3">
@@ -257,29 +288,51 @@ export default function BankAccountCard({
           </div>
         </div>
       </SpotlightCard>
+  );
 
-      <div className="mt-2 flex justify-end gap-1.5">
+  return (
+    <article className={`group min-w-0 rounded-2xl ${isHidden ? "invisible" : ""}`}>
+      {isDetail ? cardFace : (
         <button
           type="button"
-          onClick={onEdit}
-          className="inline-flex h-10 items-center justify-center gap-2 rounded-lg px-3 text-xs font-medium text-muted transition-colors hover:bg-neutral-900 hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-          title="Edit account balance"
-          aria-label={"Edit " + account.name + " balance"}
+          onClick={(event) => onSelect(event.currentTarget.getBoundingClientRect())}
+          aria-label={`Open ${account.name} account details`}
+          className="block w-full rounded-2xl bg-transparent p-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-neutral-950"
         >
-          <Edit2 aria-hidden="true" className="h-4 w-4" />
-          Edit
+          {cardFace}
         </button>
-        <button
-          type="button"
-          onClick={onDelete}
-          className="inline-flex h-10 items-center justify-center gap-2 rounded-lg px-3 text-xs font-medium text-muted transition-colors hover:bg-neutral-900 hover:text-rose-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-          title="Delete account"
-          aria-label={"Delete " + account.name + " account"}
-        >
-          <Trash2 aria-hidden="true" className="h-4 w-4" />
-          Delete
-        </button>
-      </div>
+      )}
+
+      {!isDetail ? (
+        <div className="mt-2 flex justify-end gap-1.5">
+          <button
+            type="button"
+            onClick={onEdit}
+            className="inline-flex h-10 items-center justify-center gap-2 rounded-lg px-3 text-xs font-medium text-muted transition-colors hover:bg-neutral-900 hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            title="Edit account balance"
+            aria-label={"Edit " + account.name + " balance"}
+          >
+            <Edit2 aria-hidden="true" className="h-4 w-4" />
+            Edit
+          </button>
+          {account.isDefaultCashWallet ? (
+            <span className="inline-flex h-10 items-center rounded-lg px-3 text-xs font-medium text-[#a1e4b8]">
+              Default wallet
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={onDelete}
+              className="inline-flex h-10 items-center justify-center gap-2 rounded-lg px-3 text-xs font-medium text-muted transition-colors hover:bg-neutral-900 hover:text-rose-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              title="Delete account"
+              aria-label={"Delete " + account.name + " account"}
+            >
+              <Trash2 aria-hidden="true" className="h-4 w-4" />
+              Delete
+            </button>
+          )}
+        </div>
+      ) : null}
     </article>
   );
 }

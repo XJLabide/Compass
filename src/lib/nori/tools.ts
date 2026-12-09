@@ -56,6 +56,13 @@ export const NORI_TOOLS: ToolDef[] = [
     isWrite: false,
   },
   {
+    name: "list_accounts",
+    description:
+      "List the user's bank, wallet, and cash accounts. Returns each account ID, name, type, currency, current balance, and whether it is the default cash wallet. Call this before adding an expense or income; use the default cash wallet unless the user names another account.",
+    parameters: { type: "object", properties: {} },
+    isWrite: false,
+  },
+  {
     name: "list_expenses",
     description:
       "List expenses or income for a month. Returns amount, kind, category, note, date.",
@@ -155,11 +162,13 @@ export const NORI_TOOLS: ToolDef[] = [
   {
     name: "add_expense",
     description:
-      "Log an expense or income for the user's local date. Amount is in MAJOR units (e.g. 12.50 = $12.50).",
+      "Log an expense or income for the user's local date and link it to a saved account or cash account. Amount is in MAJOR units (e.g. 12.50 = $12.50). Always call list_accounts first. If the user did not name an account, use the account marked isDefaultCashWallet; only ask if no default wallet is available.",
     parameters: {
       type: "object",
       properties: {
         amount: { type: "number", description: "Major units, > 0." },
+        accountId: { type: "string", description: "Required. ID of the source/destination account from list_accounts." },
+        accountName: { type: "string", description: "Required. Exact account name shown by list_accounts, for the confirmation card." },
         kind: {
           type: "string",
           enum: ["expense", "income"],
@@ -176,7 +185,7 @@ export const NORI_TOOLS: ToolDef[] = [
           description: "Default: today in user's tz.",
         },
       },
-      required: ["amount"],
+      required: ["amount", "accountId", "accountName"],
     },
     isWrite: true,
     confirmLabel: "Log expense",
