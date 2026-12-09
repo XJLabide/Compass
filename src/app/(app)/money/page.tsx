@@ -10,7 +10,6 @@ import {
   query,
   serverTimestamp,
   setDoc,
-  where,
   writeBatch,
 } from "firebase/firestore";
 import {
@@ -43,7 +42,7 @@ import StartDayPrompt from "@/components/day/StartDayPrompt";
 import RecurringFeesSection from "@/components/money/RecurringFeesSection";
 import FreshStartDialog from "@/components/money/FreshStartDialog";
 import CategoryBudgetSection from "@/components/money/CategoryBudgetSection";
-import { listExpenseCategories } from "@/lib/money/categories";
+import { DEFAULT_INCOME_CATEGORY, displayCategory, listExpenseCategories, listIncomeCategories } from "@/lib/money/categories";
 import PortfolioTab from "@/components/money/PortfolioTab";
 import BalancesTab from "@/components/money/BalancesTab";
 import NetWorthTab from "@/components/money/NetWorthTab";
@@ -141,7 +140,7 @@ export default function FinancePage() {
 
   // Spending state
   const [budgets, setBudgets] = useState<BudgetRow[] | null>(null);
-  const [rows, setRows] = useState<ExpenseRow[] | null>(null);
+  const [allRows, setAllRows] = useState<ExpenseRow[] | null>(null);
   const [financeAccounts, setFinanceAccounts] = useState<FinanceAccountRow[] | null>(null);
   const [financeAccountsError, setFinanceAccountsError] = useState<string | null>(null);
   const [defaultCashAccountId, setDefaultCashAccountId] = useState<string | null>(null);
@@ -233,7 +232,8 @@ export default function FinancePage() {
     }
   }, [accountId, defaultCashAccountId, editingExpenseId, financeAccounts]);
 
-  const categoryOptions = useMemo(() => listExpenseCategories(profile), [profile]);
+  const expenseCategoryOptions = useMemo(() => listExpenseCategories(profile), [profile]);
+  const categoryOptions = kind === "income" ? listIncomeCategories() : expenseCategoryOptions;
 
   const activeBudget = useMemo(() => {
     if (!budgets?.length) return null;
@@ -242,6 +242,10 @@ export default function FinancePage() {
 
   const periodStart = activeBudget?.data.startDate ?? currentMonthStart;
   const periodEnd = activeBudget?.data.endDate ?? currentMonthEnd;
+  const rows = useMemo(
+    () => allRows?.filter((row) => row.data.localDate >= periodStart && row.data.localDate <= periodEnd) ?? null,
+    [allRows, periodStart, periodEnd],
+  );
   const entryOutsidePeriod = entryDate < periodStart || entryDate > periodEnd;
 
   useEffect(() => {
@@ -285,21 +289,19 @@ export default function FinancePage() {
     return unsub;
   }, [uid]);
 
-  // Subscribe to expenses and income inside the active budget period.
+  // Keep complete transaction history; only budget calculations use the active period.
   useEffect(() => {
     let receivedSnapshot = false;
-    setRows(null);
+    setAllRows(null);
     setTransactionsError(null);
     if (!uid) return;
     const q = query(
       expensesPath(uid),
-      where("localDate", ">=", periodStart),
-      where("localDate", "<=", periodEnd),
       orderBy("localDate", "desc"),
     );
     const timeoutId = window.setTimeout(() => {
       if (receivedSnapshot) return;
-      setRows([]);
+      setAllRows([]);
       setTransactionsError(
         "Recent transactions have not responded yet. Check your Firestore connection and try again.",
       );
@@ -309,21 +311,21 @@ export default function FinancePage() {
       (snap) => {
         receivedSnapshot = true;
         window.clearTimeout(timeoutId);
-        setRows(snap.docs.map((d) => ({ id: d.id, data: d.data() })));
+        setAllRows(snap.docs.map((d) => ({ id: d.id, data: d.data() })));
         setTransactionsError(null);
       },
       (err) => {
         receivedSnapshot = true;
         window.clearTimeout(timeoutId);
         setTransactionsError(err.message);
-        setRows([]);
+        setAllRows([]);
       },
     );
     return () => {
       window.clearTimeout(timeoutId);
       unsub();
     };
-  }, [uid, periodEnd, periodStart, transactionReloadKey]);
+  }, [uid, transactionReloadKey]);
 
   const periodExpenseMinor = useMemo(() => {
     if (!rows) return 0;
@@ -444,7 +446,7 @@ export default function FinancePage() {
         return;
       }
       const originalEntry = editingExpenseId
-        ? rows?.find((row) => row.id === editingExpenseId)?.data ?? null
+        ? allRows?.find((row) => row.id === editingExpenseId)?.data ?? null
         : null;
       if (editingExpenseId && !originalEntry) {
         setEntryError("Could not load the original entry. Refresh the list and try again.");
@@ -477,7 +479,7 @@ export default function FinancePage() {
           amountMinor,
           currency: userCurrency,
           kind,
-          category: category.trim() || "other",
+          category: category.trim() || (kind === "income" ? DEFAULT_INCOME_CATEGORY : "other"),
           localDate,
           accountId: selectedAccount.id,
           accountName: selectedAccount.data.name,
@@ -514,7 +516,7 @@ export default function FinancePage() {
         setDeletedExpense(null);
         const successNotice =
           localDate < periodStart || localDate > periodEnd
-            ? "Saved to " + selectedAccount.data.name + " for " + localDate + ". It is outside the current budget period, so it will not appear in this list."
+            ? "Saved to " + selectedAccount.data.name + " for " + localDate + ". It is outside the current budget period and will not affect this budget."
             : editingExpenseId
               ? "Entry updated in " + selectedAccount.data.name + "."
               : "Entry saved to " + selectedAccount.data.name + ".";
@@ -556,7 +558,7 @@ export default function FinancePage() {
       financeAccounts,
       financeAccountsError,
       defaultCashAccountId,
-      rows,
+      allRows,
       editingExpenseId,
       periodEnd,
       periodStart,
@@ -794,11 +796,9 @@ export default function FinancePage() {
           uid={uid}
           userCurrency={userCurrency}
           hideAmounts={hideAmounts}
-          transactions={rows}
+          transactions={allRows}
           defaultCashSetupError={defaultCashSetupError}
           transactionsError={transactionsError}
-          periodStart={periodStart}
-          periodEnd={periodEnd}
           onRetryTransactions={() => setTransactionReloadKey((key) => key + 1)}
         />
       )}
@@ -1122,7 +1122,12 @@ export default function FinancePage() {
                     <button
                       type="button"
                       aria-pressed={kind === "expense"}
-                      onClick={() => setKind("expense")}
+                      onClick={() => {
+                        if (kind !== "expense") {
+                          setKind("expense");
+                          setCategory("food");
+                        }
+                      }}
                       className={clsx(
                         "inline-flex min-w-0 items-center justify-center rounded-md border px-1.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
                         kind === "expense"
@@ -1135,7 +1140,12 @@ export default function FinancePage() {
                     <button
                       type="button"
                       aria-pressed={kind === "income"}
-                      onClick={() => setKind("income")}
+                      onClick={() => {
+                        if (kind !== "income") {
+                          setKind("income");
+                          setCategory(DEFAULT_INCOME_CATEGORY);
+                        }
+                      }}
                       className={clsx(
                         "inline-flex min-w-0 items-center justify-center rounded-md border px-1.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
                         kind === "income"
@@ -1200,6 +1210,9 @@ export default function FinancePage() {
                         {cat.label}
                       </option>
                     ))}
+                    {category && !categoryOptions.some((cat) => cat.id === category) ? (
+                      <option value={category}>{displayCategory(category)} (existing)</option>
+                    ) : null}
                   </select>
                 </div>
 
@@ -1288,17 +1301,17 @@ export default function FinancePage() {
                   Retry
                 </button>
               </div>
-            ) : !rows ? (
+            ) : !allRows ? (
               <Skeleton className="h-24 w-full" />
-            ) : rows.length === 0 ? (
+            ) : allRows.length === 0 ? (
               <div className="rounded-lg border border-border/50 px-4 py-5 text-center">
                 <p className="text-sm text-neutral-300">
-                  No cash flow entries for this period.
+                  No transactions yet.
                 </p>
               </div>
             ) : (
               <div className="space-y-2">
-                {rows.slice(0, 5).map((row) => (
+                {allRows.slice(0, 5).map((row) => (
                   <TransactionRow
                     key={row.id}
                     row={row}

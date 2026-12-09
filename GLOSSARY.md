@@ -80,6 +80,9 @@ _Avoid_: Mandatory daily form
 The value of the user's assets minus debts, expressed in the chosen reporting currency.
 _Avoid_: Cash balance
 
+**Upcoming fee**:
+A scheduled payment to expect, either a recurring charge or a one-time credit or Pay Later payment. A scheduled fee is not itself a recorded transaction.
+
 **Nori**:
 Compass's optional, user-initiated assistant for understanding and acting on the user's app data.
 _Avoid_: Autonomous agent

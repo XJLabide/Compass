@@ -177,7 +177,7 @@ export const NORI_TOOLS: ToolDef[] = [
         category: {
           type: "string",
           description:
-            "Built-in (food/groceries/transport/rent/utilities/entertainment/health/shopping/savings/other) or any user-defined category.",
+            "For expenses: food/groceries/transport/rent/utilities/entertainment/health/shopping/savings/other, or a user-defined expense category. For income: salary/freelance/business/interest/dividends/gifts/refunds/other-income.",
         },
         note: { type: "string", description: "Optional short note." },
         date: {

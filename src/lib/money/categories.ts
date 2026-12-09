@@ -42,6 +42,19 @@ export const SEEDED_CATEGORY_LABELS: Record<ExpenseCategory, string> = {
   other: "Other",
 };
 
+const INCOME_CATEGORY_LABELS: Record<string, string> = {
+  salary: "Salary",
+  freelance: "Freelance",
+  business: "Business",
+  interest: "Interest",
+  dividends: "Dividends",
+  gifts: "Gifts",
+  refunds: "Refunds",
+  "other-income": "Other income",
+};
+
+export const DEFAULT_INCOME_CATEGORY = "other-income";
+
 /** Lowercase + trim a free-form category label to its canonical id. */
 export function normalizeCategory(input: string): string {
   return input.trim().toLowerCase().slice(0, 32);
@@ -49,6 +62,7 @@ export function normalizeCategory(input: string): string {
 
 /** Title-case fallback for displaying a custom category that has no label override. */
 export function displayCategory(id: string): string {
+  if (INCOME_CATEGORY_LABELS[id]) return INCOME_CATEGORY_LABELS[id];
   if ((SEEDED_CATEGORY_LABELS as Record<string, string>)[id]) {
     return SEEDED_CATEGORY_LABELS[id as ExpenseCategory];
   }
@@ -63,6 +77,10 @@ export interface CategoryEntry {
   id: string;
   label: string;
   custom: boolean;
+}
+
+export function listIncomeCategories(): CategoryEntry[] {
+  return Object.entries(INCOME_CATEGORY_LABELS).map(([id, label]) => ({ id, label, custom: false }));
 }
 
 /** Combined seeded + custom list, deduped, with income filtered out for expense pickers. */

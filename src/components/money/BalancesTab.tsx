@@ -46,11 +46,6 @@ const ACCOUNT_CARD_OPEN_EASING = "cubic-bezier(0.76, 0, 0.24, 1)";
 const ACCOUNT_CARD_CLOSE_EASING = "cubic-bezier(0.55, 0.055, 0.675, 0.19)";
 const useBrowserLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
-function formatPeriodDate(localDate: string): string {
-  const date = parseISO(localDate);
-  return isValid(date) ? format(date, "MMM d") : localDate;
-}
-
 function transactionTimestamp(row: TransactionRowData): number {
   const date = row.data.date as { toMillis?: () => number } | undefined;
   return typeof date?.toMillis === "function" ? date.toMillis() : 0;
@@ -105,8 +100,6 @@ export default function BalancesTab({
   transactions,
   defaultCashSetupError,
   transactionsError,
-  periodStart,
-  periodEnd,
   onRetryTransactions,
 }: {
   uid: string;
@@ -115,8 +108,6 @@ export default function BalancesTab({
   transactions: TransactionRowData[] | null;
   defaultCashSetupError: string | null;
   transactionsError: string | null;
-  periodStart: string;
-  periodEnd: string;
   onRetryTransactions: () => void;
 }) {
   const [accounts, setAccounts] = useState<AccountRow[] | null>(null);
@@ -568,12 +559,10 @@ export default function BalancesTab({
                       <h2 id="account-transactions-title" className="text-xl font-semibold tracking-tight text-white">
                         Latest Transactions
                       </h2>
-                      <p className="mt-1 text-xs text-neutral-400">
-                        Budget period · {formatPeriodDate(periodStart)} – {formatPeriodDate(periodEnd)}
-                      </p>
+                      <p className="mt-1 text-xs text-neutral-400">Across all dates</p>
                     </div>
                     <Link
-                      href={`/money/transactions?accountId=${encodeURIComponent(detailAccount.id)}&accountName=${encodeURIComponent(detailAccount.data.name)}&startDate=${encodeURIComponent(periodStart)}&endDate=${encodeURIComponent(periodEnd)}`}
+                      href={`/money/transactions?accountId=${encodeURIComponent(detailAccount.id)}&accountName=${encodeURIComponent(detailAccount.data.name)}`}
                       onClick={() => setDetailAccountId(null)}
                       className="text-xs font-semibold text-[#a1e4b8] transition hover:text-white"
                     >
@@ -602,7 +591,7 @@ export default function BalancesTab({
                     </div>
                   ) : detailTransactions.length === 0 ? (
                     <div className="rounded-3xl bg-[#19191d] px-5 py-6 text-sm text-neutral-300">
-                      <p>No transactions for {detailAccount.data.name} in this period.</p>
+                      <p>No transactions linked to {detailAccount.data.name} yet.</p>
                       <p className="mt-1 text-xs text-neutral-400">
                         Older entries without an account assignment can’t be matched to a card or cash wallet.
                       </p>

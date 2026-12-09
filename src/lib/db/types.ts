@@ -691,13 +691,16 @@ export type RecurringFeeCadence = "weekly" | "monthly" | "yearly";
 
 export interface RecurringFeeDoc {
   name: string;
+  /** Legacy records without a kind are recurring. Pay Later items are one-time reminders. */
+  kind?: "recurring" | "pay_later";
   /** Amount in minor units of the currency (e.g. cents). Always positive. */
   amountMinor: number;
   /** ISO 4217 currency code, e.g. "USD", "PHP". */
   currency: string;
   /** Category — built-in (`ExpenseCategory`) OR a user-defined custom string. */
   category: string;
-  cadence: RecurringFeeCadence;
+  /** Recurring schedule; absent for a one-time Pay Later reminder. */
+  cadence?: RecurringFeeCadence;
   /** Day of month for monthly/yearly fees, clamped 1..31. */
   billingDay?: number;
   /** ISO MM-DD for yearly fees when known. */

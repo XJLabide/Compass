@@ -170,7 +170,10 @@ service cloud.firestore {
         && data.amountMinor is int && data.amountMinor > 0 && data.amountMinor <= 100000000
         && data.currency is string && data.currency.size() == 3
         && data.category is string
-        && data.cadence in ['weekly', 'monthly', 'yearly']
+        && data.get('kind', 'recurring') in ['recurring', 'pay_later']
+        && (data.get('kind', 'recurring') == 'pay_later'
+          ? (data.get('nextDueDate', '') is string && data.get('nextDueDate', '').size() == 10)
+          : data.get('cadence', '') in ['weekly', 'monthly', 'yearly'])
         && data.active is bool
         && (!('billingDay' in data) || (data.billingDay is int && data.billingDay >= 1 && data.billingDay <= 31))
         && (!('billingMonthDay' in data) || data.billingMonthDay is string)

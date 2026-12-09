@@ -79,6 +79,7 @@ function nextMonthlyDue(today: string, billingDay: number): string {
 }
 
 function getNextDue(fee: RecurringFeeDoc, today: string): string | null {
+  if (fee.kind === "pay_later") return fee.nextDueDate ?? null;
   if (fee.nextDueDate) return fee.nextDueDate;
   if (fee.cadence === "monthly") {
     return nextMonthlyDue(today, fee.billingDay ?? 1);
@@ -92,7 +93,7 @@ function getNextDue(fee: RecurringFeeDoc, today: string): string | null {
 }
 
 function monthlyEquivalent(fee: RecurringFeeDoc): number {
-  if (!fee.active) return 0;
+  if (!fee.active || fee.kind === "pay_later") return 0;
   if (fee.cadence === "weekly") return Math.round((fee.amountMinor * 52) / 12);
   if (fee.cadence === "yearly") return Math.round(fee.amountMinor / 12);
   return fee.amountMinor;
@@ -111,6 +112,8 @@ export default function RecurringFeesSection({
   const [name, setName] = useState("");
   const [amount, setAmount] = useState("");
   const [category, setCategory] = useState("subscriptions");
+  const [feeKind, setFeeKind] = useState<"recurring" | "pay_later">("recurring");
+  const [dueDate, setDueDate] = useState(today);
   const [cadence, setCadence] = useState<RecurringFeeCadence>("monthly");
   const [billingDay, setBillingDay] = useState("1");
   const [formOpen, setFormOpen] = useState(false);
@@ -180,17 +183,19 @@ export default function RecurringFeesSection({
       if (saving) return;
       const value = parseFloat(amount);
       const title = name.trim();
-      if (!title || !Number.isFinite(value) || value <= 0) return;
+      if (!title || !Number.isFinite(value) || value <= 0 || (feeKind === "pay_later" && !dueDate)) return;
       setSaving(true);
       setError(null);
       try {
         await addDoc(recurringFeesPath(uid), {
           name: title,
+          kind: feeKind,
           amountMinor: Math.round(value * 100),
           currency,
-          category,
-          cadence,
-          billingDay: clampBillingDay(Number(billingDay) || 1),
+          category: feeKind === "pay_later" ? "other" : category,
+          ...(feeKind === "recurring"
+            ? { cadence, billingDay: clampBillingDay(Number(billingDay) || 1) }
+            : { nextDueDate: dueDate }),
           active: true,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -204,7 +209,7 @@ export default function RecurringFeesSection({
         setSaving(false);
       }
     },
-    [amount, billingDay, cadence, category, currency, name, saving, uid],
+    [amount, billingDay, cadence, category, currency, dueDate, feeKind, name, saving, uid],
   );
 
   const toggleActive = useCallback(
@@ -241,12 +246,10 @@ export default function RecurringFeesSection({
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2 className="text-sm font-semibold text-neutral-100">
-            Recurring fees
+            Upcoming Fees
           </h2>
           <p className="mt-0.5 text-xs text-muted">
-            {canManage
-              ? `${summary.activeCount} active · ${formatMoney(summary.monthlyCommitted, currency)} committed monthly`
-              : `${summary.activeCount} active · ${formatMoney(summary.monthlyCommitted, currency)} monthly`}
+            {summary.activeCount} active · {formatMoney(summary.monthlyCommitted, currency)} recurring monthly
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
@@ -281,6 +284,18 @@ export default function RecurringFeesSection({
           onSubmit={handleSubmit}
           className="mt-4 space-y-4 border-t border-border/60 pt-4"
         >
+          <div>
+            <label htmlFor="fee-kind" className="text-xs font-medium text-neutral-300">Fee type</label>
+            <select
+              id="fee-kind"
+              value={feeKind}
+              onChange={(e) => setFeeKind(e.target.value as "recurring" | "pay_later")}
+              className="mt-1.5 h-10 w-full rounded-md border border-border bg-neutral-900 px-3 text-sm text-neutral-100 focus:border-accent focus:outline-none"
+            >
+              <option value="recurring">Recurring</option>
+              <option value="pay_later">Credit / Pay Later</option>
+            </select>
+          </div>
           <div className="grid gap-3 sm:grid-cols-[1.4fr_0.8fr]">
             <div>
               <label htmlFor="recurring-fee-name" className="text-xs font-medium text-neutral-300">
@@ -315,6 +330,20 @@ export default function RecurringFeesSection({
               />
             </div>
           </div>
+          {feeKind === "pay_later" ? (
+            <div>
+              <label htmlFor="pay-later-due-date" className="text-xs font-medium text-neutral-300">Payment due date</label>
+              <input
+                id="pay-later-due-date"
+                type="date"
+                required
+                value={dueDate}
+                onChange={(e) => setDueDate(e.target.value)}
+                className="mt-1.5 h-10 w-full rounded-md border border-border bg-neutral-900 px-3 text-sm text-neutral-100 focus:border-accent focus:outline-none"
+              />
+              <p className="mt-1 text-xs text-muted">A reminder only. Adding it does not log an expense or repayment.</p>
+            </div>
+          ) : (
           <div className="grid gap-3 sm:grid-cols-3">
             <div>
               <label htmlFor="recurring-fee-category" className="text-xs font-medium text-neutral-300">
@@ -365,6 +394,7 @@ export default function RecurringFeesSection({
               />
             </div>
           </div>
+          )}
           <div className="flex flex-col-reverse gap-2 border-t border-border/60 pt-3 sm:flex-row sm:justify-end">
             <button
               type="button"
@@ -383,7 +413,7 @@ export default function RecurringFeesSection({
               disabled={saving || !name.trim() || !amount}
               className="h-10 w-full rounded-md bg-accent px-4 text-sm font-semibold text-accent-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
             >
-              {saving ? "Saving…" : "Add recurring fee"}
+              {saving ? "Saving…" : "Add fee"}
             </button>
           </div>
         </form>
@@ -398,15 +428,13 @@ export default function RecurringFeesSection({
       <ul className="mt-4 divide-y divide-border overflow-hidden rounded-lg border border-border">
         {loadError ? (
           <li role="alert" className="px-3 py-3 text-sm text-red-300">
-            Could not load recurring fees: {loadError}
+            Could not load upcoming fees: {loadError}
           </li>
         ) : rows === null ? (
           <li className="px-3 py-3 text-sm text-muted">Loading fees…</li>
         ) : activeRows.length === 0 ? (
           <li className="px-3 py-4 text-sm text-muted">
-            {canManage
-              ? "No recurring fees yet. Add rent, subscriptions, insurance, or other predictable charges."
-              : "No recurring fees configured. Set them up in Settings."}
+            No upcoming fees yet. Add a recurring fee or a Credit / Pay Later payment.
           </li>
         ) : (
           activeRows.map((row) => {
@@ -430,14 +458,17 @@ export default function RecurringFeesSection({
                     <span className="truncate text-sm font-medium text-neutral-100">
                       {row.data.name}
                     </span>
+                    <span className="shrink-0 text-[11px] text-muted">
+                      {row.data.kind === "pay_later" ? "Credit / Pay Later" : "Recurring"}
+                    </span>
                     {!row.data.active ? (
-                      <span className="text-[11px] text-muted">paused</span>
+                      <span className="text-[11px] text-muted">{row.data.kind === "pay_later" ? "dismissed" : "paused"}</span>
                     ) : null}
                   </div>
                   <div className="mt-0.5 text-xs text-muted">
-                    {displayCategory(row.data.category)} · {row.data.cadence}
+                    {row.data.kind === "pay_later" ? "Payment" : `${displayCategory(row.data.category)} · ${row.data.cadence}`}
                     {due && row.data.active
-                      ? ` · due ${dueIn === 0 ? "today" : `in ${dueIn}d`}`
+                      ? ` · ${dueIn === 0 ? "due today" : dueIn !== null && dueIn < 0 ? `${Math.abs(dueIn)}d overdue` : `due in ${dueIn}d`}`
                       : ""}
                   </div>
                 </div>
@@ -445,7 +476,7 @@ export default function RecurringFeesSection({
                   <div className="text-sm font-semibold tabular-nums text-neutral-100">
                     {formatMoney(row.data.amountMinor, row.data.currency)}
                   </div>
-                  {row.data.cadence !== "monthly" ? (
+                  {row.data.kind !== "pay_later" && row.data.cadence !== "monthly" ? (
                     <div className="text-[11px] text-muted">
                       {formatMoney(monthlyEquivalent(row.data), currency)}/mo
                     </div>
@@ -456,7 +487,7 @@ export default function RecurringFeesSection({
                     <button
                       type="button"
                       onClick={() => toggleActive(row)}
-                      aria-label={row.data.active ? "Pause fee" : "Resume fee"}
+                      aria-label={row.data.kind === "pay_later" ? (row.data.active ? "Dismiss payment reminder" : "Reopen payment reminder") : (row.data.active ? "Pause fee" : "Resume fee")}
                       className="rounded-md p-1.5 text-muted hover:bg-neutral-800 hover:text-neutral-100"
                     >
                       <Power className="h-4 w-4" />

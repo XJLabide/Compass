@@ -512,7 +512,7 @@ async function addExpense(
   }
 
   const kind = (args.kind as "expense" | "income") ?? "expense";
-  const category = (args.category as string) ?? (kind === "income" ? "income" : "other");
+  const category = (args.category as string) ?? (kind === "income" ? "other-income" : "other");
   const date = (args.date as string) ?? today(ctx);
   const amountMinor = Math.round(amount * 100);
   const accountCurrency = account.currency || ctx.currency;
