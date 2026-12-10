@@ -1202,7 +1202,7 @@ export default function FinancePage() {
                     required
                     value={entryDate}
                     onChange={(e) => setEntryDate(e.target.value)}
-                    className="mt-1.5 h-11 w-full min-w-0 rounded-lg border border-border bg-neutral-800 px-2 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent sm:px-3 sm:text-base"
+                    className="cashflow-date-input mt-1.5 h-11 w-full min-w-0 max-w-full rounded-lg border border-border bg-neutral-800 px-2 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent sm:px-3 sm:text-base"
                   />
                 </div>
 

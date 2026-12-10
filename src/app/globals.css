@@ -109,6 +109,22 @@
 }
 
 @layer components {
+  .cashflow-date-input {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    text-align: left;
+  }
+
+  .cashflow-date-input::-webkit-date-and-time-value {
+    text-align: left;
+  }
+
+  .cashflow-date-input::-webkit-calendar-picker-indicator {
+    margin-left: auto;
+  }
+
   .ui-pressable {
     touch-action: manipulation;
     transform: translate3d(0, 0, 0) scale(1);
