@@ -24,6 +24,7 @@ import {
   Pencil,
   RotateCcw,
   Scale,
+  X,
 } from "lucide-react";
 import clsx from "clsx";
 
@@ -150,6 +151,7 @@ export default function FinancePage() {
   const [budgetError, setBudgetError] = useState<string | null>(null);
   const [entryError, setEntryError] = useState<string | null>(null);
   const [entryNotice, setEntryNotice] = useState<string | null>(null);
+  const [dismissedOutsidePeriodKey, setDismissedOutsidePeriodKey] = useState<string | null>(null);
   const [amount, setAmount] = useState("");
   const [accountId, setAccountId] = useState("");
   const [category, setCategory] = useState<string>("food");
@@ -247,6 +249,7 @@ export default function FinancePage() {
     [allRows, periodStart, periodEnd],
   );
   const entryOutsidePeriod = entryDate < periodStart || entryDate > periodEnd;
+  const outsidePeriodNoticeKey = `${entryDate}:${periodStart}:${periodEnd}`;
 
   useEffect(() => {
     if (!activeBudget) {
@@ -1102,14 +1105,22 @@ export default function FinancePage() {
               </div>
             ) : null}
 
-            {entryOutsidePeriod ? (
-              <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
-                This date is outside the active budget period. It will save, but it will not appear in this period list.
+            {entryOutsidePeriod && dismissedOutsidePeriodKey !== outsidePeriodNoticeKey ? (
+              <div role="status" className="flex items-start justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+                <span>This date is outside the active budget period. The entry will appear in transactions but will not count toward this budget.</span>
+                <button
+                  type="button"
+                  onClick={() => setDismissedOutsidePeriodKey(outsidePeriodNoticeKey)}
+                  aria-label="Dismiss budget period notice"
+                  className="shrink-0 rounded p-0.5 text-amber-200 transition-colors hover:bg-amber-500/15 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+                >
+                  <X aria-hidden="true" className="h-4 w-4" />
+                </button>
               </div>
             ) : null}
 
             <form onSubmit={handleAddExpense} className="space-y-3">
-              <div className="grid grid-cols-1 gap-3 min-[380px]:grid-cols-[0.95fr_1.05fr] md:grid-cols-[220px_minmax(0,1fr)]">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-[220px_minmax(0,1fr)]">
                 <div className="min-w-0">
                   <span id="cashflow-kind-label" className="block text-sm font-medium text-neutral-300">
                     Type
@@ -1180,7 +1191,7 @@ export default function FinancePage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-3 min-[380px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-5">
+              <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
                 <div className="min-w-0">
                   <label htmlFor="cashflow-date" className="block text-sm font-medium text-neutral-300">
                     Date
@@ -1191,7 +1202,7 @@ export default function FinancePage() {
                     required
                     value={entryDate}
                     onChange={(e) => setEntryDate(e.target.value)}
-                    className="mt-1.5 h-11 w-full rounded-lg border border-border bg-neutral-800 px-3 text-base text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
+                    className="mt-1.5 h-11 w-full min-w-0 rounded-lg border border-border bg-neutral-800 px-2 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent sm:px-3 sm:text-base"
                   />
                 </div>
 
@@ -1216,7 +1227,7 @@ export default function FinancePage() {
                   </select>
                 </div>
 
-                <div className="min-w-0">
+                <div className="col-span-2 min-w-0 md:col-span-1">
                   <label htmlFor="cashflow-account" className="block text-sm font-medium text-neutral-300">
                     {kind === "expense" ? "Paid from account / cash" : "Deposit to account / cash"}
                   </label>
@@ -1249,7 +1260,7 @@ export default function FinancePage() {
                   </p>
                 </div>
 
-                <div className="min-w-0">
+                <div className="col-span-2 min-w-0 md:col-span-2 xl:col-span-1">
                   <label htmlFor="cashflow-note" className="block text-sm font-medium text-neutral-300">
                     Note
                   </label>
@@ -1263,7 +1274,7 @@ export default function FinancePage() {
                   />
                 </div>
 
-                <div className="flex min-w-0 items-end md:col-start-3 xl:col-start-auto">
+                <div className="col-span-2 flex min-w-0 items-end md:col-span-1">
                   <button
                     type="submit"
                     disabled={adding || !accountId || !financeAccounts?.length || Boolean(financeAccountsError)}
