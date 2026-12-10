@@ -140,7 +140,7 @@ export default function ConduitHealthIntegrationSection() {
   return (
     <div className="space-y-4">
       <p className="text-xs leading-5 text-muted">
-        Conduit forwards only the Health data types you enable. The webhook stores supported Apple Watch workouts in your private Compass account; it does not send data to analytics or sharing services.
+        Conduit forwards only the Health data types you enable. Compass stores supported workouts and daily fitness context in your private account; it does not send this data to analytics or sharing services.
       </p>
 
       <div className="rounded-md border border-border bg-neutral-900/40 p-3">
@@ -194,11 +194,11 @@ export default function ConduitHealthIntegrationSection() {
       <div className="grid gap-3 rounded-md border border-border bg-neutral-900/40 p-3 text-xs leading-5 text-muted sm:grid-cols-2">
         <div>
           <p className="font-medium text-neutral-100">In Conduit</p>
-          <p className="mt-1">Set the webhook URL above and paste the generated token in its Bearer token field. Enable Workouts and Heart Rate only; keep Workout Routes and unrelated health types off.</p>
+          <p className="mt-1">Set the webhook URL above and paste the generated token in its Bearer token field. Enable Workouts, Step Count, Heart Rate, and Resting Heart Rate only; keep Workout Routes and unrelated health types off.</p>
         </div>
         <div>
           <p className="font-medium text-neutral-100">Delivery timing</p>
-          <p className="mt-1">Background delivery can be delayed. Use Conduit’s Test Connection to verify setup and its Shortcuts action for an on-demand delivery. Compass imports workouts from token creation forward; earlier history is ignored.</p>
+          <p className="mt-1">Background delivery can be delayed. Use Conduit’s Test Connection to verify setup and its Shortcuts action for an on-demand delivery. Compass imports from token creation forward; earlier history is ignored. Steps use Watch-first with iPhone fallback to avoid obvious overlap.</p>
         </div>
       </div>
 

@@ -447,6 +447,21 @@ export interface SessionDoc {
   updatedAt: Timestamp;
 }
 
+/** Private Apple Health context aggregated for one local calendar day. */
+export interface FitnessHealthMetricsDoc {
+  localDate: LocalDate;
+  source: "apple_health";
+  steps?: number;
+  /** Average of Apple Watch heart-rate readings received on this date. */
+  averageHeartRateBpm?: number;
+  /** Latest Apple Watch resting-heart-rate reading received on this date. */
+  restingHeartRateBpm?: number;
+  stepSampleCount?: number;
+  heartRateSampleCount?: number;
+  stepSourcePolicy?: "watch_first_iphone_fallback";
+  updatedAt: Timestamp;
+}
+
 // ---------------------------------------------------------------------------
 // users/{uid}/daily/{YYYY-MM-DD}
 // ---------------------------------------------------------------------------

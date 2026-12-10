@@ -10,6 +10,8 @@ import { getAdminDb } from "@/lib/server/firebaseAdmin";
 
 const WORKOUT_TYPE = "HKWorkoutTypeIdentifier";
 const HEART_RATE_TYPE = "HKQuantityTypeIdentifierHeartRate";
+const STEP_COUNT_TYPE = "HKQuantityTypeIdentifierStepCount";
+const RESTING_HEART_RATE_TYPE = "HKQuantityTypeIdentifierRestingHeartRate";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EXACT_START_DELTA_MINUTES = 8;
 const EXACT_DURATION_DELTA_MINUTES = 5;
@@ -174,22 +176,26 @@ function parseWorkoutSample(value: unknown): ConduitSample {
   };
 }
 
-function parseHeartRateSample(value: unknown): ConduitSample {
-  if (!isRecord(value)) throw new ConduitPayloadError("Invalid heart-rate sample.");
+function parseQuantitySample(value: unknown, type: string): ConduitSample {
+  if (!isRecord(value)) throw new ConduitPayloadError("Invalid quantity sample.");
   if (value.quantity !== undefined && !isRecord(value.quantity)) {
-    throw new ConduitPayloadError("Invalid heart-rate quantity.");
+    throw new ConduitPayloadError("Invalid quantity value.");
   }
   const quantity = isRecord(value.quantity) ? value.quantity : {};
   const uuid = boundedString(value.uuid, "sample.uuid", 64);
   if (!UUID_RE.test(uuid)) throw new ConduitPayloadError("Invalid sample UUID.");
+  const stepSample = type === STEP_COUNT_TYPE;
+  const unit = boundedString(quantity.unit, "quantity.unit", 80);
+  if (stepSample && unit !== "count") throw new ConduitPayloadError("Step samples must use count units.");
+  if (!stepSample && unit !== "count/min") throw new ConduitPayloadError("Heart-rate samples must use count/min units.");
   return {
     uuid,
     startUnixMs: boundedString(value.startUnixMs, "sample.startUnixMs", 20),
     endUnixMs: boundedString(value.endUnixMs, "sample.endUnixMs", 20),
     source: parseSource(value.source),
     quantity: {
-      value: optionalNumber(quantity.value, "quantity.value", 0, 300),
-      unit: boundedString(quantity.unit, "quantity.unit", 80),
+      value: optionalNumber(quantity.value, "quantity.value", 0, stepSample ? 1_000_000 : 300),
+      unit,
     },
   };
 }
@@ -219,8 +225,8 @@ export function parseConduitEnvelope(value: unknown): ConduitEnvelope {
     }
     const samples = hkTypeId === WORKOUT_TYPE
       ? rawSamples.map(parseWorkoutSample)
-      : hkTypeId === HEART_RATE_TYPE
-        ? rawSamples.map(parseHeartRateSample)
+      : hkTypeId === HEART_RATE_TYPE || hkTypeId === STEP_COUNT_TYPE || hkTypeId === RESTING_HEART_RATE_TYPE
+        ? rawSamples.map((sample) => parseQuantitySample(sample, hkTypeId))
         : [];
     const deletedUuids = rawDeleted.map((id) => boundedString(id, "deletedUuids[]", 64));
     if (deletedUuids.some((id) => !UUID_RE.test(id))) {
@@ -316,9 +322,35 @@ function heartRateCollection(uid: string) {
   return getAdminDb().collection("users").doc(uid).collection("fitnessHeartRateSamples");
 }
 
+function stepCollection(uid: string) {
+  return getAdminDb().collection("users").doc(uid).collection("fitnessStepSamples");
+}
+
+function restingHeartRateCollection(uid: string) {
+  return getAdminDb().collection("users").doc(uid).collection("fitnessRestingHeartRateSamples");
+}
+
+function healthMetricRef(uid: string, localDate: string) {
+  return getAdminDb().collection("users").doc(uid).collection("fitnessHealthMetrics").doc(localDate);
+}
+
 function tombstoneRef(uid: string, type: string, uuid: string) {
-  const typeKey = type === WORKOUT_TYPE ? "workout" : "heart-rate";
+  const typeKey = type === WORKOUT_TYPE
+    ? "workout"
+    : type === STEP_COUNT_TYPE
+      ? "steps"
+      : type === RESTING_HEART_RATE_TYPE
+        ? "resting-heart-rate"
+        : "heart-rate";
   return getAdminDb().collection("users").doc(uid).collection("fitnessHealthTombstones").doc(`${typeKey}-${uuid.toLowerCase()}`);
+}
+
+function appleDeviceKind(source?: ConduitSource): "watch" | "iphone" | null {
+  if (!source?.bundleId?.toLowerCase().startsWith("com.apple.")) return null;
+  const productType = source.productType?.toLowerCase() ?? "";
+  if (productType.startsWith("watch")) return "watch";
+  if (productType.startsWith("iphone")) return "iphone";
+  return null;
 }
 
 function isRecentEnough(startDate: Date, connectedAt: Timestamp | undefined): boolean {
@@ -504,55 +536,55 @@ async function importWorkout(
 
 type ChangedInterval = { start: Date; end: Date };
 
-async function upsertHeartRateSamples(
+type QuantityKind = typeof HEART_RATE_TYPE | typeof STEP_COUNT_TYPE | typeof RESTING_HEART_RATE_TYPE;
+type ChangedQuantitySamples = { accepted: number; deduped: number; intervals: ChangedInterval[]; localDates: string[] };
+
+function quantityCollection(uid: string, type: QuantityKind) {
+  if (type === STEP_COUNT_TYPE) return stepCollection(uid);
+  if (type === RESTING_HEART_RATE_TYPE) return restingHeartRateCollection(uid);
+  return heartRateCollection(uid);
+}
+
+async function upsertQuantitySamples(
   uid: string,
+  type: QuantityKind,
   samples: ConduitSample[],
   connectedAt: Timestamp | undefined,
-): Promise<{ accepted: number; deduped: number; intervals: ChangedInterval[] }> {
-  const collection = heartRateCollection(uid);
+  timezone: string,
+): Promise<ChangedQuantitySamples> {
+  const collection = quantityCollection(uid, type);
   const candidates = samples.flatMap((sample) => {
-    if (!UUID_RE.test(sample.uuid) || !isAppleWatchSource(sample.source)) return [];
-    const bpm = sample.quantity?.value;
-    if (typeof bpm !== "number" || bpm < 30 || bpm > 250 || sample.quantity?.unit !== "count/min") return [];
+    if (!UUID_RE.test(sample.uuid)) return [];
+    const sourceKind = appleDeviceKind(sample.source);
+    if (type === STEP_COUNT_TYPE ? !sourceKind : sourceKind !== "watch") return [];
+    const rawValue = sample.quantity?.value;
+    const value = type === STEP_COUNT_TYPE ? rawValue ?? 0 : rawValue;
+    if (typeof value !== "number") return [];
+    if (type === STEP_COUNT_TYPE && (value < 0 || value > 1_000_000)) return [];
+    if (type !== STEP_COUNT_TYPE && (value < 30 || value > 250)) return [];
     const start = new Date(epochMilliseconds(sample.startUnixMs, "sample.startUnixMs"));
     const end = new Date(epochMilliseconds(sample.endUnixMs, "sample.endUnixMs"));
     if (end < start || !isRecentEnough(start, connectedAt)) return [];
-    return [{ sample, bpm, start, end, id: sample.uuid.toLowerCase(), hash: payloadHash(sample) }];
-  });
-  if (!candidates.length) return { accepted: 0, deduped: 0, intervals: [] };
-
-  // Heart-rate samples are retained only when they fall inside a previously
-  // imported Apple Watch workout, avoiding unrelated all-day readings.
-  const minStart = Math.min(...candidates.map((row) => row.start.getTime())) - 24 * 60 * 60_000;
-  const maxEnd = Math.max(...candidates.map((row) => row.end.getTime())) + 24 * 60 * 60_000;
-  const sessionSnapshots = await getAdminDb().collection("users").doc(uid).collection("sessions")
-    .where("date", ">=", Timestamp.fromMillis(minStart))
-    .where("date", "<=", Timestamp.fromMillis(maxEnd))
-    .limit(300)
-    .get();
-  const watchWorkouts = sessionSnapshots.docs.flatMap((document) => {
-    const data = document.data();
-    if (data.source !== "apple_health" || data.healthKitStatus === "deleted") return [];
-    const start = dataStart(data);
-    if (!start) return [];
     return [{
+      sample,
+      value,
+      sourceKind,
       start,
-      end: dataEnd(data, start),
-      productType: String(data.healthKitSourceProductType ?? "").toLowerCase(),
-      bundleId: String(data.healthKitSourceBundleIdentifier ?? "").toLowerCase(),
+      end,
+      localDate: localDateFor(start, timezone),
+      id: sample.uuid.toLowerCase(),
+      hash: payloadHash(sample),
     }];
-  }).filter((workout) => workout.productType.startsWith("watch") && workout.bundleId.startsWith("com.apple."));
-  const rows = candidates.filter((row) => watchWorkouts.some(
-    (workout) => row.start <= workout.end && row.end >= workout.start,
-  ));
+  });
 
   let accepted = 0;
   let deduped = 0;
   const intervals: ChangedInterval[] = [];
-  for (let offset = 0; offset < rows.length; offset += 300) {
-    const chunk = rows.slice(offset, offset + 300);
-    const references = chunk.map(({ id }) => collection.doc(id));
-    const tombstones = chunk.map(({ id }) => tombstoneRef(uid, HEART_RATE_TYPE, id));
+  const localDates = new Set<string>();
+  for (let offset = 0; offset < candidates.length; offset += 300) {
+    const chunk = candidates.slice(offset, offset + 300);
+    const references = chunk.map((row) => collection.doc(row.id));
+    const tombstones = chunk.map((row) => tombstoneRef(uid, type, row.id));
     const [snapshots, tombstoneSnapshots] = await Promise.all([
       getAdminDb().getAll(...references),
       getAdminDb().getAll(...tombstones),
@@ -565,25 +597,119 @@ async function upsertHeartRateSamples(
         deduped += 1;
         return;
       }
-      writeBatch.set(references[index], {
-        uuid: row.id,
-        bpm: row.bpm,
-        startAt: Timestamp.fromDate(row.start),
-        endAt: Timestamp.fromDate(row.end),
-        sourceName: row.sample.source?.name ?? "Apple Watch",
+      const sourceFields = {
+        sourceName: row.sample.source?.name ?? "",
         sourceBundleIdentifier: row.sample.source?.bundleId ?? "",
         sourceProductType: row.sample.source?.productType ?? "",
+        sourceKind: row.sourceKind,
+      };
+      const fields: Record<string, unknown> = {
+        uuid: row.id,
+        localDate: row.localDate,
+        startAt: Timestamp.fromDate(row.start),
+        endAt: Timestamp.fromDate(row.end),
+        unit: row.sample.quantity?.unit ?? "",
         payloadHash: row.hash,
+        ...sourceFields,
         createdAt: existing?.createdAt ?? Timestamp.now(),
         updatedAt: FieldValue.serverTimestamp(),
-      }, { merge: true });
-      intervals.push({ start: row.start, end: row.end });
+      };
+      if (type === STEP_COUNT_TYPE) fields.steps = row.value;
+      else fields.bpm = row.value;
+      writeBatch.set(references[index], fields, { merge: true });
       accepted += 1;
       writes += 1;
+      localDates.add(row.localDate);
+      if (type === HEART_RATE_TYPE) intervals.push({ start: row.start, end: row.end });
     });
     if (writes) await writeBatch.commit();
   }
-  return { accepted, deduped, intervals };
+
+  return { accepted, deduped, intervals, localDates: [...localDates] };
+}
+
+function combinedStepTotal(documents: Array<{ data: () => DocumentData }>): number {
+  const samples = documents.flatMap((document) => {
+    const data = document.data();
+    const start = timestampFrom(data.startAt)?.toMillis();
+    const end = timestampFrom(data.endAt)?.toMillis();
+    const steps = typeof data.steps === "number" ? data.steps : 0;
+    const priority = data.sourceKind === "watch" ? 0 : data.sourceKind === "iphone" ? 1 : 2;
+    if (start === undefined || end === undefined || end < start || priority > 1) return [];
+    return [{
+      start,
+      end,
+      steps,
+      priority,
+      sourceKey: String(data.sourceBundleIdentifier ?? ""),
+    }];
+  });
+
+  const intervals = samples.filter((sample) => sample.end > sample.start);
+  const boundaries = [...new Set(intervals.flatMap((sample) => [sample.start, sample.end]))].sort((a, b) => a - b);
+  let total = 0;
+  for (let index = 0; index < boundaries.length - 1; index += 1) {
+    const start = boundaries[index];
+    const end = boundaries[index + 1];
+    if (end <= start) continue;
+    const active = intervals.filter((sample) => sample.start <= start && sample.end >= end);
+    if (!active.length) continue;
+    active.sort((a, b) =>
+      a.priority - b.priority
+      || a.sourceKey.localeCompare(b.sourceKey)
+      || a.start - b.start,
+    );
+    const preferred = active[0];
+    total += preferred.steps * ((end - start) / (preferred.end - preferred.start));
+  }
+
+  const instants = new Map<number, typeof samples>();
+  for (const sample of samples) {
+    if (sample.end !== sample.start) continue;
+    const matches = instants.get(sample.start) ?? [];
+    matches.push(sample);
+    instants.set(sample.start, matches);
+  }
+  for (const matches of instants.values()) {
+    matches.sort((a, b) => a.priority - b.priority || a.sourceKey.localeCompare(b.sourceKey));
+    total += matches[0]?.steps ?? 0;
+  }
+  return Math.max(0, Math.round(total));
+}
+
+async function recomputeDailyHealthMetrics(uid: string, localDate: string) {
+  const [stepSnapshots, heartRateSnapshots, restingHeartRateSnapshots] = await Promise.all([
+    stepCollection(uid).where("localDate", "==", localDate).limit(5_000).get(),
+    heartRateCollection(uid).where("localDate", "==", localDate).limit(10_000).get(),
+    restingHeartRateCollection(uid).where("localDate", "==", localDate).limit(1_000).get(),
+  ]);
+  const heartValues = heartRateSnapshots.docs
+    .map((document) => document.data().bpm)
+    .filter((value): value is number => typeof value === "number" && value >= 30 && value <= 250);
+  const restingSamples = restingHeartRateSnapshots.docs
+    .map((document) => ({ data: document.data(), time: timestampFrom(document.data().startAt)?.toMillis() ?? 0 }))
+    .filter(({ data }) => typeof data.bpm === "number" && data.bpm >= 30 && data.bpm <= 250)
+    .sort((a, b) => b.time - a.time);
+  const metricRef = healthMetricRef(uid, localDate);
+
+  if (!stepSnapshots.size && !heartValues.length && !restingSamples.length) {
+    await metricRef.delete().catch(() => undefined);
+    return;
+  }
+
+  await metricRef.set({
+    localDate,
+    source: "apple_health",
+    steps: stepSnapshots.size ? combinedStepTotal(stepSnapshots.docs) : FieldValue.delete(),
+    stepSampleCount: stepSnapshots.size || FieldValue.delete(),
+    stepSourcePolicy: stepSnapshots.size ? "watch_first_iphone_fallback" : FieldValue.delete(),
+    averageHeartRateBpm: heartValues.length
+      ? Math.round(heartValues.reduce((sum, value) => sum + value, 0) / heartValues.length)
+      : FieldValue.delete(),
+    heartRateSampleCount: heartValues.length || FieldValue.delete(),
+    restingHeartRateBpm: restingSamples[0]?.data.bpm ?? FieldValue.delete(),
+    updatedAt: FieldValue.serverTimestamp(),
+  }, { merge: true });
 }
 
 async function tombstoneWorkout(uid: string, uuid: string): Promise<boolean> {
@@ -624,24 +750,33 @@ async function tombstoneWorkout(uid: string, uuid: string): Promise<boolean> {
   return true;
 }
 
-async function deleteHeartRateSample(uid: string, uuid: string): Promise<ChangedInterval | null> {
+async function deleteQuantitySample(
+  uid: string,
+  type: QuantityKind,
+  uuid: string,
+  timezone: string,
+): Promise<{ deleted: boolean; interval: ChangedInterval | null; localDate: string | null }> {
   const normalized = uuid.toLowerCase();
-  const reference = heartRateCollection(uid).doc(normalized);
-  const tombstone = tombstoneRef(uid, HEART_RATE_TYPE, normalized);
+  const reference = quantityCollection(uid, type).doc(normalized);
+  const tombstone = tombstoneRef(uid, type, normalized);
   const [sampleSnapshot, tombstoneSnapshot] = await Promise.all([reference.get(), tombstone.get()]);
-  if (tombstoneSnapshot.exists) return null;
+  if (tombstoneSnapshot.exists) return { deleted: false, interval: null, localDate: null };
   const data = sampleSnapshot.data();
   const start = timestampFrom(data?.startAt)?.toDate();
   const end = timestampFrom(data?.endAt)?.toDate();
   const batch = getAdminDb().batch();
   batch.set(tombstone, {
     uuid: normalized,
-    hkTypeId: HEART_RATE_TYPE,
+    hkTypeId: type,
     deletedAt: FieldValue.serverTimestamp(),
   }, { merge: true });
   if (sampleSnapshot.exists) batch.delete(reference);
   await batch.commit();
-  return start && end ? { start, end } : null;
+  const interval = type === HEART_RATE_TYPE && start && end ? { start, end } : null;
+  const localDate = typeof data?.localDate === "string"
+    ? data.localDate
+    : start ? localDateFor(start, timezone) : null;
+  return { deleted: true, interval, localDate };
 }
 
 function dataStart(data: DocumentData): Date | null {
@@ -720,6 +855,7 @@ export async function ingestConduitEnvelope(
   const timezone = userZone(profileSnapshot.data());
   const result: ConduitIngestResult = { accepted: 0, deduped: 0, deleted: 0, skippedWorkoutSources: [] };
   const changedHeartRateIntervals: ChangedInterval[] = [];
+  const changedHealthMetricDates = new Set<string>();
   const receivedAt = Timestamp.now();
 
   // A Health edit arrives as an old-UUID tombstone and a replacement sample.
@@ -731,11 +867,16 @@ export async function ingestConduitEnvelope(
         if (await tombstoneWorkout(uid, uuid)) result.deleted += 1;
       }
     }
-    if (batch.hkTypeId === HEART_RATE_TYPE) {
+    if (
+      batch.hkTypeId === HEART_RATE_TYPE
+      || batch.hkTypeId === STEP_COUNT_TYPE
+      || batch.hkTypeId === RESTING_HEART_RATE_TYPE
+    ) {
       for (const uuid of batch.deletedUuids) {
-        const interval = await deleteHeartRateSample(uid, uuid);
-        if (interval) changedHeartRateIntervals.push(interval);
-        result.deleted += 1;
+        const deleted = await deleteQuantitySample(uid, batch.hkTypeId, uuid, timezone);
+        if (deleted.deleted) result.deleted += 1;
+        if (deleted.interval) changedHeartRateIntervals.push(deleted.interval);
+        if (deleted.localDate) changedHealthMetricDates.add(deleted.localDate);
       }
     }
   }
@@ -766,14 +907,21 @@ export async function ingestConduitEnvelope(
       }
     }
   }
-  for (const batch of envelope.batches.filter((item) => item.hkTypeId === HEART_RATE_TYPE)) {
-    const imported = await upsertHeartRateSamples(uid, batch.samples, connectedAt);
-    result.accepted += imported.accepted;
-    result.deduped += imported.deduped;
-    changedHeartRateIntervals.push(...imported.intervals);
+  const quantityTypes: QuantityKind[] = [STEP_COUNT_TYPE, HEART_RATE_TYPE, RESTING_HEART_RATE_TYPE];
+  for (const type of quantityTypes) {
+    for (const batch of envelope.batches.filter((item) => item.hkTypeId === type)) {
+      const imported = await upsertQuantitySamples(uid, type, batch.samples, connectedAt, timezone);
+      result.accepted += imported.accepted;
+      result.deduped += imported.deduped;
+      changedHeartRateIntervals.push(...imported.intervals);
+      imported.localDates.forEach((date) => changedHealthMetricDates.add(date));
+    }
   }
 
   await refreshSessionsForHeartRateIntervals(uid, changedHeartRateIntervals);
+  for (const localDate of changedHealthMetricDates) {
+    await recomputeDailyHealthMetrics(uid, localDate);
+  }
   await integrationRef.set({
     provider: "conduit_health_sync",
     status: "connected",

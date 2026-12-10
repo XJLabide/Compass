@@ -11,6 +11,7 @@ import type {
   DailyDoc,
   Exercise,
   ExpenseDoc,
+  FitnessHealthMetricsDoc,
   GoalDoc,
   NoriMessage,
   NoriThread,
@@ -63,6 +64,9 @@ export const exerciseConverter: FirestoreDataConverter<Exercise> =
 
 export const sessionConverter: FirestoreDataConverter<SessionDoc> =
   makePassthroughConverter<SessionDoc>();
+
+export const fitnessHealthMetricsConverter: FirestoreDataConverter<FitnessHealthMetricsDoc> =
+  makePassthroughConverter<FitnessHealthMetricsDoc>();
 
 export const dailyConverter: FirestoreDataConverter<DailyDoc> =
   makePassthroughConverter<DailyDoc>();

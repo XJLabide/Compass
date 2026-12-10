@@ -12,6 +12,7 @@ import {
   dailyConverter,
   exerciseConverter,
   expenseConverter,
+  fitnessHealthMetricsConverter,
   goalConverter,
   noriMessageConverter,
   noriThreadConverter,
@@ -34,6 +35,7 @@ import type {
   DailyDoc,
   Exercise,
   ExpenseDoc,
+  FitnessHealthMetricsDoc,
   GoalDoc,
   LocalDate,
   NoriMessage,
@@ -145,6 +147,16 @@ export function sessionPath(
 ): DocumentReference<SessionDoc> {
   return doc(userDoc(uid, db), "sessions", sessionId).withConverter(
     sessionConverter,
+  );
+}
+
+export function fitnessHealthMetricPath(
+  uid: string,
+  localDate: LocalDate,
+  db?: Firestore,
+): DocumentReference<FitnessHealthMetricsDoc> {
+  return doc(userDoc(uid, db), "fitnessHealthMetrics", localDate).withConverter(
+    fitnessHealthMetricsConverter,
   );
 }
 

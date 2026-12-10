@@ -41,10 +41,10 @@ The first version serves Xander's routine. Broader support for other lifters can
 
 ## Apple Health and Apple Watch integration
 
-The PWA is the only planned Compass client; a native Compass iPhone app will not be deployed. Conduit Health Sync is the approved Apple Health bridge. It sends a versioned JSON envelope over HTTPS with a per-owner Bearer token. The receiver accepts Workouts and Heart Rate batches only, filters samples to Apple Watch source metadata, and ignores other Health data types. Keep Conduit Workout Routes disabled. See [Conduit's webhook receiver guide](https://github.com/noebrito/conduit/blob/main/docs/webhook/README.md), [payload contract](https://github.com/noebrito/conduit/blob/main/docs/webhook/PAYLOADS.md), and [HTTP contract](https://github.com/noebrito/conduit/blob/main/docs/webhook/HTTP_CONTRACT.md).
+The PWA is the only planned Compass client; a native Compass iPhone app will not be deployed. Conduit Health Sync is the approved Apple Health bridge. It sends a versioned JSON envelope over HTTPS with a per-owner Bearer token. The receiver accepts Workouts, Step Count, Heart Rate, and Resting Heart Rate; it filters workouts and heart-rate samples to Apple Watch sources and combines Apple Watch plus iPhone step samples with a Watch-first fallback. Other Health data types are ignored, and Conduit Workout Routes stay disabled. Because Conduit sends raw source samples rather than the Health app's configured source priority, the combined step total can differ from a customized Health total. See [Conduit's webhook receiver guide](https://github.com/noebrito/conduit/blob/main/docs/webhook/README.md), [payload contract](https://github.com/noebrito/conduit/blob/main/docs/webhook/PAYLOADS.md), and [HTTP contract](https://github.com/noebrito/conduit/blob/main/docs/webhook/HTTP_CONTRACT.md).
 
 - The first integration imports completed workouts recorded by Apple Watch, not every third-party app writing to Apple Health. It imports workouts recorded after token creation; earlier history is ignored, including when Conduit sends a manual history import.
-- Import workout type, time, duration, and available distance, energy, and heart-rate summaries. Steps, sleep, and GPS route maps are deferred.
+- Import workout type, time, duration, and available distance, energy, and heart-rate summaries. The Hub also shows daily combined steps, average Watch heart rate, and resting Watch heart rate when those samples are available. Sleep and GPS route maps are deferred.
 - Imported workouts sync to the private Compass account and contribute to the week map, dashboard, and activity-specific trends.
 - Conduit delivery may be delayed by iOS. Show the last accepted delivery and errors; offer the user's Conduit Shortcuts action for on-demand sync. Watch measurements become available after a Watch workout is saved; live Watch BPM in the PWA is outside the initial scope.
 - Preserve an imported Apple Health workout as its own record identified by `HKWorkout.uuid`. When it corresponds to a separate Compass session, store a relationship linking the two records; do not collapse their identities. Deduplicate repeated imports by HealthKit UUID. Compass owns its set log, reps, and notes; the Watch workout supplies its available measurements. An arriving Watch record does not automatically finish an open Compass session.
@@ -78,13 +78,13 @@ Work through these steps in order. Check implementation steps as their behavior 
 
 ### Phase 2 — Conduit Health Sync
 
-- [ ] **Step 10 — Verify live Conduit delivery.** Return 2xx for the batch-less Test Connection probe, then inspect a real Apple Watch workout delivery for its sample.uuid, source.bundleId, source.productType, workout summary, and deletion behavior. The documented v1 fixtures define the expected contract, but the owner's actual Watch source metadata still needs an iPhone delivery.
+- [ ] **Step 10 — Verify live Conduit delivery.** Return 2xx for the batch-less Test Connection probe, then inspect real Watch Workout, Step Count, Heart Rate, and Resting Heart Rate deliveries. Confirm sample UUIDs, Apple Watch/iPhone source fields, Watch-first step merging, and deletion behavior. The documented v1 fixtures define the contract, but the owner's actual samples still need an iPhone delivery.
 - [x] **Step 11 — Secure the receiver.** Issue one revocable high-entropy token per Compass owner, store only its SHA-256 hash, accept it only in the Bearer header, and keep credential and raw heart-rate collections server-only.
-- [x] **Step 12 — Import and deduplicate workouts.** Accept v1 Workouts and Heart Rate batches, filter Apple Watch sources, and use sample.uuid for idempotency. Map running, strength, and sports with available duration, distance, energy, BPM summaries, and lap events.
-- [x] **Step 13 — Preserve edits, links, and privacy.** Apply deletedUuids tombstones idempotently, preserve Compass sets/notes, keep linked records distinct, ask about uncertain matches, and drop routes, steps, sleep, and unrelated Health types.
-- [ ] **Step 14 — Verify delayed and on-demand sync.** Use Conduit's Test Connection, then deliver a Watch lift, run, and sport. Confirm each appears once in the right local week; manually sync after a delayed delivery; test an edit/delete tombstone, a duplicate retry, a manual link decision, token rotation, and revocation.
+- [x] **Step 12 — Import and deduplicate workouts and daily Health metrics.** Accept v1 Workouts, Step Count, Heart Rate, and Resting Heart Rate batches. Filter workouts and heart-rate samples to Apple Watch; combine Apple Watch and iPhone steps with a Watch-first overlap policy. Use sample UUIDs for idempotency.
+- [x] **Step 13 — Preserve edits, links, and privacy.** Apply deletedUuids tombstones idempotently, preserve Compass sets/notes, keep linked records distinct, ask about uncertain workout matches, and drop routes, sleep, nutrition, and unrelated Health types.
+- [ ] **Step 14 — Verify delayed and on-demand sync.** Use Conduit's Test Connection, then deliver a Watch lift, run, sport, steps, and heart-rate samples. Confirm workouts appear once in the right local week, daily metrics are source-filtered, and steps do not double-count overlapping Watch/iPhone intervals. Manually sync after a delay; test an edit/delete tombstone, a duplicate retry, a manual link decision, token rotation, and revocation.
 
-The receiver, owner-only token controls, UUID idempotency, Apple Watch source filter, link flow, and tombstones are implemented. Phase 2 still needs a live iPhone Test Connection and workout delivery to confirm the actual source metadata and exercise the import on the production host.
+The receiver, owner-only token controls, workout and daily-metric deduplication, Apple source filters, link flow, and tombstones are implemented. Phase 2 still needs a live iPhone delivery of Watch workouts and Health metrics to confirm the actual device sources and metric totals on the production host.
 
 ### Step 1 audit — 2026-12-09
 
@@ -99,7 +99,7 @@ The receiver, owner-only token controls, UUID idempotency, Apple Watch source fi
 
 ## Initial boundaries
 
-Live Watch BPM in the PWA, GPS route maps, sleep and step imports, automatic program changes, and social features are deferred. The approved product behavior is separate from the visual design exploration; this document does not lock a screen layout or visual style.
+Live Watch BPM streaming, GPS route maps, sleep imports, automatic program changes, and social features are deferred. The approved product behavior is separate from the visual design exploration; this document does not lock a screen layout or visual style.
 
 ## Success check
 

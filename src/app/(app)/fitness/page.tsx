@@ -14,8 +14,8 @@ import {
   type QuerySnapshot,
 } from "firebase/firestore";
 import { useAuth } from "@/lib/auth/useAuth";
-import { profilePath, programPath, sessionsPath } from "@/lib/db/paths";
-import type { Profile, ProgramDoc, SessionDoc } from "@/lib/db/types";
+import { fitnessHealthMetricPath, profilePath, programPath, sessionsPath } from "@/lib/db/paths";
+import type { FitnessHealthMetricsDoc, Profile, ProgramDoc, SessionDoc } from "@/lib/db/types";
 import { computeLocalDate, getRotationView } from "@/lib/workout/scheduling";
 import {
   Dumbbell,
@@ -117,6 +117,8 @@ export default function FitnessPage() {
   const [sportsModalOpen, setSportsModalOpen] = useState(false);
   const [selectedWeekStart, setSelectedWeekStart] = useState<string | null>(null);
   const [selectedDayDate, setSelectedDayDate] = useState<string | null>(null);
+  const [healthMetrics, setHealthMetrics] = useState<FitnessHealthMetricsDoc | null>(null);
+  const [healthMetricsLoaded, setHealthMetricsLoaded] = useState(false);
   const [startingWorkout, setStartingWorkout] = useState(false);
   const [startWorkoutError, setStartWorkoutError] = useState("");
 
@@ -223,6 +225,28 @@ export default function FitnessPage() {
   const selectedDay = currentWeek.find((day) => day.date === selectedDayDate)
     ?? currentWeek.find((day) => day.date === localDate)
     ?? currentWeek[0];
+  const healthMetricDate = selectedDay?.date ?? localDate;
+  useEffect(() => {
+    if (!user?.uid) {
+      setHealthMetrics(null);
+      setHealthMetricsLoaded(true);
+      return;
+    }
+    setHealthMetrics(null);
+    setHealthMetricsLoaded(false);
+    return onSnapshot(
+      fitnessHealthMetricPath(user.uid, healthMetricDate),
+      (snapshot) => {
+        setHealthMetrics(snapshot.data() ?? null);
+        setHealthMetricsLoaded(true);
+      },
+      (error) => {
+        setHealthMetrics(null);
+        setHealthMetricsLoaded(true);
+        setLoadError(error.message);
+      },
+    );
+  }, [user?.uid, healthMetricDate]);
   const selectedDayStats = useMemo(() => {
     const sessions = selectedDay?.completed ?? [];
     const strengthSessions = sessions.filter((row) => !row.session.activityType || row.session.activityType === "weight_lifting").length;
@@ -456,6 +480,40 @@ export default function FitnessPage() {
             ))}
           </div>
         </div>
+      </section>
+
+      <section aria-labelledby="health-snapshot-heading" className="mt-4 rounded-2xl border border-border bg-panel p-4">
+        <div className="flex items-baseline justify-between gap-2">
+          <h2 id="health-snapshot-heading" className="text-sm font-semibold">Health snapshot</h2>
+          <span className="text-xs text-muted">{healthMetricDate}</span>
+        </div>
+        {healthMetricsLoaded && healthMetrics ? (
+          <>
+            <dl className="mt-3 grid grid-cols-3 divide-x divide-border">
+              <div className="pr-2">
+                <dt className="text-[11px] leading-tight text-muted">Steps</dt>
+                <dd className="mt-1 text-lg font-semibold tabular-nums">{healthMetrics.steps?.toLocaleString() ?? "—"}</dd>
+              </div>
+              <div className="px-2">
+                <dt className="text-[11px] leading-tight text-muted">Avg HR</dt>
+                <dd className="mt-1 text-lg font-semibold tabular-nums">{healthMetrics.averageHeartRateBpm ?? "—"}{healthMetrics.averageHeartRateBpm !== undefined ? <span className="ml-1 text-xs font-normal text-muted">bpm</span> : null}</dd>
+              </div>
+              <div className="pl-2">
+                <dt className="text-[11px] leading-tight text-muted">Resting HR</dt>
+                <dd className="mt-1 text-lg font-semibold tabular-nums">{healthMetrics.restingHeartRateBpm ?? "—"}{healthMetrics.restingHeartRateBpm !== undefined ? <span className="ml-1 text-xs font-normal text-muted">bpm</span> : null}</dd>
+              </div>
+            </dl>
+            <p className="mt-3 border-t border-border pt-2 text-[11px] text-muted">
+              Apple Health · steps use Watch-first, iPhone fallback to limit overlap.
+            </p>
+          </>
+        ) : healthMetricsLoaded ? (
+          <p className="mt-3 text-xs leading-5 text-muted">
+            No Apple Health metrics for this day yet. Enable Step Count, Heart Rate, and Resting Heart Rate in Conduit, then run its on-demand sync. <Link href="/settings#integrations" className="text-orange-300 hover:underline">Open integration settings</Link>
+          </p>
+        ) : (
+          <p className="mt-3 text-xs text-muted">Loading Apple Health metrics…</p>
+        )}
       </section>
 
       <nav aria-label="Activity details" className="mt-4 divide-y divide-border rounded-2xl border border-border bg-panel px-3">
