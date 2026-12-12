@@ -1,23 +1,39 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { onSnapshot, orderBy, query } from "firebase/firestore";
+import {
+  deleteField,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  writeBatch,
+} from "firebase/firestore";
 import { format, isValid, parseISO } from "date-fns";
-import { ArrowLeft, Eye, EyeOff } from "lucide-react";
+import { ArrowLeft, Eye, EyeOff, X } from "lucide-react";
 
 import Skeleton from "@/components/ui/Skeleton";
 import TransactionRow, {
   type TransactionRowData,
 } from "@/components/money/TransactionRow";
 import { useUserData } from "@/lib/data/UserDataProvider";
-import { expensesPath } from "@/lib/db/paths";
-import { displayCategory } from "@/lib/money/categories";
-import { formatCurrencyAmount } from "@/lib/money/currency";
+import { accountsPath, expensePath, expensesPath } from "@/lib/db/paths";
+import type { AccountBalanceDoc, ExpenseDoc } from "@/lib/db/types";
+import {
+  DEFAULT_INCOME_CATEGORY,
+  displayCategory,
+  listExpenseCategories,
+  listIncomeCategories,
+} from "@/lib/money/categories";
+import { convertMinorAmount, stageAccountBalanceChange } from "@/lib/money/accountBalanceLedger";
+import { isLegacySeededAccount } from "@/lib/money/legacyFinanceSeeds";
 
 type TransactionKindFilter = "all" | "expense" | "income";
 
 const LOAD_TIMEOUT_MS = 10_000;
+
+type AccountRow = { id: string; data: AccountBalanceDoc };
 
 interface TransactionRouteFilter {
   accountId: string | null;
@@ -48,12 +64,23 @@ export default function TransactionsPage() {
   const { uid, profile } = useUserData();
   const currency = profile?.currency ?? "PHP";
   const [rows, setRows] = useState<TransactionRowData[] | null>(null);
+  const [accounts, setAccounts] = useState<AccountRow[] | null>(null);
+  const [accountsError, setAccountsError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [search, setSearch] = useState("");
   const [kindFilter, setKindFilter] = useState<TransactionKindFilter>("all");
   const [routeFilter, setRouteFilter] = useState(EMPTY_ROUTE_FILTER);
   const [routeFilterReady, setRouteFilterReady] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editAmount, setEditAmount] = useState("");
+  const [editAccountId, setEditAccountId] = useState("");
+  const [editKind, setEditKind] = useState<"expense" | "income">("expense");
+  const [editCategory, setEditCategory] = useState("other");
+  const [editDate, setEditDate] = useState("");
+  const [editNote, setEditNote] = useState("");
+  const [editError, setEditError] = useState<string | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
   const [hideAmounts, setHideAmounts] = useState<boolean>(() => {
     if (typeof window === "undefined") return false;
     return localStorage.getItem("compass_finances_privacy_mode") === "true";
@@ -122,6 +149,120 @@ export default function TransactionsPage() {
     };
   }, [uid, reloadKey]);
 
+  useEffect(() => {
+    if (!uid) return;
+    setAccounts(null);
+    setAccountsError(null);
+    const unsubscribe = onSnapshot(
+      accountsPath(uid),
+      (snapshot) => {
+        setAccounts(snapshot.docs.flatMap((document) => {
+          const data = document.data();
+          return isLegacySeededAccount(data) ? [] : [{ id: document.id, data }];
+        }));
+        setAccountsError(null);
+      },
+      (snapshotError) => {
+        setAccounts([]);
+        setAccountsError(snapshotError.message);
+      },
+    );
+    return () => unsubscribe();
+  }, [uid]);
+
+  const startEdit = (row: TransactionRowData) => {
+    setEditingId(row.id);
+    setEditAmount(String(row.data.amountMinor / 100));
+    setEditAccountId(row.data.accountId ?? "");
+    setEditKind(row.data.kind);
+    setEditCategory(row.data.category || "other");
+    setEditDate(row.data.localDate);
+    setEditNote(row.data.note ?? "");
+    setEditError(null);
+  };
+
+  const cancelEdit = () => {
+    setEditingId(null);
+    setEditError(null);
+  };
+
+  const saveEdit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!uid || !editingId || savingEdit) return;
+    const original = rows?.find((row) => row.id === editingId);
+    if (!original) {
+      setEditError("This transaction could not be found. Refresh the list and try again.");
+      return;
+    }
+    if (!accounts) {
+      setEditError("Accounts are still loading. Try again in a moment.");
+      return;
+    }
+    if (accountsError) {
+      setEditError("Accounts could not load. Reconnect before editing this transaction.");
+      return;
+    }
+    const selectedAccount = accounts.find((account) => account.id === editAccountId);
+    if (!selectedAccount) {
+      setEditError("Choose the account or cash balance for this transaction.");
+      return;
+    }
+    const value = Number.parseFloat(editAmount);
+    if (!Number.isFinite(value) || value <= 0 || !editDate) {
+      setEditError("Enter a valid positive amount and date.");
+      return;
+    }
+
+    const amountMinor = Math.round(value * 100);
+    const entryCurrency = original.data.currency || currency;
+    const accountCurrency = selectedAccount.data.currency || currency;
+    setSavingEdit(true);
+    setEditError(null);
+    try {
+      const accountAmountMinor = await convertMinorAmount(
+        amountMinor,
+        entryCurrency,
+        accountCurrency,
+      );
+      const payload: ExpenseDoc = {
+        amountMinor,
+        currency: entryCurrency,
+        kind: editKind,
+        category: editCategory.trim() || (editKind === "income" ? DEFAULT_INCOME_CATEGORY : "other"),
+        localDate: editDate,
+        accountId: selectedAccount.id,
+        accountName: selectedAccount.data.name,
+        accountBalanceDeltaMinor: editKind === "income" ? accountAmountMinor : -accountAmountMinor,
+        accountBalanceCurrency: accountCurrency,
+        date: serverTimestamp() as any,
+        createdAt: original.data.createdAt,
+        updatedAt: serverTimestamp() as any,
+        ...(editNote.trim() ? { note: editNote.trim() } : {}),
+      };
+      const collection = expensesPath(uid);
+      const batch = writeBatch(collection.firestore);
+      stageAccountBalanceChange(
+        batch,
+        uid,
+        original.data,
+        payload,
+        new Set(accounts.map((account) => account.id)),
+        collection.firestore,
+      );
+      batch.update(expensePath(uid, editingId), {
+        ...payload,
+        note: editNote.trim() || deleteField(),
+      });
+      await batch.commit();
+      setEditingId(null);
+      setEditError(null);
+    } catch (saveError) {
+      setEditError(saveError instanceof Error ? saveError.message : "Failed to save transaction.");
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
   const orderedRows = useMemo(
     () =>
       [...(rows ?? [])].sort((left, right) => {
@@ -153,6 +294,10 @@ export default function TransactionsPage() {
         .includes(term);
     });
   }, [kindFilter, scopedRows, search]);
+  const editCategoryOptions = useMemo(
+    () => editKind === "income" ? listIncomeCategories() : listExpenseCategories(profile),
+    [editKind, profile],
+  );
 
   const periodStartLabel = formatPeriodDate(routeFilter.startDate);
   const periodEndLabel = formatPeriodDate(routeFilter.endDate);
@@ -282,12 +427,134 @@ export default function TransactionsPage() {
           ) : (
             <div className="space-y-2">
               {filteredRows.map((row) => (
-                <TransactionRow
-                  key={row.id}
-                  row={row}
-                  fallbackCurrency={currency}
-                  hideAmounts={hideAmounts}
-                />
+                <div key={row.id} className="space-y-2">
+                  <TransactionRow
+                    row={row}
+                    fallbackCurrency={currency}
+                    hideAmounts={hideAmounts}
+                    onEdit={startEdit}
+                  />
+                  {editingId === row.id ? (
+                    <form
+                      onSubmit={saveEdit}
+                      className="space-y-4 rounded-lg border border-accent/30 bg-neutral-900/70 p-4"
+                      aria-label={"Edit " + displayCategory(row.data.category) + " transaction"}
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <h2 className="text-sm font-semibold text-neutral-100">Edit transaction</h2>
+                        <button
+                          type="button"
+                          onClick={cancelEdit}
+                          aria-label="Cancel editing transaction"
+                          className="rounded-md p-1.5 text-muted transition hover:bg-neutral-800 hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        >
+                          <X aria-hidden="true" className="h-4 w-4" />
+                        </button>
+                      </div>
+                      {editError ? <p role="alert" className="text-sm text-red-300">{editError}</p> : null}
+                      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                        <div>
+                          <label htmlFor={"edit-amount-" + row.id} className="text-xs font-medium text-neutral-300">Amount ({row.data.currency || currency})</label>
+                          <input
+                            id={"edit-amount-" + row.id}
+                            type="number"
+                            min="0.01"
+                            step="0.01"
+                            required
+                            value={editAmount}
+                            onChange={(inputEvent) => setEditAmount(inputEvent.target.value)}
+                            className="mt-1.5 h-10 w-full rounded-md border border-border bg-neutral-800 px-3 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor={"edit-date-" + row.id} className="text-xs font-medium text-neutral-300">Date</label>
+                          <input
+                            id={"edit-date-" + row.id}
+                            type="date"
+                            required
+                            value={editDate}
+                            onChange={(inputEvent) => setEditDate(inputEvent.target.value)}
+                            className="mt-1.5 h-10 w-full rounded-md border border-border bg-neutral-800 px-3 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor={"edit-kind-" + row.id} className="text-xs font-medium text-neutral-300">Type</label>
+                          <select
+                            id={"edit-kind-" + row.id}
+                            value={editKind}
+                            onChange={(inputEvent) => {
+                              const nextKind = inputEvent.target.value as "expense" | "income";
+                              setEditKind(nextKind);
+                              setEditCategory(nextKind === "income" ? DEFAULT_INCOME_CATEGORY : "food");
+                            }}
+                            className="mt-1.5 h-10 w-full rounded-md border border-border bg-neutral-800 px-3 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
+                          >
+                            <option value="expense">Expense</option>
+                            <option value="income">Income</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label htmlFor={"edit-category-" + row.id} className="text-xs font-medium text-neutral-300">Category</label>
+                          <select
+                            id={"edit-category-" + row.id}
+                            value={editCategory}
+                            onChange={(inputEvent) => setEditCategory(inputEvent.target.value)}
+                            className="mt-1.5 h-10 w-full rounded-md border border-border bg-neutral-800 px-3 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
+                          >
+                            {editCategoryOptions.map((categoryOption) => (
+                              <option key={categoryOption.id} value={categoryOption.id}>{categoryOption.label}</option>
+                            ))}
+                            {editCategory && !editCategoryOptions.some((categoryOption) => categoryOption.id === editCategory) ? (
+                              <option value={editCategory}>{displayCategory(editCategory)} (existing)</option>
+                            ) : null}
+                          </select>
+                        </div>
+                        <div>
+                          <label htmlFor={"edit-account-" + row.id} className="text-xs font-medium text-neutral-300">Account / cash balance</label>
+                          <select
+                            id={"edit-account-" + row.id}
+                            required
+                            value={editAccountId}
+                            onChange={(inputEvent) => setEditAccountId(inputEvent.target.value)}
+                            disabled={!accounts || Boolean(accountsError) || accounts.length === 0}
+                            className="mt-1.5 h-10 w-full rounded-md border border-border bg-neutral-800 px-3 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent disabled:opacity-60"
+                          >
+                            <option value="" disabled>{accounts ? "Choose an account" : "Loading accounts…"}</option>
+                            {accounts?.map((account) => (
+                              <option key={account.id} value={account.id}>{account.data.name} · {account.data.currency}</option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label htmlFor={"edit-note-" + row.id} className="text-xs font-medium text-neutral-300">Note</label>
+                          <input
+                            id={"edit-note-" + row.id}
+                            type="text"
+                            value={editNote}
+                            onChange={(inputEvent) => setEditNote(inputEvent.target.value)}
+                            className="mt-1.5 h-10 w-full rounded-md border border-border bg-neutral-800 px-3 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
+                          />
+                        </div>
+                      </div>
+                      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                        <button
+                          type="button"
+                          onClick={cancelEdit}
+                          className="h-10 rounded-md border border-border px-4 text-sm font-medium text-neutral-200 transition hover:border-neutral-600"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={savingEdit || !accounts?.length || Boolean(accountsError)}
+                          className="h-10 rounded-md bg-accent px-4 text-sm font-semibold text-accent-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {savingEdit ? "Saving…" : "Save changes"}
+                        </button>
+                      </div>
+                    </form>
+                  ) : null}
+                </div>
               ))}
             </div>
           )}

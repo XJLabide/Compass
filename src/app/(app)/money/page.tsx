@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import Link from "next/link";
 import {
   addDoc,
+  deleteField,
   doc,
   onSnapshot,
   orderBy,
@@ -159,6 +160,10 @@ export default function FinancePage() {
   const [note, setNote] = useState("");
   const [entryDate, setEntryDate] = useState(today);
   const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null);
+  const editingExpense = editingExpenseId
+    ? allRows?.find((row) => row.id === editingExpenseId)?.data
+    : null;
+  const entryCurrency = editingExpense?.currency || userCurrency;
   const [deletedExpense, setDeletedExpense] = useState<ExpenseRow | null>(null);
   const [transactionReloadKey, setTransactionReloadKey] = useState(0);
   const [adding, setAdding] = useState(false);
@@ -473,14 +478,14 @@ export default function FinancePage() {
         const accountCurrency = selectedAccount.data.currency || userCurrency;
         const accountAmountMinor = await convertMinorAmount(
           amountMinor,
-          userCurrency,
+          entryCurrency,
           accountCurrency,
         );
         const accountBalanceDeltaMinor =
           kind === "income" ? accountAmountMinor : -accountAmountMinor;
         const payload: ExpenseDoc = {
           amountMinor,
-          currency: userCurrency,
+          currency: entryCurrency,
           kind,
           category: category.trim() || (kind === "income" ? DEFAULT_INCOME_CATEGORY : "other"),
           localDate,
@@ -505,7 +510,10 @@ export default function FinancePage() {
           expenseCollection.firestore,
         );
         if (editingExpenseId) {
-          batch.set(expensePath(uid, editingExpenseId), payload, { merge: true });
+          batch.update(expensePath(uid, editingExpenseId), {
+            ...payload,
+            note: trimmedNote || deleteField(),
+          });
         } else {
           batch.set(doc(expenseCollection), payload);
         }
@@ -552,6 +560,7 @@ export default function FinancePage() {
       uid,
       amount,
       userCurrency,
+      entryCurrency,
       kind,
       category,
       entryDate,
@@ -1175,7 +1184,7 @@ export default function FinancePage() {
                   </label>
                   <div className="mt-1.5 flex h-14 min-w-0 items-center rounded-lg border border-border bg-neutral-800 px-3 transition-colors focus-within:border-accent focus-within:ring-2 focus-within:ring-accent">
                     <span aria-hidden="true" className="shrink-0 text-lg font-medium text-muted">
-                      {getCurrencySymbol(userCurrency)}
+                      {getCurrencySymbol(entryCurrency)}
                     </span>
                     <input
                       id="cashflow-amount"

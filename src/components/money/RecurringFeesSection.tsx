@@ -2,6 +2,7 @@
 
 import {
   addDoc,
+  deleteField,
   deleteDoc,
   onSnapshot,
   orderBy,
@@ -9,7 +10,7 @@ import {
   serverTimestamp,
   updateDoc,
 } from "firebase/firestore";
-import { CalendarClock, Plus, Power, Trash2, X } from "lucide-react";
+import { CalendarClock, Pencil, Plus, Power, Trash2, X } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -117,6 +118,7 @@ export default function RecurringFeesSection({
   const [cadence, setCadence] = useState<RecurringFeeCadence>("monthly");
   const [billingDay, setBillingDay] = useState("1");
   const [formOpen, setFormOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -176,6 +178,36 @@ export default function RecurringFeesSection({
       }),
     [rows, today],
   );
+  const editingCurrency = editingId
+    ? rows?.find((row) => row.id === editingId)?.data.currency || currency
+    : currency;
+
+  const resetForm = useCallback(() => {
+    setEditingId(null);
+    setName("");
+    setAmount("");
+    setCategory("subscriptions");
+    setFeeKind("recurring");
+    setDueDate(today);
+    setCadence("monthly");
+    setBillingDay("1");
+    setError(null);
+    setFormOpen(false);
+  }, [today]);
+
+  const startEdit = useCallback((row: RecurringRow) => {
+    setEditingId(row.id);
+    setName(row.data.name);
+    setAmount(String(row.data.amountMinor / 100));
+    setCategory(row.data.category || "other");
+    setFeeKind(row.data.kind === "pay_later" ? "pay_later" : "recurring");
+    setDueDate(row.data.nextDueDate ?? today);
+    setCadence(row.data.cadence ?? "monthly");
+    setBillingDay(String(row.data.billingDay ?? 1));
+    setError(null);
+    setFormOpen(true);
+    window.requestAnimationFrame(() => document.getElementById("recurring-fee-form")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  }, [today]);
 
   const handleSubmit = useCallback(
     async (e: FormEvent) => {
@@ -187,29 +219,56 @@ export default function RecurringFeesSection({
       setSaving(true);
       setError(null);
       try {
-        await addDoc(recurringFeesPath(uid), {
+        const existing = editingId ? rows?.find((row) => row.id === editingId)?.data : null;
+        if (editingId && !existing) throw new Error("This fee could not be found. Refresh and try again.");
+        const scheduleChanged = existing && feeKind === "recurring" && (
+          existing.kind === "pay_later" ||
+          existing.cadence !== cadence ||
+          (existing.billingDay ?? 1) !== clampBillingDay(Number(billingDay) || 1)
+        );
+        const fields = {
           name: title,
           kind: feeKind,
           amountMinor: Math.round(value * 100),
-          currency,
+          currency: existing?.currency || currency,
           category: feeKind === "pay_later" ? "other" : category,
-          ...(feeKind === "recurring"
-            ? { cadence, billingDay: clampBillingDay(Number(billingDay) || 1) }
-            : { nextDueDate: dueDate }),
-          active: true,
-          createdAt: serverTimestamp(),
+          cadence: feeKind === "recurring" ? cadence : deleteField(),
+          billingDay: feeKind === "recurring" ? clampBillingDay(Number(billingDay) || 1) : deleteField(),
+          billingMonthDay: feeKind === "recurring" && !scheduleChanged && existing?.billingMonthDay
+            ? existing.billingMonthDay
+            : deleteField(),
+          nextDueDate: feeKind === "pay_later"
+            ? dueDate
+            : !scheduleChanged && existing?.nextDueDate
+              ? existing.nextDueDate
+              : deleteField(),
           updatedAt: serverTimestamp(),
-        } as unknown as RecurringFeeDoc);
-        setName("");
-        setAmount("");
-        setFormOpen(false);
+        };
+        if (editingId) {
+          await updateDoc(recurringFeePath(uid, editingId), fields);
+        } else {
+          await addDoc(recurringFeesPath(uid), {
+            name: title,
+            kind: feeKind,
+            amountMinor: fields.amountMinor,
+            currency,
+            category: fields.category,
+            ...(feeKind === "recurring"
+              ? { cadence, billingDay: fields.billingDay }
+              : { nextDueDate: dueDate }),
+            active: true,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          } as unknown as RecurringFeeDoc);
+        }
+        resetForm();
       } catch (err) {
         setError(err instanceof Error ? err.message : "Failed to save fee");
       } finally {
         setSaving(false);
       }
     },
-    [amount, billingDay, cadence, category, currency, dueDate, feeKind, name, saving, uid],
+    [amount, billingDay, cadence, category, currency, dueDate, editingId, feeKind, name, resetForm, rows, saving, uid],
   );
 
   const toggleActive = useCallback(
@@ -261,7 +320,7 @@ export default function RecurringFeesSection({
           {canManage ? (
             <button
               type="button"
-              onClick={() => setFormOpen((open) => !open)}
+              onClick={() => formOpen ? resetForm() : setFormOpen(true)}
               aria-expanded={formOpen}
               aria-controls="recurring-fee-form"
               className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-md border border-border px-3 text-xs font-semibold text-neutral-200 transition-colors hover:border-neutral-600 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
@@ -284,6 +343,7 @@ export default function RecurringFeesSection({
           onSubmit={handleSubmit}
           className="mt-4 space-y-4 border-t border-border/60 pt-4"
         >
+          {editingId ? <h3 className="text-sm font-semibold text-neutral-100">Edit fee</h3> : null}
           <div>
             <label htmlFor="fee-kind" className="text-xs font-medium text-neutral-300">Fee type</label>
             <select
@@ -314,7 +374,7 @@ export default function RecurringFeesSection({
             </div>
             <div>
               <label htmlFor="recurring-fee-amount" className="text-xs font-medium text-neutral-300">
-                Amount
+                Amount ({editingCurrency})
               </label>
               <input
                 id="recurring-fee-amount"
@@ -360,6 +420,9 @@ export default function RecurringFeesSection({
                     {c.label}
                   </option>
                 ))}
+                {category && !categoryOptions.some((option) => option.id === category) ? (
+                  <option value={category}>{displayCategory(category)} (existing)</option>
+                ) : null}
               </select>
             </div>
             <div>
@@ -398,12 +461,7 @@ export default function RecurringFeesSection({
           <div className="flex flex-col-reverse gap-2 border-t border-border/60 pt-3 sm:flex-row sm:justify-end">
             <button
               type="button"
-              onClick={() => {
-                setName("");
-                setAmount("");
-                setError(null);
-                setFormOpen(false);
-              }}
+              onClick={resetForm}
               className="h-10 w-full rounded-md border border-border px-4 text-sm font-medium text-neutral-200 transition-colors hover:border-neutral-600 sm:w-auto"
             >
               Cancel
@@ -413,7 +471,7 @@ export default function RecurringFeesSection({
               disabled={saving || !name.trim() || !amount}
               className="h-10 w-full rounded-md bg-accent px-4 text-sm font-semibold text-accent-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
             >
-              {saving ? "Saving…" : "Add fee"}
+              {saving ? "Saving…" : editingId ? "Save changes" : "Add fee"}
             </button>
           </div>
         </form>
@@ -484,6 +542,14 @@ export default function RecurringFeesSection({
                 </div>
                 {canManage ? (
                   <>
+                    <button
+                      type="button"
+                      onClick={() => startEdit(row)}
+                      aria-label={`Edit ${row.data.name} fee`}
+                      className="rounded-md p-1.5 text-muted hover:bg-neutral-800 hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    >
+                      <Pencil aria-hidden="true" className="h-4 w-4" />
+                    </button>
                     <button
                       type="button"
                       onClick={() => toggleActive(row)}
