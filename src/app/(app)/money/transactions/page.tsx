@@ -95,6 +95,7 @@ export default function TransactionsPage() {
         startDate: params.get("startDate"),
         endDate: params.get("endDate"),
       });
+      setSearch(params.get("search") ?? "");
       setRouteFilterReady(true);
     };
 

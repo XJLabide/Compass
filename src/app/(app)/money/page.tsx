@@ -25,6 +25,7 @@ import {
   Pencil,
   RotateCcw,
   Scale,
+  PieChart,
   X,
 } from "lucide-react";
 import clsx from "clsx";
@@ -48,6 +49,7 @@ import { DEFAULT_INCOME_CATEGORY, displayCategory, listExpenseCategories, listIn
 import PortfolioTab from "@/components/money/PortfolioTab";
 import BalancesTab from "@/components/money/BalancesTab";
 import NetWorthTab from "@/components/money/NetWorthTab";
+import InsightsTab from "@/components/money/InsightsTab";
 import {
   FINANCE_HERO_BACKGROUND_STYLE,
   FINANCE_HERO_CARD_CLASS,
@@ -125,7 +127,7 @@ export default function FinancePage() {
   const currentMonthStart = useMemo(() => monthStartFor(today), [today]);
   const currentMonthEnd = useMemo(() => monthEndFor(today), [today]);
 
-  const [activeTab, setActiveTab] = useState<"spending" | "netWorth" | "budget" | "accounts" | "investments">("spending");
+  const [activeTab, setActiveTab] = useState<"spending" | "netWorth" | "budget" | "accounts" | "investments" | "insights">("spending");
   const [hasVisitedNetWorth, setHasVisitedNetWorth] = useState(false);
   const [hideAmounts, setHideAmounts] = useState<boolean>(() => {
     if (typeof window === "undefined") return false;
@@ -731,6 +733,18 @@ export default function FinancePage() {
           Spending
         </button>
         <button
+          onClick={() => setActiveTab("insights")}
+          className={clsx(
+            "flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2.5 text-xs font-semibold transition sm:px-4",
+            activeTab === "insights"
+              ? "border-accent text-accent"
+              : "border-transparent text-muted hover:text-neutral-200",
+          )}
+        >
+          <PieChart className="h-4 w-4" />
+          Insights
+        </button>
+        <button
           onClick={() => setActiveTab("budget")}
           className={clsx(
             "flex items-center gap-1.5 border-b-2 px-3 sm:px-4 py-2.5 text-xs font-semibold transition shrink-0",
@@ -817,6 +831,10 @@ export default function FinancePage() {
 
       {activeTab === "investments" && (
         <PortfolioTab uid={uid} userCurrency={userCurrency} hideAmounts={hideAmounts} />
+      )}
+
+      {activeTab === "insights" && (
+        <InsightsTab uid={uid} today={today} currency={userCurrency} hideAmounts={hideAmounts} />
       )}
 
       {activeTab === "spending" && !hasActiveDay ? (
