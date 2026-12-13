@@ -508,7 +508,7 @@ export default function InsightsTab({ uid, today, currency, hideAmounts }: { uid
             </>}
         </Panel>
       </div>
-      <p className="text-xs text-muted">Planning estimate using today's balances and market values. It assumes a steady monthly net cash flow and no investment growth, market loss, interest, inflation, or unlogged activity. Rates and prices can change.</p>
+      <p className="text-xs text-muted">Planning estimate using today&apos;s balances and market values. It assumes a steady monthly net cash flow and no investment growth, market loss, interest, inflation, or unlogged activity. Rates and prices can change.</p>
     </div> : null}
   </div>;
 }
