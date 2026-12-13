@@ -501,19 +501,20 @@ export default function RecurringFeesSection({
             return (
               <li
                 key={row.id}
-                className="flex items-center gap-3 px-3 py-3"
+                className="px-3 py-3 sm:flex sm:items-center sm:gap-3"
               >
+                <div className="flex min-w-0 items-start gap-3 sm:flex-1 sm:items-center">
                 <CalendarClock
                   aria-hidden
                   className={
                     row.data.active
-                      ? "h-4 w-4 shrink-0 text-accent"
-                      : "h-4 w-4 shrink-0 text-muted"
+                      ? "mt-0.5 h-4 w-4 shrink-0 text-accent sm:mt-0"
+                      : "mt-0.5 h-4 w-4 shrink-0 text-muted sm:mt-0"
                   }
                 />
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <span className="truncate text-sm font-medium text-neutral-100">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span className="min-w-0 break-words text-sm font-medium text-neutral-100">
                       {row.data.name}
                     </span>
                     <span className="shrink-0 text-[11px] text-muted">
@@ -530,7 +531,9 @@ export default function RecurringFeesSection({
                       : ""}
                   </div>
                 </div>
-                <div className="shrink-0 text-right">
+                </div>
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 sm:mt-0 sm:shrink-0 sm:flex-nowrap sm:gap-3">
+                <div className="shrink-0 text-left sm:text-right">
                   <div className="text-sm font-semibold tabular-nums text-neutral-100">
                     {formatMoney(row.data.amountMinor, row.data.currency)}
                   </div>
@@ -541,12 +544,12 @@ export default function RecurringFeesSection({
                   ) : null}
                 </div>
                 {canManage ? (
-                  <>
+                  <div className="ml-auto flex shrink-0 items-center gap-0.5 sm:ml-0">
                     <button
                       type="button"
                       onClick={() => startEdit(row)}
                       aria-label={`Edit ${row.data.name} fee`}
-                      className="rounded-md p-1.5 text-muted hover:bg-neutral-800 hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                      className="flex h-10 w-10 items-center justify-center rounded-md text-muted hover:bg-neutral-800 hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:h-8 sm:w-8"
                     >
                       <Pencil aria-hidden="true" className="h-4 w-4" />
                     </button>
@@ -554,7 +557,7 @@ export default function RecurringFeesSection({
                       type="button"
                       onClick={() => toggleActive(row)}
                       aria-label={row.data.kind === "pay_later" ? (row.data.active ? "Dismiss payment reminder" : "Reopen payment reminder") : (row.data.active ? "Pause fee" : "Resume fee")}
-                      className="rounded-md p-1.5 text-muted hover:bg-neutral-800 hover:text-neutral-100"
+                      className="flex h-10 w-10 items-center justify-center rounded-md text-muted hover:bg-neutral-800 hover:text-neutral-100 sm:h-8 sm:w-8"
                     >
                       <Power className="h-4 w-4" />
                     </button>
@@ -562,12 +565,13 @@ export default function RecurringFeesSection({
                       type="button"
                       onClick={() => remove(row.id)}
                       aria-label="Delete recurring fee"
-                      className="rounded-md p-1.5 text-muted hover:bg-red-500/10 hover:text-red-300"
+                      className="flex h-10 w-10 items-center justify-center rounded-md text-muted hover:bg-red-500/10 hover:text-red-300 sm:h-8 sm:w-8"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
-                  </>
+                  </div>
                 ) : null}
+                </div>
               </li>
             );
           })

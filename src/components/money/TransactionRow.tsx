@@ -30,17 +30,17 @@ export default function TransactionRow({
   const isIncome = row.data.kind === "income";
 
   return (
-    <div className="flex items-center justify-between gap-3 rounded-lg border border-border/60 bg-neutral-900/30 px-3 py-3 transition-colors hover:border-neutral-700">
-      <div className="flex min-w-0 items-start gap-2.5">
+    <div className="rounded-lg border border-border/60 bg-neutral-900/30 px-3 py-3 transition-colors hover:border-neutral-700 sm:flex sm:items-center sm:justify-between sm:gap-3">
+      <div className="flex min-w-0 items-start gap-2.5 sm:flex-1">
         <span aria-hidden="true" className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center text-muted">
           {isIncome ? <ArrowDownRight className="h-4 w-4" /> : <ArrowUpRight className="h-4 w-4" />}
         </span>
-        <div className="min-w-0">
-          <p className="truncate text-sm font-semibold text-neutral-100">
+        <div className="min-w-0 flex-1">
+          <p className="break-words text-sm font-semibold text-neutral-100 sm:truncate">
             {displayCategory(row.data.category)}
           </p>
           {row.data.note ? (
-            <p className="mt-0.5 truncate text-sm text-neutral-300" title={row.data.note}>
+            <p className="mt-0.5 break-words text-sm text-neutral-300 sm:truncate" title={row.data.note}>
               {row.data.note}
             </p>
           ) : null}
@@ -48,14 +48,14 @@ export default function TransactionRow({
             {isIncome ? "Income" : "Expense"} · {formatTransactionDate(row.data.localDate)}
           </p>
           {row.data.accountName ? (
-            <p className="mt-0.5 truncate text-xs text-muted" title={row.data.accountName}>
+            <p className="mt-0.5 break-words text-xs text-muted sm:truncate" title={row.data.accountName}>
               {isIncome ? "Into " : "From "}{row.data.accountName}
             </p>
           ) : null}
         </div>
       </div>
 
-      <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+      <div className="mt-2 flex items-center gap-1 pl-7 sm:mt-0 sm:shrink-0 sm:gap-2 sm:pl-0">
         <span
           className={`whitespace-nowrap text-right text-sm font-semibold tabular-nums ${
             isIncome ? "text-emerald-400" : "text-neutral-100"
@@ -69,27 +69,31 @@ export default function TransactionRow({
             hideAmounts,
           )}
         </span>
-        {onEdit ? (
-          <button
-            type="button"
-            onClick={() => onEdit(row)}
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-neutral-800 hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:h-9 sm:w-9"
-            title="Edit transaction"
-            aria-label={`Edit ${displayCategory(row.data.category)} transaction`}
-          >
-            <Pencil aria-hidden="true" className="h-4 w-4" />
-          </button>
-        ) : null}
-        {onDelete ? (
-          <button
-            type="button"
-            onClick={() => onDelete(row)}
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-neutral-800 hover:text-rose-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:h-9 sm:w-9"
-            title="Delete transaction"
-            aria-label={`Delete ${displayCategory(row.data.category)} transaction`}
-          >
-            <Trash2 aria-hidden="true" className="h-4 w-4" />
-          </button>
+        {(onEdit || onDelete) ? (
+          <div className="ml-auto flex shrink-0 items-center gap-1 sm:ml-0 sm:gap-2">
+          {onEdit ? (
+            <button
+              type="button"
+              onClick={() => onEdit(row)}
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-neutral-800 hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:h-9 sm:w-9"
+              title="Edit transaction"
+              aria-label={`Edit ${displayCategory(row.data.category)} transaction`}
+            >
+              <Pencil aria-hidden="true" className="h-4 w-4" />
+            </button>
+          ) : null}
+          {onDelete ? (
+            <button
+              type="button"
+              onClick={() => onDelete(row)}
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-neutral-800 hover:text-rose-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:h-9 sm:w-9"
+              title="Delete transaction"
+              aria-label={`Delete ${displayCategory(row.data.category)} transaction`}
+            >
+              <Trash2 aria-hidden="true" className="h-4 w-4" />
+            </button>
+          ) : null}
+          </div>
         ) : null}
       </div>
     </div>
