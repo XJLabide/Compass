@@ -18,6 +18,7 @@ export type FitnessWeekTotals = {
   runningKm: number;
   strength: number;
   running: number;
+  walking: number;
   sports: number;
 };
 
@@ -39,7 +40,22 @@ export function weekStart(date: string): string {
 }
 
 export function activityType(session: SessionDoc): FitnessActivityType {
+  const rawHealthType = session.healthKitActivityTypeRaw?.toLowerCase().replace(/[^a-z]/g, "");
+  if (session.source === "apple_health" && session.healthKitActivityOverride !== true && (rawHealthType === "walking" || rawHealthType === "walk")) {
+    return "walking";
+  }
   return session.activityType ?? "weight_lifting";
+}
+
+export function activityName(session: SessionDoc): string {
+  if (session.source === "apple_health" && session.healthKitNameOverride !== true) {
+    if (
+      activityType(session) === "walking"
+      && (session.name === "Apple Watch Workout" || session.sportName === "Apple Watch Workout")
+    ) return "Apple Watch Walk";
+    if (activityType(session) === "sports") return session.sportName ?? session.name;
+  }
+  return session.name;
 }
 
 export function isCompleted(session: SessionDoc): boolean {
@@ -151,6 +167,7 @@ export function weekTotals(rows: FitnessSessionRow[], start: string): FitnessWee
     runningKm: 0,
     strength: 0,
     running: 0,
+    walking: 0,
     sports: 0,
   };
   for (const { session } of fitnessSummaryRows(rows)) {
@@ -163,6 +180,7 @@ export function weekTotals(rows: FitnessSessionRow[], start: string): FitnessWee
       totals.running += 1;
       totals.runningKm += session.distanceKm ?? 0;
     }
+    if (type === "walking") totals.walking += 1;
     if (type === "sports") totals.sports += 1;
   }
   totals.runningKm = Math.round(totals.runningKm * 10) / 10;

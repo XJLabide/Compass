@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { limit, onSnapshot, orderBy, query } from "firebase/firestore";
-import { Dumbbell, Navigation, Settings2, Trophy } from "lucide-react";
+import { Dumbbell, Footprints, Navigation, Settings2, Trophy } from "lucide-react";
 import { useAuth } from "@/lib/auth/useAuth";
 import { profilePath, programPath, sessionsPath } from "@/lib/db/paths";
 import type { Profile, ProgramDoc, SessionDoc } from "@/lib/db/types";
@@ -27,7 +27,7 @@ function TabLinks({ active, week }: { active: FitnessTabId; week: string | null 
       {TABS.map((tab) => {
         const selected = tab.id === active;
         const href = week ? `${tab.href}?week=${week}` : tab.href;
-        return <Link key={tab.id} href={href} aria-current={selected ? "page" : undefined} className={`inline-flex min-h-11 items-center justify-center border-b-2 px-1 text-xs font-medium transition-colors sm:text-sm ${selected ? "border-orange-400 text-orange-300" : "border-transparent text-muted hover:text-neutral-100"}`}>{tab.label}</Link>;
+        return <Link key={tab.id} href={href} aria-current={selected ? "page" : undefined} className={`inline-flex min-h-11 items-center justify-center border-b-2 px-1 text-xs font-medium transition-colors sm:text-sm ${selected ? "border-accent text-accent" : "border-transparent text-muted hover:text-neutral-100"}`}>{tab.label}</Link>;
       })}
     </nav>
   );
@@ -48,9 +48,9 @@ function Ring({ label, value, unit, goal, Icon }: {
       <div className="relative h-11 w-11">
         <svg viewBox="0 0 44 44" className="h-full w-full -rotate-90" aria-hidden="true">
           <circle cx="22" cy="22" r={radius} fill="none" stroke="rgb(63 63 70)" strokeWidth="3" />
-          {goal ? <circle cx="22" cy="22" r={radius} fill="none" stroke="rgb(251 146 60)" strokeWidth="3" strokeLinecap="round" strokeDasharray={circumference} strokeDashoffset={circumference * (1 - progress)} /> : null}
+          {goal ? <circle cx="22" cy="22" r={radius} fill="none" stroke="currentColor" className="text-accent" strokeWidth="3" strokeLinecap="round" strokeDasharray={circumference} strokeDashoffset={circumference * (1 - progress)} /> : null}
         </svg>
-        <Icon className="absolute left-1/2 top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 text-orange-300" aria-hidden="true" />
+        <Icon className="absolute left-1/2 top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 text-accent" aria-hidden="true" />
       </div>
       <span className="text-xs font-medium text-neutral-100">{label}</span>
     </div>
@@ -112,6 +112,7 @@ export default function FitnessTabs({ active }: { active: FitnessTabId }) {
     return {
       strength: completed.filter(({ session }) => !session.activityType || session.activityType === "weight_lifting").length,
       running: Math.round(completed.reduce((sum, { session }) => sum + (session.activityType === "running" ? session.distanceKm ?? 0 : 0), 0) * 10) / 10,
+      walking: completed.filter(({ session }) => session.activityType === "walking").length,
       sports: completed.reduce((sum, { session }) => sum + (session.activityType === "sports" ? session.durationMin ?? 0 : 0), 0),
     };
   }, [selectedDay]);
@@ -146,15 +147,16 @@ export default function FitnessTabs({ active }: { active: FitnessTabId }) {
             {days.map((day) => {
               const marked = day.completed.length > 0;
               const current = day.date === today;
-              return <div key={day.date} className={`flex min-h-14 flex-col items-center justify-center rounded-md border bg-panel px-0.5 py-1.5 ${current ? "border-orange-400" : "border-border"}`}>
+              return <div key={day.date} className={`flex min-h-14 flex-col items-center justify-center rounded-md border bg-panel px-0.5 py-1.5 ${current ? "border-accent" : "border-border"}`}>
                 <span className="text-[10px] text-muted">{day.day}</span><span className="mt-1 text-sm font-semibold tabular-nums">{Number(day.date.slice(-2))}</span>
-                <span className={`mt-1 h-1.5 w-1.5 rounded-full ${marked ? "bg-orange-400" : day.inProgress.length ? "bg-amber-400" : "bg-neutral-700"}`} />
+                <span className={`mt-1 h-1.5 w-1.5 rounded-full ${marked ? "bg-accent" : day.inProgress.length ? "bg-amber-400" : "bg-neutral-700"}`} />
               </div>;
             })}
           </div>
-          <div className="mt-2 grid grid-cols-3 gap-1.5">
+          <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
             <Ring label="Strength" value={selectedStats.strength} unit="sessions" goal={profile?.fitnessGoals?.strengthSessions} Icon={Dumbbell} />
             <Ring label="Running" value={selectedStats.running} unit="km" goal={profile?.fitnessGoals?.runningKm} Icon={Navigation} />
+            <Ring label="Walks" value={selectedStats.walking} unit="sessions" Icon={Footprints} />
             <Ring label="Sports" value={selectedStats.sports} unit="min" goal={profile?.fitnessGoals?.sportsMinutes} Icon={Trophy} />
           </div>
           <div className="mt-2 flex justify-between gap-3 rounded-lg bg-panel px-3 py-2 text-xs">

@@ -81,7 +81,7 @@ service cloud.firestore {
         && (!('durationSeconds' in data)
             || (data.durationSeconds is number && data.durationSeconds >= 0 && data.durationSeconds <= 86400))
         && (!('notes' in data) || data.notes is string)
-        && (!('activityType' in data) || data.activityType in ['weight_lifting', 'running', 'sports'])
+        && (!('activityType' in data) || data.activityType in ['weight_lifting', 'running', 'walking', 'sports'])
         && (!('distanceKm' in data) || (data.distanceKm is number && data.distanceKm >= 0))
         && (!('paceMinPerKm' in data) || (data.paceMinPerKm is number && data.paceMinPerKm >= 0))
         && (!('runType' in data) || data.runType in ['easy', 'tempo', 'intervals', 'long_run', 'general'])
@@ -370,6 +370,15 @@ service cloud.firestore {
         allow read, write: if false;
       }
       match /fitnessStepSamples/{sampleId} {
+        allow read, write: if false;
+      }
+      match /fitnessActiveEnergySamples/{sampleId} {
+        allow read, write: if false;
+      }
+      match /fitnessBasalEnergySamples/{sampleId} {
+        allow read, write: if false;
+      }
+      match /fitnessSleepSamples/{sampleId} {
         allow read, write: if false;
       }
       match /fitnessRestingHeartRateSamples/{sampleId} {

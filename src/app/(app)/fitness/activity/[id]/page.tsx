@@ -10,6 +10,7 @@ import { getFirebaseAuth } from "@/lib/firebase";
 import { sessionPath } from "@/lib/db/paths";
 import type { MatchOutcome, SessionDoc } from "@/lib/db/types";
 import { isPastEditWindow } from "@/lib/workout/recovery";
+import { activityName, activityType } from "@/lib/fitness/overview";
 
 function formatLapDuration(totalSeconds: number) {
   const minutes = Math.floor(totalSeconds / 60);
@@ -63,7 +64,7 @@ export default function FitnessActivityPage() {
       setSession(data);
       setLoaded(true);
       if (!data) return;
-      setName(data.activityType === "sports" ? data.sportName ?? data.name : data.name);
+      setName(activityName(data));
       setDate(data.localDate);
       setDuration(data.durationMin?.toString() ?? "");
       setDistance(data.distanceKm?.toString() ?? "");
@@ -118,7 +119,7 @@ export default function FitnessActivityPage() {
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!user?.uid || !id || !session || session.activityType === "weight_lifting") return;
+    if (!user?.uid || !id || !session || activityType(session) === "weight_lifting") return;
     if (date !== session.localDate && isPastEditWindow(session)) {
       setError("This session is older than 48 hours and can no longer be moved.");
       return;
@@ -149,16 +150,18 @@ export default function FitnessActivityPage() {
         durationSeconds: durationMin * 60,
         updatedAt: serverTimestamp() as unknown as SessionDoc["updatedAt"],
       };
-      if (session.source === "apple_health" && name.trim() !== (session.sportName ?? session.name)) {
+      if (session.source === "apple_health" && name.trim() !== activityName(session)) {
         patch.healthKitNameOverride = true;
-        if (session.activityType === "sports") patch.healthKitActivityOverride = true;
+        if (activityType(session) === "sports") patch.healthKitActivityOverride = true;
       }
       if (date !== session.localDate) patch.originalLocalDate = session.originalLocalDate ?? session.localDate;
       if (date !== session.localDate && session.source === "apple_health") patch.healthKitDateOverride = true;
-      if (session.activityType === "running") {
+      if (activityType(session) === "running" || activityType(session) === "walking") {
         patch.distanceKm = distanceKm ?? 0;
-        patch.paceMinPerKm = distanceKm && distanceKm > 0 ? Math.round((durationMin / distanceKm) * 100) / 100 : 0;
-      } else {
+        patch.paceMinPerKm = activityType(session) === "running" && distanceKm && distanceKm > 0
+          ? Math.round((durationMin / distanceKm) * 100) / 100
+          : deleteField() as unknown as SessionDoc["paceMinPerKm"];
+      } else if (activityType(session) === "sports") {
         patch.sportName = name.trim();
         patch.score = score.trim();
         patch.matchOutcome = outcome as MatchOutcome;
@@ -179,7 +182,8 @@ export default function FitnessActivityPage() {
 
   if (!loaded) return <p className="text-sm text-muted">Loading activity…</p>;
   if (!session) return <p className="text-sm text-muted">Activity not found.</p>;
-  if (session.activityType === "weight_lifting" || !session.activityType) {
+  const currentActivityType = activityType(session);
+  if (currentActivityType === "weight_lifting") {
     if (session.source === "apple_health") {
       return (
         <section className="max-w-xl pb-12 text-neutral-100">
@@ -192,7 +196,7 @@ export default function FitnessActivityPage() {
             <p><span className="text-muted">Date</span><br />{session.localDate}</p>
             <p><span className="text-muted">Duration</span><br />{session.durationMin ?? 0} min</p>
             {session.distanceKm !== undefined ? <p><span className="text-muted">Distance</span><br />{session.distanceKm.toFixed(2)} km</p> : null}
-            {session.caloriesBurned !== undefined ? <p><span className="text-muted">Energy</span><br />{Math.round(session.caloriesBurned)} kcal</p> : null}
+            {session.caloriesBurned !== undefined ? <p><span className="text-muted">Energy</span><br />{session.caloriesBurned.toLocaleString(undefined, { maximumFractionDigits: 2 })} kcal</p> : null}
             {session.averageHeartRateBpm !== undefined ? <p><span className="text-muted">Average BPM</span><br />{session.averageHeartRateBpm}</p> : null}
             {session.minHeartRateBpm !== undefined ? <p><span className="text-muted">Minimum BPM</span><br />{session.minHeartRateBpm}</p> : null}
             {session.maxHeartRateBpm !== undefined ? <p><span className="text-muted">Peak BPM</span><br />{session.maxHeartRateBpm}</p> : null}
@@ -223,10 +227,10 @@ export default function FitnessActivityPage() {
   return (
     <section className="max-w-xl pb-12 text-neutral-100">
       <Link href="/fitness" className="text-sm text-muted hover:text-neutral-100">← Back to Fitness</Link>
-      <h1 className="mt-5 text-2xl font-semibold">Edit {session.activityType === "running" ? "run" : "sport"}</h1>
+      <h1 className="mt-5 text-2xl font-semibold">Edit {currentActivityType === "running" ? "run" : currentActivityType === "walking" ? "walk" : "sport"}</h1>
       {session.source === "apple_health" ? <p className="mt-1 text-xs text-muted">Imported from Apple Watch · HealthKit ID {session.healthKitWorkoutUUID}</p> : null}
       {session.source === "apple_health" ? <p className="mt-1 text-xs text-muted">Source {session.healthKitSourceName ?? "Unknown"} · {session.healthKitSourceProductType ?? "Device not reported"} · {session.healthKitSourceBundleIdentifier ?? "Bundle ID not reported"}</p> : null}
-      {session.activityType === "running" && session.runSplits?.length ? (
+      {currentActivityType === "running" && session.runSplits?.length ? (
         <section className="mt-4 rounded-lg border border-border bg-panel p-3">
           <h2 className="text-sm font-semibold">Watch laps</h2>
           <ul className="mt-2 divide-y divide-border">
@@ -269,21 +273,21 @@ export default function FitnessActivityPage() {
         <p className="mt-1 text-xs text-muted">Originally assigned {session.originalLocalDate}</p>
       ) : null}
       <form onSubmit={save} className="mt-5 space-y-4">
-        <label className="block text-sm">{session.activityType === "sports" ? "Sport" : "Name"}
+        <label className="block text-sm">{currentActivityType === "sports" ? "Sport" : "Name"}
           <input required maxLength={80} value={name} onChange={(event) => setName(event.target.value)} className="mt-1 block h-11 w-full rounded-md border border-border bg-panel px-3" />
         </label>
         <div className="grid grid-cols-2 gap-3">
           <label className="block text-sm">Date<input required type="date" value={date} onChange={(event) => setDate(event.target.value)} className="mt-1 block h-11 w-full rounded-md border border-border bg-panel px-3" /></label>
           <label className="block text-sm">Duration (min)<input required type="number" min="1" max="1440" inputMode="numeric" value={duration} onChange={(event) => setDuration(event.target.value)} className="mt-1 block h-11 w-full rounded-md border border-border bg-panel px-3" /></label>
         </div>
-        {session.activityType === "running" ? (
+        {currentActivityType === "running" || currentActivityType === "walking" ? (
           <label className="block text-sm">Distance (km)<input type="number" min="0" step="0.01" inputMode="decimal" value={distance} onChange={(event) => setDistance(event.target.value)} className="mt-1 block h-11 w-full rounded-md border border-border bg-panel px-3" /></label>
-        ) : (
+        ) : currentActivityType === "sports" ? (
           <div className="grid grid-cols-2 gap-3">
             <label className="block text-sm">Match result<select value={outcome} onChange={(event) => setOutcome(event.target.value)} className="mt-1 block h-11 w-full rounded-md border border-border bg-panel px-3"><option value="none">None</option><option value="win">Win</option><option value="loss">Loss</option><option value="draw">Draw</option></select></label>
             <label className="block text-sm">Score<input value={score} onChange={(event) => setScore(event.target.value)} className="mt-1 block h-11 w-full rounded-md border border-border bg-panel px-3" /></label>
           </div>
-        )}
+        ) : null}
         <div className="grid grid-cols-2 gap-3">
           <label className="block text-sm">Average BPM<input type="number" min="30" max="250" inputMode="numeric" value={averageBpm} onChange={(event) => setAverageBpm(event.target.value)} className="mt-1 block h-11 w-full rounded-md border border-border bg-panel px-3" /></label>
           <label className="block text-sm">Minimum BPM<input type="number" min="30" max="250" inputMode="numeric" value={minimumBpm} onChange={(event) => setMinimumBpm(event.target.value)} className="mt-1 block h-11 w-full rounded-md border border-border bg-panel px-3" /></label>

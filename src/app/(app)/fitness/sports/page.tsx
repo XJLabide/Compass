@@ -375,7 +375,7 @@ export default function CuratedSportsPage() {
                     <div className="sm:text-right">
                       <span className="flex items-center gap-1 text-xs font-semibold text-neutral-200">
                         <Flame className="h-3.5 w-3.5 text-amber-400" />
-                        {session.caloriesBurned} kcal
+                        {session.caloriesBurned.toLocaleString(undefined, { maximumFractionDigits: 2 })} kcal
                       </span>
                     </div>
                   )}

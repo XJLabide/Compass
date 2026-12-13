@@ -20,7 +20,8 @@ import { computeLocalDate, getRotationView } from "@/lib/workout/scheduling";
 import {
   Dumbbell,
   Navigation,
-  Trophy,
+  Footprints,
+  Moon,
   Activity,
   Flame,
   Clock,
@@ -40,6 +41,8 @@ import clsx from "clsx";
 import {
   completedRows,
   fourWeekTrend,
+  activityName,
+  activityType,
   weekDays,
   weekStart,
   weekTotals,
@@ -70,32 +73,26 @@ function timestampToDate(ts: unknown): Date | null {
   }
 }
 
-function ActivityRingStat({
+function WatchMetricStat({
   label,
   value,
   unit,
-  goal,
   Icon,
+  loading,
 }: {
   label: string;
-  value: number;
+  value: string | null;
   unit: string;
-  goal?: number;
   Icon: LucideIcon;
+  loading: boolean;
 }) {
-  const radius = 17;
-  const circumference = 2 * Math.PI * radius;
-  const progress = goal ? Math.min(value / goal, 1) : 0;
   return (
-    <div role="img" aria-label={`${label}: ${value} ${unit}${goal ? `, ${Math.round(progress * 100)} percent of weekly goal` : ", no weekly goal set"}`} className="flex min-h-24 min-w-0 flex-col items-center justify-center gap-1.5 rounded-2xl border border-border bg-panel px-1.5 py-2.5 sm:min-h-28 sm:gap-2">
-      <div className="relative h-11 w-11 shrink-0 sm:h-12 sm:w-12">
-        <svg viewBox="0 0 44 44" className="h-full w-full -rotate-90" aria-hidden="true">
-          <circle cx="22" cy="22" r={radius} fill="none" stroke="rgb(63 63 70)" strokeWidth="3" />
-          {goal ? <circle cx="22" cy="22" r={radius} fill="none" stroke="rgb(251 146 60)" strokeWidth="3" strokeLinecap="round" strokeDasharray={circumference} strokeDashoffset={circumference * (1 - progress)} /> : null}
-        </svg>
-        <Icon className="absolute left-1/2 top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 text-orange-300" aria-hidden="true" />
-      </div>
-      <p className="truncate text-xs font-medium leading-tight text-neutral-100 sm:text-sm">{label}</p>
+    <div className="flex min-h-24 min-w-0 flex-col justify-center rounded-2xl border border-border bg-panel px-2.5 py-3 sm:min-h-28 sm:px-3">
+      <Icon className="h-4 w-4 text-accent" aria-hidden="true" />
+      <p className="mt-2 text-xs font-medium text-muted">{label}</p>
+      <p className="mt-0.5 min-w-0 text-sm font-semibold tabular-nums text-neutral-100 sm:text-base" aria-label={label + ": " + (loading ? "loading" : value ?? "no Watch data")}>
+        {loading ? "…" : value ?? "—"}{!loading && value ? <span className="ml-1 text-[11px] font-normal text-muted">{unit}</span> : null}
+      </p>
     </div>
   );
 }
@@ -119,6 +116,7 @@ export default function FitnessPage() {
   const [selectedDayDate, setSelectedDayDate] = useState<string | null>(null);
   const [healthMetrics, setHealthMetrics] = useState<FitnessHealthMetricsDoc | null>(null);
   const [healthMetricsLoaded, setHealthMetricsLoaded] = useState(false);
+  const [healthMetricsError, setHealthMetricsError] = useState<string | null>(null);
   const [startingWorkout, setStartingWorkout] = useState(false);
   const [startWorkoutError, setStartWorkoutError] = useState("");
 
@@ -234,26 +232,21 @@ export default function FitnessPage() {
     }
     setHealthMetrics(null);
     setHealthMetricsLoaded(false);
+    setHealthMetricsError(null);
     return onSnapshot(
       fitnessHealthMetricPath(user.uid, healthMetricDate),
       (snapshot) => {
         setHealthMetrics(snapshot.data() ?? null);
         setHealthMetricsLoaded(true);
+        setHealthMetricsError(null);
       },
       (error) => {
         setHealthMetrics(null);
         setHealthMetricsLoaded(true);
-        setLoadError(error.message);
+        setHealthMetricsError(error.message);
       },
     );
   }, [user?.uid, healthMetricDate]);
-  const selectedDayStats = useMemo(() => {
-    const sessions = selectedDay?.completed ?? [];
-    const strengthSessions = sessions.filter((row) => !row.session.activityType || row.session.activityType === "weight_lifting").length;
-    const runningKm = Math.round(sessions.reduce((sum, row) => sum + (row.session.activityType === "running" ? row.session.distanceKm ?? 0 : 0), 0) * 10) / 10;
-    const sportsMinutes = sessions.reduce((sum, row) => sum + (row.session.activityType === "sports" ? row.session.durationMin ?? 0 : 0), 0);
-    return { strengthSessions, runningKm, sportsMinutes };
-  }, [selectedDay]);
   const trend = useMemo(
     () => fourWeekTrend(recent ?? [], selectedWeekStart ?? localDate),
     [recent, localDate, selectedWeekStart],
@@ -364,33 +357,35 @@ export default function FitnessPage() {
                 aria-label={`${day.day} ${day.date}${day.date === localDate ? ", today" : ""}: ${status}`}
                 className={clsx(
                   "flex min-h-16 min-w-0 flex-col items-center justify-center rounded-md border bg-panel px-0.5 py-2 text-center",
-                  selected ? "border-orange-400 bg-orange-500/5 text-neutral-100" : "border-border text-muted",
+                  selected ? "border-accent bg-accent/5 text-neutral-100" : "border-border text-muted",
                 )}
               >
                 <span className="text-[11px] font-medium leading-none sm:text-xs">{day.day}</span>
                 <span className="mt-1.5 text-base font-semibold leading-none tabular-nums">{Number(day.date.slice(-2))}</span>
                 <span aria-hidden="true" className={clsx(
                   "mt-2 h-1.5 w-1.5 rounded-full",
-                  day.completed.length > 0 ? "bg-orange-400" : day.inProgress.length > 0 ? "bg-amber-400" : day.plannedName ? "bg-neutral-400" : "bg-neutral-700",
+                  day.completed.length > 0 ? "bg-accent" : day.inProgress.length > 0 ? "bg-amber-400" : day.plannedName ? "bg-neutral-400" : "bg-neutral-700",
                 )} />
               </button>
             );
           })}
         </div>
         {selectedDay ? (
-          <div className="mt-2 lg:hidden">
+          <div className="mt-2">
             <h3 className="mb-1.5 text-xs font-semibold text-neutral-100">
               {selectedDay.day} {Number(selectedDay.date.slice(8))}{selectedDay.date === localDate ? " · Today" : ""}
             </h3>
             <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
-              <ActivityRingStat label="Strength" value={selectedDayStats.strengthSessions} unit="sess" goal={profile?.fitnessGoals?.strengthSessions} Icon={Dumbbell} />
-              <ActivityRingStat label="Running" value={selectedDayStats.runningKm} unit="km" goal={profile?.fitnessGoals?.runningKm} Icon={Navigation} />
-              <ActivityRingStat label="Sports" value={selectedDayStats.sportsMinutes} unit="min" goal={profile?.fitnessGoals?.sportsMinutes} Icon={Trophy} />
+              <WatchMetricStat label="Steps" value={healthMetrics?.watchSteps?.toLocaleString() ?? null} unit="" Icon={Footprints} loading={!healthMetricsLoaded} />
+              <WatchMetricStat label="Calories" value={healthMetrics?.watchActiveEnergyKcal?.toLocaleString() ?? null} unit="kcal" Icon={Flame} loading={!healthMetricsLoaded} />
+              <WatchMetricStat label="Sleep" value={healthMetrics?.sleepMinutes !== undefined ? Math.floor(healthMetrics.sleepMinutes / 60) + "h " + (healthMetrics.sleepMinutes % 60) + "m" : null} unit="" Icon={Moon} loading={!healthMetricsLoaded} />
             </div>
+            <p className="mt-1.5 text-[11px] text-muted">Apple Watch · active calories · sleep shown on wake day</p>
+            {healthMetricsError ? <p role="alert" className="mt-2 text-xs text-red-300">Watch metrics could not load: {healthMetricsError}</p> : null}
             {selectedDay.inProgress[0]?.id ? (
-              <Link href={`/workout/${selectedDay.inProgress[0].id}`} className="mt-1 inline-flex min-h-11 items-center text-sm font-medium text-accent">Resume workout</Link>
+              <Link href={`/workout/${selectedDay.inProgress[0].id}`} className="mt-1 inline-flex min-h-11 items-center text-sm font-medium text-accent lg:hidden">Resume workout</Link>
             ) : selectedDay.plannedSessionId ? (
-              <button type="button" onClick={() => void startWorkout("planned", selectedDay.date, selectedDay.plannedSessionId!)} className="mt-1 min-h-11 text-left text-sm font-medium text-accent">Start {selectedDay.plannedName}</button>
+              <button type="button" onClick={() => void startWorkout("planned", selectedDay.date, selectedDay.plannedSessionId!)} className="mt-1 min-h-11 text-left text-sm font-medium text-accent lg:hidden">Start {selectedDay.plannedName}</button>
             ) : null}
           </div>
         ) : null}
@@ -465,15 +460,16 @@ export default function FitnessPage() {
         </dl>
         <div className="mt-4 border-t border-border pt-3">
           <h3 className="text-xs font-medium text-muted">Sessions over four weeks</h3>
-          <div className="mt-2 grid grid-cols-3 gap-2 text-[11px] text-muted">
+          <div className="mt-2 grid grid-cols-2 gap-2 text-[11px] text-muted sm:grid-cols-4">
             <span>Strength {currentTotals.strength}</span>
             <span>Runs {currentTotals.running}</span>
+            <span>Walks {currentTotals.walking}</span>
             <span>Sports {currentTotals.sports}</span>
           </div>
           <div className="mt-2 grid grid-cols-4 gap-2">
             {trend.map((week) => (
               <div key={week.start} className="min-w-0">
-                <div className="flex h-9 items-end border-b border-border"><div className="w-full rounded-t-sm bg-orange-400" style={{ height: week.sessions === 0 ? "0px" : `${Math.max(3, (week.sessions / maxTrendSessions) * 32)}px` }} /></div>
+                <div className="flex h-9 items-end border-b border-border"><div className="w-full rounded-t-sm bg-accent" style={{ height: week.sessions === 0 ? "0px" : `${Math.max(3, (week.sessions / maxTrendSessions) * 32)}px` }} /></div>
                 <p className="mt-1 text-[10px] tabular-nums text-muted">{week.start.slice(5)}</p>
                 <p className="text-xs tabular-nums text-neutral-100">{week.sessions}</p>
               </div>
@@ -489,27 +485,32 @@ export default function FitnessPage() {
         </div>
         {healthMetricsLoaded && healthMetrics ? (
           <>
-            <dl className="mt-3 grid grid-cols-3 divide-x divide-border">
-              <div className="pr-2">
+            <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-4 sm:grid-cols-4 sm:divide-x sm:divide-border">
+              <div className="sm:pr-2">
                 <dt className="text-[11px] leading-tight text-muted">Steps</dt>
                 <dd className="mt-1 text-lg font-semibold tabular-nums">{healthMetrics.steps?.toLocaleString() ?? "—"}</dd>
               </div>
-              <div className="px-2">
+              <div className="sm:px-2">
+                <dt className="text-[11px] leading-tight text-muted">Calories out</dt>
+                <dd className="mt-1 text-lg font-semibold tabular-nums">{healthMetrics.caloriesOutKcal?.toLocaleString() ?? "—"}<span className="ml-1 text-xs font-normal text-muted">kcal</span></dd>
+                <p className="mt-0.5 text-[11px] leading-4 text-muted">Active {healthMetrics.activeEnergyKcal?.toLocaleString() ?? "—"} · Resting {healthMetrics.basalEnergyKcal?.toLocaleString() ?? "—"}</p>
+              </div>
+              <div className="sm:px-2">
                 <dt className="text-[11px] leading-tight text-muted">Avg HR</dt>
                 <dd className="mt-1 text-lg font-semibold tabular-nums">{healthMetrics.averageHeartRateBpm ?? "—"}{healthMetrics.averageHeartRateBpm !== undefined ? <span className="ml-1 text-xs font-normal text-muted">bpm</span> : null}</dd>
               </div>
-              <div className="pl-2">
+              <div className="sm:pl-2">
                 <dt className="text-[11px] leading-tight text-muted">Resting HR</dt>
                 <dd className="mt-1 text-lg font-semibold tabular-nums">{healthMetrics.restingHeartRateBpm ?? "—"}{healthMetrics.restingHeartRateBpm !== undefined ? <span className="ml-1 text-xs font-normal text-muted">bpm</span> : null}</dd>
               </div>
             </dl>
             <p className="mt-3 border-t border-border pt-2 text-[11px] text-muted">
-              Apple Health · steps use Watch-first, iPhone fallback to limit overlap.
+              Apple Health · steps and energy prefer Watch samples, then use iPhone samples where Watch data is absent. Calories out adds active and resting energy; workout calories are not added again.
             </p>
           </>
         ) : healthMetricsLoaded ? (
           <p className="mt-3 text-xs leading-5 text-muted">
-            No Apple Health metrics for this day yet. Enable Step Count, Heart Rate, and Resting Heart Rate in Conduit, then run its on-demand sync. <Link href="/settings#integrations" className="text-orange-300 hover:underline">Open integration settings</Link>
+            No Apple Health metrics for this day yet. Enable Steps, Active Energy Burned, Basal Energy Burned, Heart Rate, Resting Heart Rate, and Sleep Analysis in Conduit, then run its on-demand sync. <Link href="/settings#integrations" className="text-accent hover:underline">Open integration settings</Link>
           </p>
         ) : (
           <p className="mt-3 text-xs text-muted">Loading Apple Health metrics…</p>
@@ -519,6 +520,7 @@ export default function FitnessPage() {
       <nav aria-label="Activity details" className="mt-4 divide-y divide-border rounded-2xl border border-border bg-panel px-3">
         <Link href="/fitness/weight-lifting" className="flex min-h-12 items-center justify-between gap-3 text-sm hover:text-accent"><span>Strength</span><span className="text-xs tabular-nums text-muted">{currentTotals.strength} this week →</span></Link>
         <Link href="/fitness/running" className="flex min-h-12 items-center justify-between gap-3 text-sm hover:text-accent"><span>Running</span><span className="text-xs tabular-nums text-muted">{currentTotals.running} this week →</span></Link>
+        <div className="flex min-h-12 items-center justify-between gap-3 text-sm"><span>Walking</span><span className="text-xs tabular-nums text-muted">{currentTotals.walking} this week</span></div>
         <Link href="/fitness/sports" className="flex min-h-12 items-center justify-between gap-3 text-sm hover:text-accent"><span>Sports</span><span className="text-xs tabular-nums text-muted">{currentTotals.sports} this week →</span></Link>
       </nav>
 
@@ -538,9 +540,12 @@ export default function FitnessPage() {
         ) : (
           <div className="mt-3 flex flex-col gap-2.5">
             {completedRecent.slice(0, 10).map(({ id, session }) => {
-              const actType = session.activityType ?? "weight_lifting";
+              const actType = activityType(session);
               const isRun = actType === "running";
+              const isWalking = actType === "walking";
               const isSports = actType === "sports";
+              const activityLabel = isRun ? "Run" : isWalking ? "Walking" : isSports ? "Sport" : "Strength";
+              const activityTitle = activityName(session);
 
               return (
                 <div
@@ -548,20 +553,13 @@ export default function FitnessPage() {
                   className="flex flex-col gap-3 rounded-lg border border-border bg-panel p-3.5 transition-colors hover:bg-panel2 sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div className="flex min-w-0 items-center gap-3">
-                    <div
-                      className={clsx(
-                        "flex h-10 w-10 shrink-0 items-center justify-center rounded-lg",
-                        isRun
-                          ? "bg-cyan-500/15 text-cyan-400"
-                          : isSports
-                          ? "bg-purple-500/15 text-purple-400"
-                          : "bg-orange-500/15 text-orange-300"
-                      )}
-                    >
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center text-accent">
                       {isRun ? (
                         <Navigation className="h-5 w-5" />
+                      ) : isWalking ? (
+                        <Footprints className="h-5 w-5" />
                       ) : isSports ? (
-                        <Trophy className="h-5 w-5" />
+                        <Activity className="h-5 w-5" />
                       ) : (
                         <Dumbbell className="h-5 w-5" />
                       )}
@@ -570,20 +568,9 @@ export default function FitnessPage() {
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="truncate text-sm font-semibold text-neutral-100">
-                          {session.name}
+                          {activityTitle}
                         </span>
-                        <span
-                          className={clsx(
-                            "rounded-md border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider",
-                            isRun
-                              ? "bg-cyan-500/10 text-cyan-300 border-cyan-500/20"
-                              : isSports
-                              ? "bg-purple-500/10 text-purple-300 border-purple-500/20"
-                              : "bg-orange-500/10 text-orange-300 border-orange-500/20"
-                          )}
-                        >
-                          {isRun ? "Run" : isSports ? "Sports" : "Strength"}
-                        </span>
+                        <span className="text-xs font-medium text-accent">{activityLabel}</span>
                         {session.source === "apple_health" || session.linkedHealthKitWorkoutUUID ? <span className="text-[10px] text-muted">{session.source === "apple_health" ? (session.healthKitLinkStatus === "needs_review" ? "Apple Watch · link needed" : "Apple Watch") : "Apple Watch linked"}</span> : null}
                         {session.healthKitStatus === "deleted" ? <span className="text-[10px] text-muted">Removed in Health</span> : null}
                       </div>
@@ -601,7 +588,7 @@ export default function FitnessPage() {
                         {session.distanceKm && (
                           <>
                             <span>•</span>
-                            <span className="text-cyan-300 font-medium">{session.distanceKm} km</span>
+                            <span className="font-medium text-accent">{session.distanceKm.toLocaleString(undefined, { maximumFractionDigits: 2 })} km</span>
                           </>
                         )}
                       </p>
@@ -610,14 +597,14 @@ export default function FitnessPage() {
 
                   {session.caloriesBurned && (
                     <div className="sm:text-right">
-                      <span className="flex items-center gap-1 text-xs font-semibold text-neutral-200">
-                        <Flame className="h-3.5 w-3.5 text-amber-400" />
-                        {session.caloriesBurned} kcal
+                      <span className="flex items-center gap-1 text-xs font-medium text-accent">
+                        <Flame className="h-3.5 w-3.5 text-accent" />
+                        {session.caloriesBurned.toLocaleString(undefined, { maximumFractionDigits: 2 })} kcal
                       </span>
                     </div>
                   )}
                   <Link
-                    href={session.source === "apple_health" || isRun || isSports ? `/fitness/activity/${id}` : `/workout/${id}`}
+                    href={session.source === "apple_health" || isRun || isWalking || isSports ? `/fitness/activity/${id}` : `/workout/${id}`}
                     className="text-xs font-medium text-accent hover:underline"
                   >
                     View details

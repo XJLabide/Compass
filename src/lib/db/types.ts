@@ -351,7 +351,7 @@ export interface LoggedSet {
  *  `discarded` is a user-abandoned in-progress session (kept for audit, hidden from feeds). */
 export type SessionStatus = "in_progress" | "completed" | "discarded";
 
-export type FitnessActivityType = "weight_lifting" | "running" | "sports";
+export type FitnessActivityType = "weight_lifting" | "running" | "walking" | "sports";
 export type RunType = "easy" | "tempo" | "intervals" | "long_run" | "general";
 export type MatchOutcome = "win" | "loss" | "draw" | "none";
 
@@ -452,13 +452,30 @@ export interface FitnessHealthMetricsDoc {
   localDate: LocalDate;
   source: "apple_health";
   steps?: number;
+  /** Apple Watch steps only; daily steps may also use iPhone fallback. */
+  watchSteps?: number;
+  /** Daily Active Energy Burned from Apple Health, in kcal. */
+  activeEnergyKcal?: number;
+  /** Apple Watch active energy (Move calories), in kcal. */
+  watchActiveEnergyKcal?: number;
+  /** Daily Basal (resting) Energy Burned from Apple Health, in kcal. */
+  basalEnergyKcal?: number;
+  /** Daily energy expenditure: active energy plus basal/resting energy, in kcal. */
+  caloriesOutKcal?: number;
+  /** Duration of Apple Watch asleep stages assigned to this wake date. */
+  sleepMinutes?: number;
+  sleepSampleCount?: number;
   /** Average of Apple Watch heart-rate readings received on this date. */
   averageHeartRateBpm?: number;
   /** Latest Apple Watch resting-heart-rate reading received on this date. */
   restingHeartRateBpm?: number;
   stepSampleCount?: number;
+  activeEnergySampleCount?: number;
+  basalEnergySampleCount?: number;
   heartRateSampleCount?: number;
   stepSourcePolicy?: "watch_first_iphone_fallback";
+  activeEnergySourcePolicy?: "watch_first_iphone_fallback";
+  basalEnergySourcePolicy?: "watch_first_iphone_fallback";
   updatedAt: Timestamp;
 }
 
