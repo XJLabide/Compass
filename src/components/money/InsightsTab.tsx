@@ -4,17 +4,20 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { onSnapshot } from "firebase/firestore";
 import { format, getDaysInMonth } from "date-fns";
-import { CalendarDays, ChevronRight, CircleHelp, TrendingDown, TrendingUp } from "lucide-react";
+import { CalendarDays, ChevronRight, CircleAlert, CircleCheck, Database, List, PieChart as PieChartIcon, TrendingDown, TrendingUp } from "lucide-react";
+import { CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
-import { accountsPath, budgetsPath, expensesPath, recurringFeesPath } from "@/lib/db/paths";
-import type { AccountBalanceDoc, BudgetDoc, ExpenseDoc, RecurringFeeDoc } from "@/lib/db/types";
+import { accountsPath, budgetsPath, expensesPath, portfolioPath, recurringFeesPath } from "@/lib/db/paths";
+import type { AccountBalanceDoc, BudgetDoc, ExpenseDoc, PortfolioHoldingDoc, RecurringFeeDoc } from "@/lib/db/types";
 import { displayCategory } from "@/lib/money/categories";
 import { formatCurrencyAmount } from "@/lib/money/currency";
-import { isLegacySeededAccount } from "@/lib/money/legacyFinanceSeeds";
+import { isLegacySeededAccount, isLegacySeededPortfolioHolding } from "@/lib/money/legacyFinanceSeeds";
 
 type Row<T> = { id: string; data: T };
 type View = "monthly" | "annual" | "projection";
-type RatesResponse = { usdRates?: Record<string, number> };
+type MarketQuote = { price: number; currency?: string; isFallback?: boolean };
+type RatesResponse = { usdRates?: Record<string, number>; quotes?: Record<string, MarketQuote> };
+const BREAKDOWN_COLORS = ["#67d5d8", "#4aa7bb", "#6a8bc5", "#5cbbb1", "#91a8be", "#3d748c"];
 
 function startOfMonth(month: string) { return `${month}-01`; }
 function endOfMonth(month: string) { return `${month}-${String(getDaysInMonth(new Date(`${month}-01T12:00:00`))).padStart(2, "0")}`; }
@@ -63,35 +66,86 @@ function Metric({ title, value, comparison, positive }: { title: string; value: 
   </div>;
 }
 
+function Coverage({ icon: Icon, children, attention = false }: { icon: typeof Database; children: ReactNode; attention?: boolean }) {
+  return <p className={"flex items-start gap-2 rounded-lg border px-3 py-2 text-xs " + (attention ? "border-amber-500/30 bg-amber-500/5 text-amber-200" : "border-border bg-neutral-900/30 text-muted")}>
+    <Icon aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />{children}
+  </p>;
+}
+
+type IncomeExpensePoint = { label: string; income: number | null; expense: number | null };
+
+function IncomeExpenseChart({ data, currency, hideAmounts }: { data: IncomeExpensePoint[]; currency: string; hideAmounts: boolean }) {
+  const money = (value: number) => formatCurrencyAmount(value, currency, 2, hideAmounts);
+  if (!data.some((point) => point.income !== null || point.expense !== null)) {
+    return <p className="text-sm text-muted">No transactions recorded in this period.</p>;
+  }
+  return <div>
+    <div className="mb-3 flex items-center gap-4 text-xs text-neutral-300">
+      <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-emerald-400" />Income</span>
+      <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-rose-400" />Expenses</span>
+    </div>
+    <div className="h-56 w-full" role="img" aria-label="Income and expenses over time">
+      <ResponsiveContainer width="100%" height="100%">
+        <LineChart data={data} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+          <CartesianGrid vertical={false} stroke="#2b2b30" />
+          <XAxis dataKey="label" stroke="#9ca3af" tick={{ fontSize: 11 }} />
+          <YAxis stroke="#9ca3af" tick={{ fontSize: 11 }} width={65}
+            tickFormatter={(value) => hideAmounts ? "•••" : new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(value)} />
+          <Tooltip formatter={(value: number, name: string) => [money(value), name === "income" ? "Income" : "Expenses"]}
+            contentStyle={{ backgroundColor: "#19191d", border: "1px solid #34343b", borderRadius: 8 }} />
+          <Line type="linear" dataKey="income" stroke="#34d399" strokeWidth={2.5} dot={{ r: 2.5 }} activeDot={{ r: 5 }} connectNulls={false} isAnimationActive={false} />
+          <Line type="linear" dataKey="expense" stroke="#fb7185" strokeWidth={2.5} dot={{ r: 2.5 }} activeDot={{ r: 5 }} connectNulls={false} isAnimationActive={false} />
+        </LineChart>
+      </ResponsiveContainer>
+    </div>
+  </div>;
+}
+
 export default function InsightsTab({ uid, today, currency, hideAmounts }: { uid: string; today: string; currency: string; hideAmounts: boolean }) {
   const expenses = useFinanceRows<ExpenseDoc>(uid, expensesPath);
   const budgets = useFinanceRows<BudgetDoc>(uid, budgetsPath);
   const recurring = useFinanceRows<RecurringFeeDoc>(uid, recurringFeesPath);
   const rawAccounts = useFinanceRows<AccountBalanceDoc>(uid, accountsPath);
+  const rawHoldings = useFinanceRows<PortfolioHoldingDoc>(uid, portfolioPath);
   const accounts = useMemo(() => rawAccounts?.filter((account) => !isLegacySeededAccount(account.data)) ?? null, [rawAccounts]);
+  const holdings = useMemo(() => rawHoldings?.filter((holding) => !isLegacySeededPortfolioHolding(holding.data)) ?? null, [rawHoldings]);
   const [view, setView] = useState<View>("monthly");
+  const [breakdownView, setBreakdownView] = useState<"bars" | "pie">("bars");
   const [month, setMonth] = useState(today.slice(0, 7));
   const [year, setYear] = useState(today.slice(0, 4));
   const [rates, setRates] = useState<Record<string, number>>({ USD: 1 });
+  const [quotes, setQuotes] = useState<Record<string, MarketQuote>>({});
+  const [marketLoaded, setMarketLoaded] = useState(false);
   const [rateError, setRateError] = useState(false);
-  const [selectedAccount, setSelectedAccount] = useState("");
-  const [target, setTarget] = useState("100000");
+  const [target, setTarget] = useState("");
   const [contribution, setContribution] = useState("");
+  const [contributionEdited, setContributionEdited] = useState(false);
 
+  const quoteSymbols = useMemo(() => (holdings ?? [])
+    .filter(({ data }) => data.category !== "cash" && data.category !== "other" && (data.shares ?? 0) > 0)
+    .map(({ data }) => data.ticker.trim().toUpperCase())
+    .filter(Boolean).join(","), [holdings]);
   useEffect(() => {
     let active = true;
-    void fetch("/api/finance/quote", { cache: "no-store" }).then((response) => response.json() as Promise<RatesResponse>).then((data) => {
-      if (active && data.usdRates) setRates({ USD: 1, ...data.usdRates });
-    }).catch(() => { if (active) setRateError(true); });
+    setMarketLoaded(false);
+    void fetch("/api/finance/quote" + (quoteSymbols ? "?symbols=" + encodeURIComponent(quoteSymbols) : ""), { cache: "no-store" })
+      .then((response) => {
+        if (!response.ok) throw new Error("Market data unavailable");
+        return response.json() as Promise<RatesResponse>;
+      }).then((data) => {
+        if (!active) return;
+        setRates({ USD: 1, ...data.usdRates });
+        setQuotes(data.quotes ?? {});
+        setRateError(false);
+      }).catch(() => { if (active) setRateError(true); })
+      .finally(() => { if (active) setMarketLoaded(true); });
     return () => { active = false; };
-  }, []);
-
-  useEffect(() => {
-    if (selectedAccount || !accounts?.length) return;
-    setSelectedAccount(accounts.find((account) => account.data.type === "savings" || account.data.type === "emergency")?.id ?? accounts[0].id);
-  }, [accounts, selectedAccount]);
+  }, [quoteSymbols]);
 
   const money = (value: number) => formatCurrencyAmount(value, currency, 2, hideAmounts);
+  const firstRecord = expenses?.length
+    ? expenses.reduce((first, row) => row.data.localDate < first ? row.data.localDate : first, expenses[0].data.localDate)
+    : null;
   const monthStart = startOfMonth(month);
   const monthEnd = month === today.slice(0, 7) ? today : endOfMonth(month);
   const elapsedDays = Number(monthEnd.slice(8, 10));
@@ -101,6 +155,7 @@ export default function InsightsTab({ uid, today, currency, hideAmounts }: { uid
   const income = expenses ? sumRows(expenses, monthStart, monthEnd, "income", currency, rates) : null;
   const expense = expenses ? sumRows(expenses, monthStart, monthEnd, "expense", currency, rates) : null;
   const priorExpense = expenses ? sumRows(expenses, compareStart, compareEnd, "expense", currency, rates) : null;
+  const monthComparisonAvailable = Boolean(expenses?.some(({ data }) => data.localDate >= compareStart && data.localDate <= compareEnd));
   const activeBudget = budgets?.find(({ data }) => data.active && data.startDate <= monthStart && data.endDate >= monthEnd);
   const convertedBudget = activeBudget ? currentRateConvert(activeBudget.data.amountMinor / 100, activeBudget.data.currency || currency, currency, rates) : null;
 
@@ -118,6 +173,25 @@ export default function InsightsTab({ uid, today, currency, hideAmounts }: { uid
     const start = `${month}-${String(startDay).padStart(2, "0")}`; const end = `${month}-${String(endDay).padStart(2, "0")}`;
     return { label: `Week ${index + 1}`, amount: sumRows(expenses ?? [], start, end, "expense", currency, rates).total };
   }), [expenses, elapsedDays, month, currency, rates]);
+  const monthlyTrend = useMemo<IncomeExpensePoint[]>(() => {
+    if (!expenses) return [];
+    const periodRows = expenses.filter(({ data }) => data.localDate >= monthStart && data.localDate <= monthEnd);
+    if (!periodRows.length) return [];
+    let cumulativeIncome = 0;
+    let cumulativeExpense = 0;
+    return Array.from({ length: elapsedDays }, (_, index) => {
+      const day = index + 1;
+      const date = month + "-" + String(day).padStart(2, "0");
+      for (const row of periodRows) {
+        if (row.data.localDate !== date) continue;
+        const amount = currentRateConvert(row.data.amountMinor / 100, row.data.currency || currency, currency, rates);
+        if (amount === null) continue;
+        if (row.data.kind === "income") cumulativeIncome += amount;
+        else cumulativeExpense += amount;
+      }
+      return { label: String(day), income: cumulativeIncome, expense: cumulativeExpense };
+    });
+  }, [expenses, monthStart, monthEnd, month, elapsedDays, currency, rates]);
   const keyChanges = useMemo(() => {
     const previous = new Map<string, number>();
     for (const row of expenses ?? []) {
@@ -141,11 +215,22 @@ export default function InsightsTab({ uid, today, currency, hideAmounts }: { uid
   const annualMonths = useMemo(() => Array.from({ length: 12 }, (_, index) => {
     const key = `${year}-${String(index + 1).padStart(2, "0")}`;
     const end = year === today.slice(0, 4) && key > today.slice(0, 7) ? null : key === today.slice(0, 7) ? today : endOfMonth(key);
-    if (!end) return { label: format(new Date(Number(year), index, 1), "MMM"), net: 0, future: true };
+    if (!end) return { label: format(new Date(Number(year), index, 1), "MMM"), net: 0, future: true, hasRecords: false };
     const monthlyIncome = sumRows(expenses ?? [], startOfMonth(key), end, "income", currency, rates).total;
     const monthlyExpense = sumRows(expenses ?? [], startOfMonth(key), end, "expense", currency, rates).total;
-    return { label: format(new Date(Number(year), index, 1), "MMM"), net: monthlyIncome - monthlyExpense, future: false };
+    const hasRecords = Boolean(expenses?.some(({ data }) => data.localDate >= startOfMonth(key) && data.localDate <= end));
+    return { label: format(new Date(Number(year), index, 1), "MMM"), net: monthlyIncome - monthlyExpense, future: false, hasRecords };
   }), [year, today, expenses, currency, rates]);
+  const annualTrend = useMemo<IncomeExpensePoint[]>(() => annualMonths.map((item, index) => {
+    if (!item.hasRecords) return { label: item.label, income: null, expense: null };
+    const key = year + "-" + String(index + 1).padStart(2, "0");
+    const end = key === today.slice(0, 7) ? today : endOfMonth(key);
+    return {
+      label: item.label,
+      income: sumRows(expenses ?? [], startOfMonth(key), end, "income", currency, rates).total,
+      expense: sumRows(expenses ?? [], startOfMonth(key), end, "expense", currency, rates).total,
+    };
+  }), [annualMonths, year, today, expenses, currency, rates]);
   const annualCategories = useMemo(() => {
     const totals = new Map<string, number>();
     for (const row of expenses ?? []) {
@@ -174,6 +259,7 @@ export default function InsightsTab({ uid, today, currency, hideAmounts }: { uid
     })).map((item) => ({ ...item, delta: item.current - item.previous }))
       .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta)).slice(0, 3);
   }, [expenses, yearStart, yearEnd, priorYear, currency, rates]);
+  const annualComparisonAvailable = Boolean(expenses?.some(({ data }) => data.localDate >= priorYear + "-01-01" && data.localDate <= priorYear + "-" + yearEnd.slice(5)));
 
   const recentTransactions = [...(expenses ?? [])]
     .filter(({ data }) => data.localDate >= monthStart && data.localDate <= monthEnd)
@@ -185,26 +271,55 @@ export default function InsightsTab({ uid, today, currency, hideAmounts }: { uid
     const amount = currentRateConvert(data.amountMinor / 100, data.currency || currency, currency, rates) ?? 0;
     return total + (data.cadence === "weekly" ? amount * 52 / 12 : data.cadence === "yearly" ? amount / 12 : amount);
   }, 0);
-  const projectionAccount = accounts?.find((account) => account.id === selectedAccount);
-  const startBalance = projectionAccount
-    ? currentRateConvert(projectionAccount.data.balanceMinor / 100, projectionAccount.data.currency || currency, currency, rates)
-    : null;
+  const financialPosition = useMemo(() => {
+    if (!accounts || !holdings || !marketLoaded) return null;
+    let total = 0;
+    let missing = 0;
+    for (const account of accounts) {
+      const amount = currentRateConvert(account.data.balanceMinor / 100, account.data.currency || currency, currency, rates);
+      if (amount === null) missing += 1; else total += amount;
+    }
+    for (const holding of holdings) {
+      const values = [holding.data.usdAmount, holding.data.totalAmount]
+        .filter((value): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0);
+      const saved = values.find((value) => value > 0) ?? values[0];
+      const quote = quotes[holding.data.ticker.trim().toUpperCase()];
+      const quoted = holding.data.category !== "cash" && holding.data.category !== "other"
+        && quote && !quote.isFallback && quote.price > 0 && (holding.data.shares ?? 0) > 0;
+      const value = quoted ? quote.price * (holding.data.shares ?? 0) : saved;
+      const sourceCurrency = quoted ? quote.currency || "USD" : "USD";
+      const amount = value === undefined ? null : currentRateConvert(value, sourceCurrency, currency, rates);
+      if (amount === null) missing += 1; else total += amount;
+    }
+    return { total, missing };
+  }, [accounts, holdings, marketLoaded, rates, quotes, currency]);
+  const startBalance = financialPosition?.missing === 0 ? financialPosition.total : null;
   const completedMonths = [previousMonth(today.slice(0, 7)), previousMonth(previousMonth(today.slice(0, 7))), previousMonth(previousMonth(previousMonth(today.slice(0, 7))))];
+  const completedMonthsWithRecords = completedMonths.filter((key) =>
+    expenses?.some(({ data }) => data.localDate >= startOfMonth(key) && data.localDate <= endOfMonth(key))
+  ).length;
   const averageNet = expenses ? completedMonths.reduce((total, key) => {
     const inc = sumRows(expenses, startOfMonth(key), endOfMonth(key), "income", currency, rates).total;
     const out = sumRows(expenses, startOfMonth(key), endOfMonth(key), "expense", currency, rates).total;
     return total + inc - out;
   }, 0) / 3 : 0;
   useEffect(() => {
-    if (contribution === "" && expenses) setContribution(String(Math.max(0, Math.round(averageNet))));
-  }, [contribution, expenses, averageNet]);
+    if (!contributionEdited && expenses && completedMonthsWithRecords === 3) setContribution(String(Math.round(averageNet)));
+  }, [contributionEdited, expenses, averageNet, completedMonthsWithRecords]);
 
-  const monthlyContribution = Number(contribution) || 0;
+  const hasContribution = contribution.trim() !== "" && Number.isFinite(Number(contribution));
+  const monthlyContribution = hasContribution ? Number(contribution) : 0;
   const targetAmount = Number(target) || 0;
   const projected = (months: number, factor: number) => (startBalance ?? 0) + monthlyContribution * factor * months;
-  const monthsToGoal = startBalance !== null && monthlyContribution > 0 && targetAmount > startBalance
+  const chartData = Array.from({ length: 13 }, (_, monthIndex) => ({
+    month: monthIndex,
+    lower: projected(monthIndex, 0.8),
+    base: projected(monthIndex, 1),
+    upper: projected(monthIndex, 1.2),
+  }));
+  const monthsToGoal = startBalance !== null && hasContribution && targetAmount > 0 && monthlyContribution > 0 && targetAmount > startBalance
     ? Math.ceil((targetAmount - startBalance) / monthlyContribution)
-    : startBalance !== null && targetAmount <= startBalance ? 0 : null;
+    : startBalance !== null && targetAmount > 0 && targetAmount <= startBalance ? 0 : null;
   const spendDelta = expense && priorExpense ? expense.total - priorExpense.total : 0;
   const spendPercent = priorExpense && priorExpense.total > 0 ? Math.round((spendDelta / priorExpense.total) * 100) : null;
   const maximumWeek = Math.max(...weeklyTotals.map((week) => week.amount), 1);
@@ -222,6 +337,9 @@ export default function InsightsTab({ uid, today, currency, hideAmounts }: { uid
     {rateError ? <p role="status" className="text-xs text-amber-300">Exchange rates are unavailable. Some amounts in other currencies may be omitted.</p> : null}
 
     {view === "monthly" ? <div className="space-y-5">
+      <Coverage icon={monthComparisonAvailable ? CircleCheck : Database} attention={!monthComparisonAvailable}>
+        {expenses ? String(expenses.filter(({ data }) => data.localDate >= monthStart && data.localDate <= monthEnd).length) + " entries this month" : "Loading transactions"} · {firstRecord ? "First record: " + format(new Date(firstRecord + "T12:00:00"), "MMM d, yyyy") : "No recorded history yet"} · {monthComparisonAvailable ? "Prior month records available" : "No prior month entries to compare"}
+      </Coverage>
       <div className="flex flex-wrap items-center gap-3">
         <label className="inline-flex items-center gap-2 rounded-lg border border-border bg-neutral-900/40 px-3 py-2 text-sm text-neutral-100"><CalendarDays className="h-4 w-4 text-muted" /><span className="sr-only">Select month</span><input aria-label="Select month" type="month" value={month} max={today.slice(0, 7)} onChange={(event) => setMonth(event.target.value)} className="bg-transparent focus:outline-none" /></label>
         <span className="text-sm text-muted">vs. {format(new Date(`${compareStart}T12:00:00`), "MMM d")} – {format(new Date(`${compareEnd}T12:00:00`), "MMM d, yyyy")} ({elapsedDays} days)</span>
@@ -232,16 +350,61 @@ export default function InsightsTab({ uid, today, currency, hideAmounts }: { uid
         <Metric title="Net cash flow" value={income && expense ? money(income.total - expense.total) : "Loading…"} comparison="Income minus recorded expenses" positive={income && expense ? income.total >= expense.total : undefined} />
         <Metric title="Budget remaining" value={convertedBudget === null || !expense ? "No budget set" : money(convertedBudget - expense.total)} comparison={activeBudget ? "For the active budget period" : "Set a budget for this month"} positive={convertedBudget !== null && expense ? convertedBudget >= expense.total : undefined} />
       </div>
+      <Panel title="Income vs expenses" description="Cumulative totals through each day of this month">
+        <IncomeExpenseChart data={monthlyTrend} currency={currency} hideAmounts={hideAmounts} />
+      </Panel>
       <div className="grid gap-4 xl:grid-cols-[1.05fr_0.95fr]">
-        <Panel title="Spending by category" description={`${money(expense?.total ?? 0)} total · ${format(new Date(`${monthStart}T12:00:00`), "MMM d")} – ${format(new Date(`${monthEnd}T12:00:00`), "MMM d")}`}>
-          {categoryTotals.length ? <div className="space-y-3">{categoryTotals.map(([category, amount]) => <Link key={category} href={linkToTransactions(monthStart, monthEnd, displayCategory(category))} className="grid grid-cols-[minmax(90px,0.8fr)_minmax(70px,1fr)_auto] items-center gap-3 rounded-md text-sm hover:text-accent"><span className="truncate text-neutral-200">{displayCategory(category)}</span><span className="h-2 overflow-hidden rounded-full bg-neutral-800"><span className="block h-full rounded-full bg-accent" style={{ width: `${Math.max(2, amount / Math.max(expense?.total ?? 1, 1) * 100)}%` }} /></span><span className="text-right tabular-nums text-neutral-100">{money(amount)} <span className="text-xs text-muted">{expense?.total ? `${Math.round(amount / expense.total * 100)}%` : ""}</span></span></Link>)}</div> : <p className="text-sm text-muted">No expenses recorded for this month.</p>}
+        <Panel title="Spending Breakdown" description={money(expense?.total ?? 0) + " total · " + format(new Date(monthStart + "T12:00:00"), "MMM d") + " – " + format(new Date(monthEnd + "T12:00:00"), "MMM d")}>
+          <div role="group" aria-label="Spending Breakdown view" className="mb-4 inline-flex rounded-lg border border-border p-1">
+            <button type="button" aria-pressed={breakdownView === "bars"} onClick={() => setBreakdownView("bars")}
+              className={"inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition " + (breakdownView === "bars" ? "bg-neutral-700 text-neutral-100" : "text-muted hover:text-neutral-100")}>
+              <List aria-hidden="true" className="h-3.5 w-3.5" />Bars
+            </button>
+            <button type="button" aria-pressed={breakdownView === "pie"} onClick={() => setBreakdownView("pie")}
+              className={"inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition " + (breakdownView === "pie" ? "bg-neutral-700 text-neutral-100" : "text-muted hover:text-neutral-100")}>
+              <PieChartIcon aria-hidden="true" className="h-3.5 w-3.5" />Pie
+            </button>
+          </div>
+          {categoryTotals.length === 0 ? <p className="text-sm text-muted">No expenses recorded for this month.</p>
+            : breakdownView === "bars" ? <div className="space-y-3">
+                {categoryTotals.map(([category, amount]) => <Link key={category} href={linkToTransactions(monthStart, monthEnd, displayCategory(category))}
+                  className="grid grid-cols-[minmax(90px,0.8fr)_minmax(70px,1fr)_auto] items-center gap-3 rounded-md text-sm hover:text-accent">
+                  <span className="truncate text-neutral-200">{displayCategory(category)}</span>
+                  <span className="h-2 overflow-hidden rounded-full bg-neutral-800"><span className="block h-full rounded-full bg-accent" style={{ width: String(Math.max(2, amount / Math.max(expense?.total ?? 1, 1) * 100)) + "%" }} /></span>
+                  <span className="text-right tabular-nums text-neutral-100">{money(amount)} <span className="text-xs text-muted">{expense?.total ? Math.round(amount / expense.total * 100) + "%" : ""}</span></span>
+                </Link>)}
+              </div>
+            : <div>
+                <div className="h-56 w-full" role="img" aria-label="Spending share by category">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie data={categoryTotals.map(([category, amount]) => ({ name: displayCategory(category), value: amount }))}
+                        dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={100} stroke="#111113" strokeWidth={2} isAnimationActive={false}>
+                        {categoryTotals.map(([category], index) => <Cell key={category} fill={BREAKDOWN_COLORS[index % BREAKDOWN_COLORS.length]} />)}
+                      </Pie>
+                      <Tooltip formatter={(value: number, name: string) => [money(value), name]}
+                        contentStyle={{ backgroundColor: "#19191d", border: "1px solid #34343b", borderRadius: 8 }} />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
+                <div className="mt-3 divide-y divide-border">
+                  {categoryTotals.map(([category, amount], index) => <Link key={category} href={linkToTransactions(monthStart, monthEnd, displayCategory(category))}
+                    className="flex items-center justify-between gap-3 py-2 text-sm hover:text-accent">
+                    <span className="flex min-w-0 items-center gap-2 text-neutral-200">
+                      <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: BREAKDOWN_COLORS[index % BREAKDOWN_COLORS.length] }} />
+                      <span className="truncate">{displayCategory(category)}</span>
+                    </span>
+                    <span className="shrink-0 tabular-nums text-neutral-100">{money(amount)} <span className="text-xs text-muted">{expense?.total ? Math.round(amount / expense.total * 100) + "%" : ""}</span></span>
+                  </Link>)}
+                </div>
+              </div>}
         </Panel>
         <div className="space-y-4">
           <Panel title="Spending by week" description="Recorded expenses in each seven day period">
             <div className="flex h-36 items-end gap-3">{weeklyTotals.map((week) => <div key={week.label} className="flex h-full flex-1 flex-col justify-end text-center"><Link href={linkToTransactions(monthStart, monthEnd)} title={`${week.label}: ${money(week.amount)}`} className="mx-auto w-full max-w-14 rounded-t bg-accent/80 hover:bg-accent" style={{ height: `${Math.max(3, week.amount / maximumWeek * 100)}%` }} /><span className="mt-2 text-[11px] text-muted">{week.label}</span><span className="text-[10px] text-muted">{money(week.amount)}</span></div>)}</div>
           </Panel>
           <Panel title="Key changes" description="Largest category changes vs. the same dates last month">
-            {keyChanges.length ? <div className="divide-y divide-border">{keyChanges.map((item) => <Link key={item.category} href={linkToTransactions(monthStart, monthEnd, displayCategory(item.category))} className="flex items-center justify-between gap-3 py-2 text-sm"><span className="flex items-center gap-2 text-neutral-200">{item.delta > 0 ? <TrendingUp className="h-4 w-4 text-rose-300" /> : <TrendingDown className="h-4 w-4 text-emerald-300" />}{displayCategory(item.category)}</span><span className="text-neutral-100">{item.delta > 0 ? "+" : "−"}{money(Math.abs(item.delta))} <span className="text-muted">{item.previous > 0 ? `(${item.delta > 0 ? "+" : ""}${Math.round(item.delta / item.previous * 100)}%)` : "(New)"}</span></span></Link>)}</div> : <p className="text-sm text-muted">Not enough category history to compare yet.</p>}
+            {monthComparisonAvailable && keyChanges.length ? <div className="divide-y divide-border">{keyChanges.map((item) => <Link key={item.category} href={linkToTransactions(monthStart, monthEnd, displayCategory(item.category))} className="flex items-center justify-between gap-3 py-2 text-sm"><span className="flex items-center gap-2 text-neutral-200">{item.delta > 0 ? <TrendingUp className="h-4 w-4 text-rose-300" /> : <TrendingDown className="h-4 w-4 text-emerald-300" />}{displayCategory(item.category)}</span><span className="text-neutral-100">{item.delta > 0 ? "+" : "−"}{money(Math.abs(item.delta))} <span className="text-muted">{item.previous > 0 ? `(${item.delta > 0 ? "+" : ""}${Math.round(item.delta / item.previous * 100)}%)` : "(New)"}</span></span></Link>)}</div> : <p className="text-sm text-muted">Not enough category history to compare yet.</p>}
           </Panel>
         </div>
       </div>
@@ -258,40 +421,94 @@ export default function InsightsTab({ uid, today, currency, hideAmounts }: { uid
     </div> : null}
 
     {view === "annual" ? <div className="space-y-5">
+      <Coverage icon={annualComparisonAvailable ? CircleCheck : Database} attention={!annualComparisonAvailable}>
+        {annualMonths.filter((item) => item.hasRecords).length} months with records in {year} · {annualComparisonAvailable ? "Prior year records available" : "No prior year entries to compare"}
+      </Coverage>
       <div className="flex flex-wrap items-center gap-3"><label className="rounded-lg border border-border bg-neutral-900/40 px-3 py-2 text-sm text-neutral-100">Year <select value={year} onChange={(event) => setYear(event.target.value)} className="ml-2 bg-transparent">{Array.from({ length: 8 }, (_, index) => String(Number(today.slice(0, 4)) - index)).map((item) => <option key={item}>{item}</option>)}</select></label><span className="text-sm text-muted">{year === today.slice(0, 4) ? "Year to date" : "Full year"} · comparison with same period last year</span></div>
       <div className="grid gap-3 sm:grid-cols-3"><Metric title="Income" value={yearIncome ? money(yearIncome.total) : "Loading…"} /><Metric title="Expenses" value={yearExpense ? money(yearExpense.total) : "Loading…"} /><Metric title="Net cash flow" value={yearIncome && yearExpense ? money(yearIncome.total - yearExpense.total) : "Loading…"} positive={yearIncome && yearExpense ? yearIncome.total >= yearExpense.total : undefined} /></div>
+      <Panel title="Income vs expenses" description="Recorded totals by month; months without entries are left blank">
+        <IncomeExpenseChart data={annualTrend} currency={currency} hideAmounts={hideAmounts} />
+      </Panel>
       <div className="grid gap-4 xl:grid-cols-2">
-        <Panel title="Monthly cash flow" description="Income less expenses in each month"><div className="space-y-2">{annualMonths.map((item, index) => <div key={item.label} className="grid grid-cols-[32px_1fr_auto] items-center gap-3 text-xs"><span className="text-muted">{item.label}</span><div className="h-3 overflow-hidden rounded bg-neutral-800"><div className={`h-full rounded ${item.net >= 0 ? "bg-emerald-400/80" : "bg-rose-400/80"}`} style={{ width: `${item.future ? 0 : Math.max(2, Math.abs(item.net) / maximumAnnual * 100)}%` }} /></div><Link href={linkToTransactions(`${year}-${String(index + 1).padStart(2, "0")}-01`, item.future ? today : endOfMonth(`${year}-${String(index + 1).padStart(2, "0")}`))} className="w-24 text-right tabular-nums text-neutral-200">{item.future ? "—" : money(item.net)}</Link></div>)}</div></Panel>
+        <Panel title="Monthly cash flow" description="Income less expenses in each month"><div className="space-y-2">{annualMonths.map((item, index) => <div key={item.label} className="grid grid-cols-[32px_1fr_auto] items-center gap-3 text-xs"><span className="text-muted">{item.label}</span><div className="h-3 overflow-hidden rounded bg-neutral-800"><div className={`h-full rounded ${item.net >= 0 ? "bg-emerald-400/80" : "bg-rose-400/80"}`} style={{ width: `${item.future || !item.hasRecords || item.net === 0 ? 0 : Math.max(2, Math.abs(item.net) / maximumAnnual * 100)}%` }} /></div><Link href={linkToTransactions(`${year}-${String(index + 1).padStart(2, "0")}-01`, item.future ? today : endOfMonth(`${year}-${String(index + 1).padStart(2, "0")}`))} className="w-24 text-right tabular-nums text-neutral-200">{item.future || !item.hasRecords ? "—" : money(item.net)}</Link></div>)}</div></Panel>
         <Panel title="Top spending categories" description={`${year} expenses, highest first`}>{annualCategories.length ? <div className="divide-y divide-border">{annualCategories.map(([category, amount]) => <Link key={category} href={linkToTransactions(yearStart, yearEnd, displayCategory(category))} className="flex items-center justify-between gap-3 py-2.5 text-sm"><span className="text-neutral-200">{displayCategory(category)}</span><span className="tabular-nums text-neutral-100">{money(amount)} <span className="text-muted">{yearExpense?.total ? `${Math.round(amount / yearExpense.total * 100)}%` : ""}</span></span></Link>)}</div> : <p className="text-sm text-muted">No expenses recorded in this period.</p>}</Panel>
       </div>
       <Panel title="Biggest category changes" description="Compared with the same dates last year">
-        {annualChanges.length ? <div className="divide-y divide-border">{annualChanges.map((item) => <Link key={item.category} href={linkToTransactions(yearStart, yearEnd, displayCategory(item.category))} className="flex items-center justify-between gap-3 py-2.5 text-sm"><span className="text-neutral-200">{displayCategory(item.category)}</span><span className="text-neutral-100">{item.delta > 0 ? "+" : "−"}{money(Math.abs(item.delta))} <span className="text-muted">{item.previous > 0 ? "(" + (item.delta > 0 ? "+" : "") + Math.round(item.delta / item.previous * 100) + "%)" : "(New)"}</span></span></Link>)}</div> : <p className="text-sm text-muted">Not enough history to compare yet.</p>}
+        {annualComparisonAvailable && annualChanges.length ? <div className="divide-y divide-border">{annualChanges.map((item) => <Link key={item.category} href={linkToTransactions(yearStart, yearEnd, displayCategory(item.category))} className="flex items-center justify-between gap-3 py-2.5 text-sm"><span className="text-neutral-200">{displayCategory(item.category)}</span><span className="text-neutral-100">{item.delta > 0 ? "+" : "−"}{money(Math.abs(item.delta))} <span className="text-muted">{item.previous > 0 ? "(" + (item.delta > 0 ? "+" : "") + Math.round(item.delta / item.previous * 100) + "%)" : "(New)"}</span></span></Link>)}</div> : <p className="text-sm text-muted">Not enough history to compare yet.</p>}
       </Panel>
       <Panel title="Recurring commitments" description="Expected monthly recurring fees, separate from recorded spending"><p className="text-2xl font-semibold text-neutral-100">{money(monthlyFeeTotal)}<span className="ml-1 text-sm font-normal text-muted">per month</span></p><p className="mt-2 text-sm text-muted">About {money(monthlyFeeTotal * 12)} across 12 months if the active fees continue.</p></Panel>
       {(yearIncome?.missing || yearExpense?.missing) ? <p className="text-xs text-muted">Some transactions were excluded because their exchange rates are unavailable. Totals use current exchange rates.</p> : null}
     </div> : null}
 
     {view === "projection" ? <div className="space-y-5">
-      <div className="max-w-2xl"><h2 className="text-xl font-semibold text-neutral-100">A steady pace, projected forward</h2><p className="mt-1 text-sm text-muted">Change the monthly contribution to explore a range. This estimate does not include investment returns.</p></div>
-      <div className="grid gap-4 lg:grid-cols-[0.9fr_1.1fr]">
-        <Panel title="Your assumptions" description="Based on current account balances and recent cash flow">
+      <div>
+        <h2 className="text-xl font-semibold text-neutral-100">Your financial outlook</h2>
+        <p className="mt-1 text-sm text-muted">Accounts, debts, and investments today, with an editable monthly cash flow assumption.</p>
+      </div>
+      <Coverage icon={completedMonthsWithRecords === 3 ? CircleCheck : CircleAlert} attention={completedMonthsWithRecords < 3}>
+        {completedMonthsWithRecords === 3
+          ? "All three completed months have transactions. The suggested monthly change comes from their average net cash flow."
+          : String(completedMonthsWithRecords) + " of the last 3 completed months have transactions. Enter a monthly change to explore a projection."}
+      </Coverage>
+      <div className="grid gap-4 lg:grid-cols-[0.8fr_1.2fr]">
+        <Panel title="Projection assumptions" description="Change these figures to explore your financial path">
           <div className="space-y-4">
-            <label className="block text-sm text-neutral-200">Savings account<select value={selectedAccount} onChange={(event) => setSelectedAccount(event.target.value)} className="mt-1.5 h-10 w-full rounded-md border border-border bg-neutral-800 px-3">{accounts?.filter((account) => account.data.type === "savings" || account.data.type === "emergency").map((account) => <option key={account.id} value={account.id}>{account.data.name} · {account.data.currency}</option>)}{accounts?.some((account) => account.id === selectedAccount) && !accounts.some((account) => account.id === selectedAccount && (account.data.type === "savings" || account.data.type === "emergency")) ? <option value={selectedAccount}>{projectionAccount?.data.name}</option> : null}</select></label>
-            <label className="block text-sm text-neutral-200">Savings target ({currency})<input type="number" min="0" step="100" value={target} onChange={(event) => setTarget(event.target.value)} className="mt-1.5 h-10 w-full rounded-md border border-border bg-neutral-800 px-3" /></label>
-            <label className="block text-sm text-neutral-200">Monthly contribution ({currency})<input type="number" step="100" value={contribution} onChange={(event) => setContribution(event.target.value)} className="mt-1.5 h-10 w-full rounded-md border border-border bg-neutral-800 px-3" /><span className="mt-1 block text-xs text-muted">Starts from your average net cash flow across the last three completed months.</span></label>
-            <p className="flex items-start gap-2 text-xs text-muted"><CircleHelp className="mt-0.5 h-4 w-4 shrink-0" />Upcoming fees are shown in Monthly Insights and are not automatically deducted from this editable contribution.</p>
+            <div>
+              <p className="text-sm text-neutral-200">Current financial position</p>
+              <p className="mt-1 text-2xl font-semibold text-neutral-100">{startBalance === null ? "Unavailable" : money(startBalance)}</p>
+              <p className="mt-1 text-xs text-muted">Includes {accounts?.length ?? 0} accounts and {holdings?.length ?? 0} investments. Negative balances reduce this total.</p>
+            </div>
+            <label className="block text-sm text-neutral-200">Monthly net cash flow ({currency})
+              <input type="number" step="100" placeholder="Enter an expected monthly change" value={contribution}
+                onChange={(event) => { setContributionEdited(true); setContribution(event.target.value); }}
+                className="mt-1.5 h-10 w-full rounded-md border border-border bg-neutral-800 px-3 text-neutral-100" />
+              <span className="mt-1 block text-xs text-muted">Income minus spending. A negative value projects a decline.</span>
+            </label>
+            <label className="block text-sm text-neutral-200">Financial target ({currency}) <span className="text-muted">· optional</span>
+              <input type="number" min="0" step="100" placeholder="Set a target" value={target}
+                onChange={(event) => setTarget(event.target.value)}
+                className="mt-1.5 h-10 w-full rounded-md border border-border bg-neutral-800 px-3 text-neutral-100" />
+            </label>
+            <p className="flex items-start gap-2 text-xs text-muted"><CircleAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />Upcoming fees are listed in Monthly Insights. Review them when setting the monthly net cash flow amount.</p>
           </div>
         </Panel>
-        <div className="space-y-4">
-          <Panel title="Projected savings balance" description={projectionAccount ? `Starting balance: ${money(startBalance ?? 0)} · ${projectionAccount.data.name}` : "Add a savings account to see a projection"}>
-            {[3, 6, 12].map((months) => <div key={months} className="grid grid-cols-[55px_1fr_auto] items-center gap-3 border-b border-border py-3 last:border-0"><span className="text-sm text-muted">{months} months</span><div className="h-2 overflow-hidden rounded bg-neutral-800"><div className="h-full rounded bg-accent" style={{ width: `${Math.min(100, Math.max(0, projected(months, 1) / Math.max(targetAmount, startBalance ?? 1, 1) * 100))}%` }} /></div><span className="text-right text-sm font-semibold tabular-nums text-neutral-100">{startBalance === null ? "—" : money(projected(months, 1))}</span></div>)}
-            {startBalance !== null ? <p className="mt-3 text-sm text-neutral-200">{monthsToGoal === null ? "At this contribution, the target is not reached in the projection." : monthsToGoal === 0 ? "You have reached this target." : `Estimated to reach target in about ${monthsToGoal} months.`}</p> : null}
-          </Panel>
-          <Panel title="Contribution range" description="A simple range around your monthly assumption"><div className="grid grid-cols-3 gap-3">{[0.8, 1, 1.2].map((factor) => <div key={factor} className="rounded-lg bg-neutral-800/70 p-3"><p className="text-xs text-muted">{Math.round(factor * 100)}% pace</p><p className="mt-1 text-lg font-semibold text-neutral-100">{startBalance === null ? "—" : money(projected(12, factor))}</p><p className="mt-1 text-xs text-muted">in 12 months</p></div>)}</div></Panel>
-        </div>
+        <Panel title="Projected total financial position" description="Current position plus the same monthly net change over 12 months">
+          {startBalance === null ? <p className="text-sm text-muted">A complete total needs account balances, portfolio values, and exchange rates. {financialPosition?.missing ? String(financialPosition.missing) + " value(s) are unavailable." : ""}</p>
+            : <>
+              <div className="h-64 w-full" role="img" aria-label="Projected financial position for the next twelve months">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={chartData} margin={{ top: 12, right: 8, left: 0, bottom: 0 }}>
+                    <CartesianGrid vertical={false} stroke="#2b2b30" />
+                    <XAxis dataKey="month" stroke="#9ca3af" tickFormatter={(value) => value === 0 ? "Now" : value + " mo"} tick={{ fontSize: 11 }} />
+                    <YAxis stroke="#9ca3af" tick={{ fontSize: 11 }} width={65}
+                      tickFormatter={(value) => hideAmounts ? "•••" : new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(value)} />
+                    <Tooltip formatter={(value: number, name: string) => [money(value), name === "base" ? "Expected" : name === "lower" ? "Lower pace" : "Higher pace"]}
+                      labelFormatter={(value) => value === 0 ? "Today" : "Month " + value}
+                      contentStyle={{ backgroundColor: "#19191d", border: "1px solid #34343b", borderRadius: 8 }} />
+                    {targetAmount > 0 ? <ReferenceLine y={targetAmount} stroke="#94a3b8" strokeDasharray="4 4" /> : null}
+                    {hasContribution ? <Line type="linear" dataKey="lower" stroke="#64748b" strokeWidth={1.5} dot={false} isAnimationActive={false} /> : null}
+                    {hasContribution ? <Line type="linear" dataKey="upper" stroke="#64748b" strokeWidth={1.5} dot={false} isAnimationActive={false} /> : null}
+                    <Line type="linear" dataKey="base" stroke={hasContribution ? "#67d5d8" : "#64748b"} strokeDasharray={hasContribution ? undefined : "4 4"} strokeWidth={hasContribution ? 2.5 : 1.5} dot={false} isAnimationActive={false} />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+              {hasContribution ? <p className="mt-2 text-xs text-muted">Blue: expected · Grey: 80% and 120% of the monthly change{targetAmount > 0 ? " · Dashed: target" : ""}</p>
+                : <p className="mt-2 text-sm text-muted">Dashed line: current position only. Enter expected monthly net cash flow to draw the projection.</p>}
+              {hasContribution ? <div className="mt-4 grid grid-cols-3 gap-3 border-t border-border pt-4">
+                {[3, 6, 12].map((months) => <div key={months}>
+                  <p className="text-xs text-muted">{months} months</p>
+                  <p className="mt-1 text-sm font-semibold tabular-nums text-neutral-100">{money(projected(months, 1))}</p>
+                </div>)}
+              </div> : null}
+              {hasContribution && targetAmount > 0 ? <p className="mt-4 text-sm text-neutral-200">
+                {monthsToGoal === 0 ? "Your current position meets this target."
+                  : monthsToGoal === null ? "This monthly path does not reach the target."
+                  : "At this pace, the target is reached in about " + monthsToGoal + " months."}
+              </p> : null}
+            </>}
+        </Panel>
       </div>
-      <p className="text-xs text-muted">Planning estimate only. It assumes the chosen contribution stays constant, with no interest, investment returns, inflation, or unlogged spending. Actual savings growth is not inferred from cash flow.</p>
-      {rateError ? <p className="text-xs text-muted">Account balances use current exchange rates when converted to {currency}.</p> : null}
+      <p className="text-xs text-muted">Planning estimate using today's balances and market values. It assumes a steady monthly net cash flow and no investment growth, market loss, interest, inflation, or unlogged activity. Rates and prices can change.</p>
     </div> : null}
   </div>;
 }
