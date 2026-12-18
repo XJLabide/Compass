@@ -18,12 +18,13 @@ import {
   type QueryDocumentSnapshot,
 } from "firebase/firestore";
 import { format, isValid, parseISO } from "date-fns";
-import { ArrowLeft, CalendarDays, ChevronLeft, ChevronRight, Eye, EyeOff, RotateCcw, X } from "lucide-react";
+import { ArrowLeft, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Eye, EyeOff, RotateCcw, SlidersHorizontal, X } from "lucide-react";
 
 import Skeleton from "@/components/ui/Skeleton";
 import TransactionRow, {
   type TransactionRowData,
 } from "@/components/money/TransactionRow";
+import MonthPicker from "@/components/money/MonthPicker";
 import { useUserData } from "@/lib/data/UserDataProvider";
 import { accountsPath, expensePath, expensesPath } from "@/lib/db/paths";
 import type { AccountBalanceDoc, ExpenseDoc } from "@/lib/db/types";
@@ -166,6 +167,7 @@ export default function TransactionsPage() {
   const [dateScope, setDateScope] = useState<DateScopeMode>("month");
   const [customStartDate, setCustomStartDate] = useState("");
   const [customEndDate, setCustomEndDate] = useState("");
+  const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(false);
   const [kindFilter, setKindFilter] = useState<TransactionKindFilter>("all");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [routeFilter, setRouteFilter] = useState(EMPTY_ROUTE_FILTER);
@@ -747,6 +749,20 @@ export default function TransactionsPage() {
     || month !== currentMonthKey()
     || kindFilter !== "all"
     || Boolean(categoryFilter || routeFilter.accountId || search.trim());
+  const advancedFilterCount = Number(Boolean(categoryFilter)) + Number(Boolean(routeFilter.accountId));
+  const dateScopePlacement = dateScope === "custom"
+    ? "col-span-2 row-start-1 md:col-span-1 md:col-start-1 md:row-start-1"
+    : "col-start-1 row-start-1";
+  const typeFilterPlacement = dateScope === "custom"
+    ? "col-span-2 row-start-3 md:col-span-3 md:col-start-1 md:row-start-2 xl:col-span-1 xl:col-start-4 xl:row-start-1"
+    : dateScope === "all"
+      ? "col-start-2 row-start-1 md:col-start-2 md:row-start-1 xl:col-start-2"
+      : "col-span-2 row-start-2 md:col-span-1 md:col-start-3 md:row-start-1 xl:col-start-3";
+  const searchPlacement = dateScope === "custom"
+    ? "col-span-2 row-start-4 md:col-span-3 md:col-start-1 md:row-start-3 xl:col-span-4 xl:col-start-1 xl:row-start-2"
+    : dateScope === "all"
+      ? "col-span-2 row-start-2 md:col-span-1 md:col-start-3 md:row-start-1 xl:col-span-2 xl:col-start-3 xl:row-start-1"
+      : "col-span-2 row-start-3 md:col-span-3 md:col-start-1 md:row-start-2 xl:col-span-1 xl:col-start-4 xl:row-start-1";
   const rangeStart = visibleRows.length ? pageIndex * PAGE_SIZE + 1 : 0;
   const rangeEnd = pageIndex * PAGE_SIZE + visibleRows.length;
   const transactionNoun = kindFilter === "all"
@@ -778,8 +794,7 @@ export default function TransactionsPage() {
     || (periodTotals.incomeMinor === null && periodTotals.incomeByCurrency.length)
   ));
 
-  const handleMonthChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const nextMonth = event.target.value;
+  const handleMonthChange = (nextMonth: string) => {
     if (!isMonthKey(nextMonth)) return;
     const nextBounds = monthBounds(nextMonth);
     setMonth(nextMonth);
@@ -1001,12 +1016,12 @@ export default function TransactionsPage() {
         </div>
       </header>
 
-      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-[138px_170px_145px_160px_175px_minmax(220px,1fr)]">
+      <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3 xl:grid-cols-[138px_170px_145px_minmax(220px,1fr)]">
         <select
           value={dateScope}
           onChange={handleDateScopeChange}
           aria-label="Choose transaction date scope"
-          className="h-11 min-w-0 rounded-lg border border-border bg-neutral-800 px-3 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent sm:h-10"
+          className={`${dateScopePlacement} h-11 min-w-0 rounded-lg border border-border bg-neutral-800 px-3 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent sm:h-10`}
         >
           <option value="month">By month</option>
           <option value="custom">Custom range</option>
@@ -1014,23 +1029,16 @@ export default function TransactionsPage() {
         </select>
 
         {dateScope === "month" ? (
-          <label
-            htmlFor="transaction-month"
-            className="flex h-11 min-w-0 items-center gap-2 rounded-lg border border-border bg-neutral-800 px-3 text-neutral-100 focus-within:border-neutral-600 focus-within:ring-2 focus-within:ring-accent sm:h-10"
+          <div
+            role="group"
+            aria-label="Choose transaction month"
+            className="col-start-2 row-start-1 flex h-11 min-w-0 items-center gap-2 rounded-lg border border-border bg-neutral-800 px-3 text-neutral-100 focus-within:border-neutral-600 focus-within:ring-2 focus-within:ring-accent sm:h-10 md:col-start-2 md:row-start-1 xl:col-start-2"
           >
             <CalendarDays aria-hidden="true" className="h-4 w-4 shrink-0 text-muted" />
-            <span className="sr-only">Month</span>
-            <input
-              id="transaction-month"
-              type="month"
-              value={month}
-              onChange={handleMonthChange}
-              aria-label="Choose transaction month"
-              className="min-w-0 flex-1 bg-transparent text-sm text-neutral-100 focus:outline-none"
-            />
-          </label>
+            <MonthPicker id="transaction-month" value={month} maxMonth={currentMonthKey()} ariaLabel="Choose transaction month" onChange={handleMonthChange} />
+          </div>
         ) : dateScope === "custom" ? (
-          <div className="col-span-2 grid grid-cols-2 gap-2.5 lg:col-span-2">
+          <div className="col-span-2 row-start-2 grid grid-cols-2 gap-2.5 md:col-start-2 md:row-start-1 md:col-span-2 xl:col-start-2 xl:col-span-2">
             <label className="sr-only" htmlFor="transaction-start-date">Start date</label>
             <input
               id="transaction-start-date"
@@ -1038,7 +1046,7 @@ export default function TransactionsPage() {
               value={customStartDate}
               onChange={(event) => handleCustomDateChange("start", event.target.value)}
               aria-label="Start date"
-              className="h-11 min-w-0 rounded-lg border border-border bg-neutral-800 px-2 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent sm:h-10 sm:px-3"
+              className="h-11 min-w-0 rounded-lg border border-border bg-neutral-800 px-2 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent sm:h-10 sm:px-3 [color-scheme:dark]"
             />
             <label className="sr-only" htmlFor="transaction-end-date">End date</label>
             <input
@@ -1047,7 +1055,7 @@ export default function TransactionsPage() {
               value={customEndDate}
               onChange={(event) => handleCustomDateChange("end", event.target.value)}
               aria-label="End date"
-              className="h-11 min-w-0 rounded-lg border border-border bg-neutral-800 px-2 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent sm:h-10 sm:px-3"
+              className="h-11 min-w-0 rounded-lg border border-border bg-neutral-800 px-2 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent sm:h-10 sm:px-3 [color-scheme:dark]"
             />
           </div>
         ) : null}
@@ -1059,39 +1067,11 @@ export default function TransactionsPage() {
             resetPagination();
           }}
           aria-label="Filter by transaction type"
-          className="h-11 min-w-0 rounded-lg border border-border bg-neutral-800 px-3 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent sm:h-10"
+          className={`${typeFilterPlacement} h-11 min-w-0 rounded-lg border border-border bg-neutral-800 px-3 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent sm:h-10`}
         >
           <option value="all">All types</option>
           <option value="expense">Expenses</option>
           <option value="income">Income</option>
-        </select>
-
-        <select
-          value={categoryFilter}
-          onChange={(event) => {
-            setCategoryFilter(event.target.value);
-            resetPagination();
-          }}
-          aria-label="Filter by category"
-          className="h-11 min-w-0 rounded-lg border border-border bg-neutral-800 px-3 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent sm:h-10"
-        >
-          <option value="">All categories</option>
-          {categoryOptions.map((category) => (
-            <option key={category.id} value={category.id}>{category.label}</option>
-          ))}
-        </select>
-
-        <select
-          value={routeFilter.accountId ?? ""}
-          onChange={handleAccountFilterChange}
-          aria-label="Filter by account"
-          disabled={Boolean(accountsError)}
-          className="col-span-2 h-11 min-w-0 rounded-lg border border-border bg-neutral-800 px-3 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent disabled:opacity-60 sm:h-10 lg:col-span-1"
-        >
-          <option value="">{accountsError ? "Accounts unavailable" : "All accounts"}</option>
-          {accounts?.map((account) => (
-            <option key={account.id} value={account.id}>{account.data.name}</option>
-          ))}
         </select>
 
         <input
@@ -1103,11 +1083,64 @@ export default function TransactionsPage() {
           }}
           placeholder={dateScope === "all" ? "Search all transactions" : "Search this period"}
           aria-label="Search transactions by category, note, date, account, or amount"
-          className={`col-span-2 h-11 min-w-0 rounded-lg border border-border bg-neutral-800 px-3 text-sm text-neutral-100 placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent sm:h-10 ${dateScope === "custom" ? "lg:col-span-full" : dateScope === "all" ? "lg:col-span-2" : "lg:col-span-1"}`}
+          className={`${searchPlacement} h-11 min-w-0 rounded-lg border border-border bg-neutral-800 px-3 text-sm text-neutral-100 placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent sm:h-10`}
         />
       </div>
 
-      {accountsError ? <p role="status" className="text-xs text-muted">Account filtering is unavailable until accounts reconnect.</p> : null}
+      <div className="space-y-2">
+        <button
+          type="button"
+          aria-expanded={advancedFiltersOpen}
+          aria-controls="transaction-advanced-filters"
+          onClick={() => setAdvancedFiltersOpen((open) => !open)}
+          className="inline-flex min-h-11 items-center gap-2 rounded-md px-2 text-sm font-medium text-neutral-300 transition hover:bg-neutral-800 hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        >
+          <SlidersHorizontal aria-hidden="true" className="h-4 w-4 text-muted" />
+          Advanced filters
+          {advancedFilterCount > 0 ? <span className="text-xs text-muted">{advancedFilterCount} active</span> : null}
+          <ChevronDown aria-hidden="true" className={`h-4 w-4 text-muted transition-transform ${advancedFiltersOpen ? "rotate-180" : ""}`} />
+        </button>
+
+        <div
+          id="transaction-advanced-filters"
+          className={`${advancedFiltersOpen ? "grid" : "hidden"} grid-cols-1 gap-2.5 rounded-lg border border-border/60 bg-neutral-900/30 p-3 sm:grid-cols-2`}
+        >
+            <label className="min-w-0 text-xs font-medium text-neutral-300">
+              Category
+              <select
+                value={categoryFilter}
+                onChange={(event) => {
+                  setCategoryFilter(event.target.value);
+                  resetPagination();
+                }}
+                aria-label="Filter by category"
+                className="mt-1.5 h-11 w-full rounded-lg border border-border bg-neutral-800 px-3 text-sm font-normal text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent sm:h-10"
+              >
+                <option value="">All categories</option>
+                {categoryOptions.map((category) => (
+                  <option key={category.id} value={category.id}>{category.label}</option>
+                ))}
+              </select>
+            </label>
+
+            <label className="min-w-0 text-xs font-medium text-neutral-300">
+              Account
+              <select
+                value={routeFilter.accountId ?? ""}
+                onChange={handleAccountFilterChange}
+                aria-label="Filter by account"
+                disabled={Boolean(accountsError)}
+                className="mt-1.5 h-11 w-full rounded-lg border border-border bg-neutral-800 px-3 text-sm font-normal text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent disabled:opacity-60 sm:h-10"
+              >
+                <option value="">{accountsError ? "Accounts unavailable" : "All accounts"}</option>
+                {accounts?.map((account) => (
+                  <option key={account.id} value={account.id}>{account.data.name}</option>
+                ))}
+              </select>
+            </label>
+            {accountsError ? <p role="status" className="text-xs text-muted sm:col-span-2">Account filtering is unavailable until accounts reconnect.</p> : null}
+        </div>
+      </div>
 
       <section aria-labelledby="period-totals-title" className="space-y-2.5">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -1249,7 +1282,7 @@ export default function TransactionsPage() {
                             required
                             value={editDate}
                             onChange={(inputEvent) => setEditDate(inputEvent.target.value)}
-                            className="mt-1.5 h-10 w-full rounded-md border border-border bg-neutral-800 px-3 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
+                            className="mt-1.5 h-10 w-full rounded-md border border-border bg-neutral-800 px-3 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent [color-scheme:dark]"
                           />
                         </div>
                         <div>
