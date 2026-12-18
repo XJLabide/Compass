@@ -121,9 +121,11 @@ function defaultBudgetName(mode: BudgetMode, startDate: string, endDate: string)
 
 export default function FinancePage() {
   const { uid, profile } = useUserData();
-  const { activeDate, hasActiveDay } = useActiveDay();
+  const { actualDate, hasActiveDay } = useActiveDay();
   const userCurrency = profile?.currency ?? "PHP";
-  const today = activeDate;
+  // Finance entries default to the current local calendar date, even when the
+  // app's active day is being carried over for daily logging.
+  const today = actualDate;
   const currentMonthStart = useMemo(() => monthStartFor(today), [today]);
   const currentMonthEnd = useMemo(() => monthEndFor(today), [today]);
 

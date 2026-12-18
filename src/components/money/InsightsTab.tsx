@@ -19,7 +19,38 @@ type View = "monthly" | "annual" | "projection";
 type MarketQuote = { price: number; currency?: string; isFallback?: boolean };
 type RatesResponse = { usdRates?: Record<string, number>; quotes?: Record<string, MarketQuote> };
 const INSIGHTS_MONTH_STORAGE_KEY = "compass_money_insights_month";
-const BREAKDOWN_COLORS = ["#67d5d8", "#4aa7bb", "#6a8bc5", "#5cbbb1", "#91a8be", "#3d748c"];
+const BREAKDOWN_COLORS: Record<string, string> = {
+  health: "#79aa91",
+  food: "#c39a68",
+  other: "#8a9bb4",
+  utilities: "#aa91c2",
+  transport: "#78a6b4",
+  entertainment: "#c17d87",
+  shopping: "#c28caa",
+  rent: "#c98270",
+  housing: "#c98270",
+  groceries: "#a8a56d",
+  savings: "#63aaa0",
+};
+const FALLBACK_BREAKDOWN_COLORS = ["#67b6bd", "#b18e70", "#8b9cba", "#8eaa86", "#b2819a", "#a18ab8"];
+
+function breakdownColor(category: string): string {
+  const key = category.toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (BREAKDOWN_COLORS[key]) return BREAKDOWN_COLORS[key];
+  let hash = 0;
+  for (const character of key) hash = (hash * 31 + character.charCodeAt(0)) >>> 0;
+  return FALLBACK_BREAKDOWN_COLORS[hash % FALLBACK_BREAKDOWN_COLORS.length];
+}
+
+const TOOLTIP_CONTENT_STYLE = {
+  backgroundColor: "#19191d",
+  border: "1px solid #45454f",
+  borderRadius: 8,
+  color: "#f4f4f5",
+  boxShadow: "0 8px 24px rgba(0, 0, 0, 0.35)",
+};
+const TOOLTIP_LABEL_STYLE = { color: "#f4f4f5", fontWeight: 600 };
+const TOOLTIP_ITEM_STYLE = { color: "#e4e4e7" };
 
 function startOfMonth(month: string) { return `${month}-01`; }
 function endOfMonth(month: string) { return `${month}-${String(getDaysInMonth(new Date(`${month}-01T12:00:00`))).padStart(2, "0")}`; }
@@ -94,7 +125,7 @@ function IncomeExpenseChart({ data, currency, hideAmounts }: { data: IncomeExpen
           <YAxis stroke="#9ca3af" tick={{ fontSize: 11 }} width={65}
             tickFormatter={(value) => hideAmounts ? "•••" : new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(value)} />
           <Tooltip formatter={(value: number, name: string) => [money(value), name === "income" ? "Income" : "Expenses"]}
-            contentStyle={{ backgroundColor: "#19191d", border: "1px solid #34343b", borderRadius: 8 }} />
+            contentStyle={TOOLTIP_CONTENT_STYLE} labelStyle={TOOLTIP_LABEL_STYLE} itemStyle={TOOLTIP_ITEM_STYLE} />
           <Line type="linear" dataKey="income" stroke="#34d399" strokeWidth={2.5} dot={{ r: 2.5 }} activeDot={{ r: 5 }} connectNulls={false} isAnimationActive={false} />
           <Line type="linear" dataKey="expense" stroke="#fb7185" strokeWidth={2.5} dot={{ r: 2.5 }} activeDot={{ r: 5 }} connectNulls={false} isAnimationActive={false} />
         </LineChart>
@@ -409,10 +440,10 @@ export default function InsightsTab({ uid, today, currency, hideAmounts }: { uid
                     <PieChart>
                       <Pie data={categoryTotals.map(([category, amount]) => ({ name: displayCategory(category), value: amount }))}
                         dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={100} stroke="#111113" strokeWidth={2} isAnimationActive={false}>
-                        {categoryTotals.map(([category], index) => <Cell key={category} fill={BREAKDOWN_COLORS[index % BREAKDOWN_COLORS.length]} />)}
+                        {categoryTotals.map(([category]) => <Cell key={category} fill={breakdownColor(category)} />)}
                       </Pie>
                       <Tooltip formatter={(value: number, name: string) => [money(value), name]}
-                        contentStyle={{ backgroundColor: "#19191d", border: "1px solid #34343b", borderRadius: 8 }} />
+                        contentStyle={TOOLTIP_CONTENT_STYLE} labelStyle={TOOLTIP_LABEL_STYLE} itemStyle={TOOLTIP_ITEM_STYLE} />
                     </PieChart>
                   </ResponsiveContainer>
                 </div>
@@ -420,7 +451,7 @@ export default function InsightsTab({ uid, today, currency, hideAmounts }: { uid
                   {categoryTotals.map(([category, amount], index) => <Link key={category} href={linkToTransactions(monthStart, monthEnd, displayCategory(category))}
                     className="flex items-center justify-between gap-3 py-2 text-sm hover:text-accent">
                     <span className="flex min-w-0 items-center gap-2 text-neutral-200">
-                      <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: BREAKDOWN_COLORS[index % BREAKDOWN_COLORS.length] }} />
+                      <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: breakdownColor(category) }} />
                       <span className="truncate">{displayCategory(category)}</span>
                     </span>
                     <span className="shrink-0 tabular-nums text-neutral-100">{money(amount)} <span className="text-xs text-muted">{expense?.total ? Math.round(amount / expense.total * 100) + "%" : ""}</span></span>
@@ -513,7 +544,7 @@ export default function InsightsTab({ uid, today, currency, hideAmounts }: { uid
                       tickFormatter={(value) => hideAmounts ? "•••" : new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(value)} />
                     <Tooltip formatter={(value: number, name: string) => [money(value), name === "base" ? "Expected" : name === "lower" ? "Lower pace" : "Higher pace"]}
                       labelFormatter={(value) => value === 0 ? "Today" : "Month " + value}
-                      contentStyle={{ backgroundColor: "#19191d", border: "1px solid #34343b", borderRadius: 8 }} />
+                      contentStyle={TOOLTIP_CONTENT_STYLE} labelStyle={TOOLTIP_LABEL_STYLE} itemStyle={TOOLTIP_ITEM_STYLE} />
                     {targetAmount > 0 ? <ReferenceLine y={targetAmount} stroke="#94a3b8" strokeDasharray="4 4" /> : null}
                     {hasContribution ? <Line type="linear" dataKey="lower" stroke="#64748b" strokeWidth={1.5} dot={false} isAnimationActive={false} /> : null}
                     {hasContribution ? <Line type="linear" dataKey="upper" stroke="#64748b" strokeWidth={1.5} dot={false} isAnimationActive={false} /> : null}

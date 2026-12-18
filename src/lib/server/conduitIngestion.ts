@@ -657,8 +657,6 @@ async function upsertQuantitySamples(
       }
       if (existing?.payloadHash === row.hash) {
         deduped += 1;
-        const existingDate = typeof existing.localDate === "string" ? existing.localDate : row.localDate;
-        localDates.add(existingDate);
         return;
       }
       const sourceFields = {
