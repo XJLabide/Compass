@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   deleteField,
   getCountFromServer,
+  getDocs,
   limit,
   onSnapshot,
   orderBy,
@@ -17,7 +18,7 @@ import {
   type QueryDocumentSnapshot,
 } from "firebase/firestore";
 import { format, isValid, parseISO } from "date-fns";
-import { ArrowLeft, CalendarDays, ChevronLeft, ChevronRight, Eye, EyeOff, X } from "lucide-react";
+import { ArrowLeft, CalendarDays, ChevronLeft, ChevronRight, Eye, EyeOff, RotateCcw, X } from "lucide-react";
 
 import Skeleton from "@/components/ui/Skeleton";
 import TransactionRow, {
@@ -34,12 +35,23 @@ import {
 } from "@/lib/money/categories";
 import { convertMinorAmount, stageAccountBalanceChange } from "@/lib/money/accountBalanceLedger";
 import { isLegacySeededAccount } from "@/lib/money/legacyFinanceSeeds";
+import { formatCurrencyAmount } from "@/lib/money/currency";
 
 type TransactionKindFilter = "all" | "expense" | "income";
+type DateScopeMode = "month" | "custom" | "all";
+type CurrencyTotal = { currency: string; amountMinor: number };
+type PeriodTotals = {
+  expensesMinor: number | null;
+  incomeMinor: number | null;
+  expensesByCurrency: CurrencyTotal[];
+  incomeByCurrency: CurrencyTotal[];
+  reportingCurrency: string;
+};
 
 const LOAD_TIMEOUT_MS = 10_000;
 const PAGE_SIZE = 20;
 const SEARCH_DEBOUNCE_MS = 300;
+const WRITE_ACK_GUARD_MS = 1_200;
 
 type AccountRow = { id: string; data: AccountBalanceDoc };
 
@@ -60,6 +72,10 @@ function currentMonthKey(): string {
 
 function isMonthKey(value: string | null): value is string {
   return Boolean(value && /^\d{4}-(0[1-9]|1[0-2])$/.test(value));
+}
+
+function isDateKey(value: string | null): value is string {
+  return Boolean(value && /^\d{4}-\d{2}-\d{2}$/.test(value));
 }
 
 function monthFromParams(params: URLSearchParams): string {
@@ -86,18 +102,53 @@ function formatMonth(month: string): string {
 }
 
 function transactionScopeConstraints(
+  dateScope: DateScopeMode,
   month: string,
+  customStartDate: string,
+  customEndDate: string,
   accountId: string | null,
+  categoryId: string,
   kindFilter: TransactionKindFilter,
 ): QueryConstraint[] {
-  const bounds = monthBounds(month);
-  const constraints: QueryConstraint[] = [
-    where("localDate", ">=", bounds.startDate),
-    where("localDate", "<=", bounds.endDate),
-  ];
+  const constraints: QueryConstraint[] = [];
+  if (dateScope === "month") {
+    const bounds = monthBounds(month);
+    constraints.push(
+      where("localDate", ">=", bounds.startDate),
+      where("localDate", "<=", bounds.endDate),
+    );
+  } else if (dateScope === "custom") {
+    if (customStartDate) constraints.push(where("localDate", ">=", customStartDate));
+    if (customEndDate) constraints.push(where("localDate", "<=", customEndDate));
+  }
   if (accountId) constraints.push(where("accountId", "==", accountId));
+  if (categoryId) constraints.push(where("category", "==", categoryId));
   if (kindFilter !== "all") constraints.push(where("kind", "==", kindFilter));
   return constraints;
+}
+
+function formatScopeLabel(
+  dateScope: DateScopeMode,
+  month: string,
+  startDate: string,
+  endDate: string,
+): string {
+  if (dateScope === "month") return formatMonth(month);
+  if (dateScope === "all") return "All dates";
+  if (startDate && endDate) return `${startDate} – ${endDate}`;
+  return "Custom date range";
+}
+
+function waitForWriteAcknowledgement(write: Promise<unknown>): Promise<"saved" | "pending"> {
+  let timeoutId: number | undefined;
+  return Promise.race([
+    write.then(() => "saved" as const),
+    new Promise<"pending">((resolve) => {
+      timeoutId = window.setTimeout(() => resolve("pending"), WRITE_ACK_GUARD_MS);
+    }),
+  ]).finally(() => {
+    if (timeoutId !== undefined) window.clearTimeout(timeoutId);
+  });
 }
 
 export default function TransactionsPage() {
@@ -112,14 +163,25 @@ export default function TransactionsPage() {
   const [search, setSearch] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const [month, setMonth] = useState("");
+  const [dateScope, setDateScope] = useState<DateScopeMode>("month");
+  const [customStartDate, setCustomStartDate] = useState("");
+  const [customEndDate, setCustomEndDate] = useState("");
   const [kindFilter, setKindFilter] = useState<TransactionKindFilter>("all");
+  const [categoryFilter, setCategoryFilter] = useState("");
   const [routeFilter, setRouteFilter] = useState(EMPTY_ROUTE_FILTER);
   const [routeFilterReady, setRouteFilterReady] = useState(false);
   const [transactionCount, setTransactionCount] = useState<number | null>(null);
   const [hasNextPage, setHasNextPage] = useState(false);
   const [pageIndex, setPageIndex] = useState(0);
+  const [pageJumpValue, setPageJumpValue] = useState("1");
   const [pageCursors, setPageCursors] = useState<Array<QueryDocumentSnapshot<ExpenseDoc> | null>>([null]);
   const [lastVisible, setLastVisible] = useState<QueryDocumentSnapshot<ExpenseDoc> | null>(null);
+  const [periodTotals, setPeriodTotals] = useState<PeriodTotals | null>(null);
+  const [periodTotalsError, setPeriodTotalsError] = useState<string | null>(null);
+  const [jumpingPage, setJumpingPage] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleteNotice, setDeleteNotice] = useState<string | null>(null);
+  const [deletedExpense, setDeletedExpense] = useState<TransactionRowData | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editAmount, setEditAmount] = useState("");
   const [editAccountId, setEditAccountId] = useState("");
@@ -145,11 +207,27 @@ export default function TransactionsPage() {
   useEffect(() => {
     const updateRouteFilter = () => {
       const params = new URLSearchParams(window.location.search);
+      const nextMonth = monthFromParams(params);
+      const monthRange = monthBounds(nextMonth);
+      const urlStartDate = params.get("startDate");
+      const urlEndDate = params.get("endDate");
+      const requestedScope = params.get("dateScope");
+      const nextDateScope: DateScopeMode = requestedScope === "all"
+        ? "all"
+        : requestedScope === "custom"
+          ? "custom"
+          : isDateKey(urlStartDate) && isDateKey(urlEndDate)
+            && (urlStartDate !== monthRange.startDate || urlEndDate !== monthRange.endDate)
+            ? "custom"
+            : "month";
       setRouteFilter({
         accountId: params.get("accountId"),
         accountName: params.get("accountName"),
       });
-      setMonth(monthFromParams(params));
+      setMonth(nextMonth);
+      setDateScope(nextDateScope);
+      setCustomStartDate(isDateKey(urlStartDate) ? urlStartDate : monthRange.startDate);
+      setCustomEndDate(isDateKey(urlEndDate) ? urlEndDate : monthRange.endDate);
       setSearch(params.get("search") ?? "");
       resetPagination();
       setRouteFilterReady(true);
@@ -169,7 +247,13 @@ export default function TransactionsPage() {
   }, [search]);
 
   useEffect(() => {
-    if (!uid || !routeFilterReady || !isMonthKey(month) || searchTerm) {
+    setPageJumpValue(String(pageIndex + 1));
+  }, [pageIndex]);
+
+  useEffect(() => {
+    const invalidCustomRange = dateScope === "custom"
+      && (!customStartDate || !customEndDate || customStartDate > customEndDate);
+    if (!uid || !routeFilterReady || !isMonthKey(month) || searchTerm || invalidCustomRange) {
       setTransactionCount(null);
       return;
     }
@@ -178,7 +262,15 @@ export default function TransactionsPage() {
     setTransactionCount(null);
     const countQuery = query(
       expensesPath(uid),
-      ...transactionScopeConstraints(month, routeFilter.accountId, kindFilter),
+      ...transactionScopeConstraints(
+        dateScope,
+        month,
+        customStartDate,
+        customEndDate,
+        routeFilter.accountId,
+        categoryFilter,
+        kindFilter,
+      ),
     );
 
     void getCountFromServer(countQuery)
@@ -192,11 +284,116 @@ export default function TransactionsPage() {
     return () => {
       active = false;
     };
-  }, [uid, routeFilterReady, month, routeFilter.accountId, kindFilter, searchTerm, reloadKey]);
+  }, [
+    uid,
+    routeFilterReady,
+    dateScope,
+    month,
+    customStartDate,
+    customEndDate,
+    routeFilter.accountId,
+    categoryFilter,
+    kindFilter,
+    searchTerm,
+    reloadKey,
+  ]);
+
+  useEffect(() => {
+    if (!uid || !routeFilterReady || !isMonthKey(month)) return;
+    if (dateScope === "custom" && (!customStartDate || !customEndDate || customStartDate > customEndDate)) {
+      setPeriodTotals(null);
+      setPeriodTotalsError(null);
+      return;
+    }
+
+    let active = true;
+    setPeriodTotals(null);
+    setPeriodTotalsError(null);
+    const totalsQuery = query(
+      expensesPath(uid),
+      ...transactionScopeConstraints(
+        dateScope,
+        month,
+        customStartDate,
+        customEndDate,
+        routeFilter.accountId,
+        categoryFilter,
+        "all",
+      ),
+    );
+
+    void getDocs(totalsQuery)
+      .then(async (snapshot) => {
+        const expenseTotals = new Map<string, number>();
+        const incomeTotals = new Map<string, number>();
+        for (const document of snapshot.docs) {
+          const data = document.data();
+          const currencyCode = (data.currency || currency).toUpperCase();
+          const totals = data.kind === "income" ? incomeTotals : expenseTotals;
+          totals.set(currencyCode, (totals.get(currencyCode) ?? 0) + data.amountMinor);
+        }
+
+        const toCurrencyRows = (totals: Map<string, number>): CurrencyTotal[] =>
+          [...totals.entries()]
+            .map(([currencyCode, amountMinor]) => ({ currency: currencyCode, amountMinor }))
+            .sort((left, right) => left.currency.localeCompare(right.currency));
+        const expensesByCurrency = toCurrencyRows(expenseTotals);
+        const incomeByCurrency = toCurrencyRows(incomeTotals);
+        const convertTotals = async (totals: CurrencyTotal[]): Promise<number | null> => {
+          try {
+            const converted = await Promise.all(
+              totals.map((total) => convertMinorAmount(
+                total.amountMinor,
+                total.currency,
+                currency,
+              )),
+            );
+            return converted.reduce((sum, amountMinor) => sum + amountMinor, 0);
+          } catch {
+            return null;
+          }
+        };
+        const [expensesMinor, incomeMinor] = await Promise.all([
+          convertTotals(expensesByCurrency),
+          convertTotals(incomeByCurrency),
+        ]);
+        if (!active) return;
+        setPeriodTotals({
+          expensesMinor,
+          incomeMinor,
+          expensesByCurrency,
+          incomeByCurrency,
+          reportingCurrency: currency,
+        });
+      })
+      .catch((totalsError) => {
+        if (active) {
+          setPeriodTotalsError(
+            totalsError instanceof Error ? totalsError.message : "Could not load period totals.",
+          );
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [
+    uid,
+    routeFilterReady,
+    dateScope,
+    month,
+    customStartDate,
+    customEndDate,
+    routeFilter.accountId,
+    categoryFilter,
+    currency,
+    reloadKey,
+  ]);
 
   useEffect(() => {
     const searchPending = search.trim() !== searchTerm;
     if (!uid || !routeFilterReady || !isMonthKey(month) || searchPending) return;
+    if (dateScope === "custom" && (!customStartDate || !customEndDate || customStartDate > customEndDate)) return;
 
     let receivedSnapshot = false;
     let active = true;
@@ -207,8 +404,12 @@ export default function TransactionsPage() {
     setLastVisible(null);
 
     const scopeConstraints = transactionScopeConstraints(
+      dateScope,
       month,
+      customStartDate,
+      customEndDate,
       routeFilter.accountId,
+      categoryFilter,
       kindFilter,
     );
 
@@ -237,10 +438,10 @@ export default function TransactionsPage() {
         expensesPath(uid),
         ...scopeConstraints,
         orderBy("localDate", "desc"),
+        orderBy("date", "desc"),
       );
-      unsubscribe = onSnapshot(
-        searchQuery,
-        (snapshot) => {
+      void getDocs(searchQuery)
+        .then((snapshot) => {
           if (!active) return;
           receivedSnapshot = true;
           window.clearTimeout(timeoutId);
@@ -248,7 +449,16 @@ export default function TransactionsPage() {
           const matches = snapshot.docs
             .map((document) => ({ id: document.id, data: document.data() }))
             .filter(({ data }) =>
-              [displayCategory(data.category), data.note ?? "", data.localDate]
+              [
+                displayCategory(data.category),
+                data.note ?? "",
+                data.localDate,
+                data.accountName ?? "",
+                data.currency,
+                data.kind,
+                String(data.amountMinor / 100),
+                String(data.amountMinor),
+              ]
                 .join(" ")
                 .toLocaleLowerCase()
                 .includes(term),
@@ -256,13 +466,13 @@ export default function TransactionsPage() {
           setSearchRows(matches);
           setTransactionCount(matches.length);
           setError(null);
-        },
-        onQueryError,
-      );
+        })
+        .catch(onQueryError);
     } else {
       const pagingConstraints: QueryConstraint[] = [
         ...scopeConstraints,
         orderBy("localDate", "desc"),
+        orderBy("date", "desc"),
       ];
       if (activePageCursor) pagingConstraints.push(startAfter(activePageCursor));
       pagingConstraints.push(limit(PAGE_SIZE + 1));
@@ -292,8 +502,12 @@ export default function TransactionsPage() {
   }, [
     uid,
     routeFilterReady,
+    dateScope,
     month,
+    customStartDate,
+    customEndDate,
     routeFilter.accountId,
+    categoryFilter,
     kindFilter,
     search,
     searchTerm,
@@ -418,12 +632,105 @@ export default function TransactionsPage() {
     }
   };
 
+  const handleDeleteTransaction = async (row: TransactionRowData) => {
+    if (!uid) return;
+    if (row.data.accountId && !accounts) {
+      setDeleteError("Accounts are still loading. Try deleting this transaction again in a moment.");
+      return;
+    }
+    if (row.data.accountId && accountsError) {
+      setDeleteError("Accounts could not load. Reconnect before deleting this transaction.");
+      return;
+    }
+
+    try {
+      setDeleteError(null);
+      setDeleteNotice(null);
+      const expenseCollection = expensesPath(uid);
+      const batch = writeBatch(expenseCollection.firestore);
+      stageAccountBalanceChange(
+        batch,
+        uid,
+        row.data,
+        null,
+        new Set((accounts ?? []).map((account) => account.id)),
+        expenseCollection.firestore,
+      );
+      batch.delete(expensePath(uid, row.id));
+      const write = batch.commit();
+      const writeStatus = await waitForWriteAcknowledgement(write);
+      const successNotice = `${displayCategory(row.data.category)} transaction deleted.`;
+      const pendingNotice = `${successNotice} Saved locally; syncing to Firestore.`;
+      setDeletedExpense(row);
+      setDeleteNotice(writeStatus === "pending" ? pendingNotice : successNotice);
+      resetPagination();
+      setReloadKey((key) => key + 1);
+      if (writeStatus === "pending") {
+        void write
+          .then(() => setDeleteNotice((current) => current === pendingNotice ? successNotice : current))
+          .catch((writeError) => {
+            setDeleteError(writeError instanceof Error ? writeError.message : "Failed to delete transaction.");
+            setDeleteNotice((current) => current === pendingNotice ? null : current);
+            setDeletedExpense((current) => current?.id === row.id ? null : current);
+          });
+      }
+    } catch (deleteError) {
+      setDeleteError(deleteError instanceof Error ? deleteError.message : "Failed to delete transaction.");
+      setDeleteNotice(null);
+      setDeletedExpense(null);
+    }
+  };
+
+  const handleUndoDelete = async () => {
+    if (!uid || !deletedExpense) return;
+    if (deletedExpense.data.accountId && !accounts) {
+      setDeleteError("Accounts are still loading. Try restoring this transaction again in a moment.");
+      return;
+    }
+    if (deletedExpense.data.accountId && accountsError) {
+      setDeleteError("Accounts could not load. Reconnect before restoring this transaction.");
+      return;
+    }
+
+    try {
+      const expenseCollection = expensesPath(uid);
+      const batch = writeBatch(expenseCollection.firestore);
+      stageAccountBalanceChange(
+        batch,
+        uid,
+        null,
+        deletedExpense.data,
+        new Set((accounts ?? []).map((account) => account.id)),
+        expenseCollection.firestore,
+      );
+      batch.set(expensePath(uid, deletedExpense.id), deletedExpense.data);
+      await batch.commit();
+      setDeletedExpense(null);
+      setDeleteNotice("Transaction restored.");
+      setDeleteError(null);
+      resetPagination();
+      setReloadKey((key) => key + 1);
+    } catch (undoError) {
+      setDeleteError(undoError instanceof Error ? undoError.message : "Failed to restore transaction.");
+    }
+  };
+
   const editCategoryOptions = useMemo(
     () => editKind === "income" ? listIncomeCategories() : listExpenseCategories(profile),
     [editKind, profile],
   );
+  const categoryOptions = useMemo(() => {
+    const entries = [
+      ...listExpenseCategories(profile, { includeIncome: true }),
+      ...listIncomeCategories(),
+    ];
+    return [...new Map(entries.map((entry) => [entry.id, entry])).values()]
+      .sort((left, right) => left.label.localeCompare(right.label));
+  }, [profile]);
 
-  const monthLabel = isMonthKey(month) ? formatMonth(month) : "this month";
+  const scopeLabel = formatScopeLabel(dateScope, month, customStartDate, customEndDate);
+  const invalidCustomRange = dateScope === "custom"
+    && (!customStartDate || !customEndDate || customStartDate > customEndDate);
   const searchPending = search.trim() !== searchTerm;
   const currentRows = searchTerm ? searchRows : rows;
   const visibleRows = searchTerm
@@ -435,26 +742,55 @@ export default function TransactionsPage() {
     ? (searchRows?.length ?? 0) > (pageIndex + 1) * PAGE_SIZE
     : hasNextPage;
   const isLoadingTransactions =
-    !routeFilterReady || !isMonthKey(month) || searchPending || currentRows === null;
+    !routeFilterReady || !isMonthKey(month) || searchPending || jumpingPage || currentRows === null;
+  const hasActiveFilters = dateScope !== "month"
+    || month !== currentMonthKey()
+    || kindFilter !== "all"
+    || Boolean(categoryFilter || routeFilter.accountId || search.trim());
   const rangeStart = visibleRows.length ? pageIndex * PAGE_SIZE + 1 : 0;
   const rangeEnd = pageIndex * PAGE_SIZE + visibleRows.length;
   const transactionNoun = kindFilter === "all"
     ? "transactions"
     : kindFilter === "income" ? "income transactions" : "expense transactions";
   const rangeSummary = visibleCount === 0
-    ? searchTerm ? `No matches in ${monthLabel}` : `0 ${transactionNoun} in ${monthLabel}`
+    ? searchTerm ? `No matches` : `0 ${transactionNoun}`
     : visibleCount === null
       ? `Showing ${rangeStart}–${rangeEnd}${hasNextPage ? "+" : ""} transactions`
       : `Showing ${rangeStart}–${rangeEnd} of ${visibleCount} ${visibleCount === 1 ? "transaction" : "transactions"}`;
+  const formatPeriodTotal = (kind: "expenses" | "income") => {
+    if (periodTotalsError) return "Unavailable";
+    if (!periodTotals) return "Loading…";
+    const converted = kind === "expenses" ? periodTotals.expensesMinor : periodTotals.incomeMinor;
+    const byCurrency = kind === "expenses" ? periodTotals.expensesByCurrency : periodTotals.incomeByCurrency;
+    if (converted !== null) {
+      return formatCurrencyAmount(converted / 100, periodTotals.reportingCurrency, 2, hideAmounts);
+    }
+    return byCurrency.length
+      ? byCurrency.map(({ currency: code, amountMinor }) => formatCurrencyAmount(amountMinor / 100, code, 2, hideAmounts)).join(" · ")
+      : formatCurrencyAmount(0, periodTotals.reportingCurrency, 2, hideAmounts);
+  };
+  const periodUsesCurrentFx = Boolean(periodTotals && [
+    ...periodTotals.expensesByCurrency,
+    ...periodTotals.incomeByCurrency,
+  ].some(({ currency: code }) => code !== periodTotals.reportingCurrency));
+  const periodFxFallback = Boolean(periodTotals && (
+    (periodTotals.expensesMinor === null && periodTotals.expensesByCurrency.length)
+    || (periodTotals.incomeMinor === null && periodTotals.incomeByCurrency.length)
+  ));
 
   const handleMonthChange = (event: ChangeEvent<HTMLInputElement>) => {
     const nextMonth = event.target.value;
     if (!isMonthKey(nextMonth)) return;
+    const nextBounds = monthBounds(nextMonth);
     setMonth(nextMonth);
+    setDateScope("month");
+    setCustomStartDate(nextBounds.startDate);
+    setCustomEndDate(nextBounds.endDate);
     resetPagination();
 
     const params = new URLSearchParams(window.location.search);
     params.set("month", nextMonth);
+    params.set("dateScope", "month");
     params.delete("startDate");
     params.delete("endDate");
     const queryString = params.toString();
@@ -463,6 +799,84 @@ export default function TransactionsPage() {
       "",
       `${window.location.pathname}${queryString ? `?${queryString}` : ""}`,
     );
+  };
+
+  const handleDateScopeChange = (event: ChangeEvent<HTMLSelectElement>) => {
+    const nextScope = event.target.value as DateScopeMode;
+    setDateScope(nextScope);
+    if (nextScope === "custom") {
+      const bounds = monthBounds(month);
+      setCustomStartDate(bounds.startDate);
+      setCustomEndDate(bounds.endDate);
+    }
+    resetPagination();
+
+    const params = new URLSearchParams(window.location.search);
+    params.set("dateScope", nextScope);
+    if (nextScope === "month") {
+      params.set("month", month);
+      params.delete("startDate");
+      params.delete("endDate");
+    } else if (nextScope === "all") {
+      params.delete("startDate");
+      params.delete("endDate");
+    } else {
+      params.set("startDate", customStartDate);
+      params.set("endDate", customEndDate);
+    }
+    const queryString = params.toString();
+    window.history.pushState({}, "", `${window.location.pathname}${queryString ? `?${queryString}` : ""}`);
+  };
+
+  const handleCustomDateChange = (field: "start" | "end", value: string) => {
+    if (field === "start") setCustomStartDate(value);
+    else setCustomEndDate(value);
+    resetPagination();
+
+    const params = new URLSearchParams(window.location.search);
+    params.set("dateScope", "custom");
+    params.set("startDate", field === "start" ? value : customStartDate);
+    params.set("endDate", field === "end" ? value : customEndDate);
+    const queryString = params.toString();
+    window.history.pushState({}, "", `${window.location.pathname}${queryString ? `?${queryString}` : ""}`);
+  };
+
+  const handleAccountFilterChange = (event: ChangeEvent<HTMLSelectElement>) => {
+    const accountId = event.target.value || null;
+    const selectedAccount = accounts?.find((account) => account.id === accountId);
+    setRouteFilter({
+      accountId,
+      accountName: selectedAccount?.data.name ?? null,
+    });
+    resetPagination();
+
+    const params = new URLSearchParams(window.location.search);
+    if (accountId && selectedAccount) {
+      params.set("accountId", accountId);
+      params.set("accountName", selectedAccount.data.name);
+    } else {
+      params.delete("accountId");
+      params.delete("accountName");
+    }
+    const queryString = params.toString();
+    window.history.pushState({}, "", `${window.location.pathname}${queryString ? `?${queryString}` : ""}`);
+  };
+
+  const clearFilters = () => {
+    const bounds = monthBounds(currentMonthKey());
+    setDateScope("month");
+    setMonth(currentMonthKey());
+    setCustomStartDate(bounds.startDate);
+    setCustomEndDate(bounds.endDate);
+    setKindFilter("all");
+    setCategoryFilter("");
+    setRouteFilter(EMPTY_ROUTE_FILTER);
+    setSearch("");
+    resetPagination();
+    const params = new URLSearchParams();
+    params.set("month", currentMonthKey());
+    params.set("dateScope", "month");
+    window.history.pushState({}, "", `${window.location.pathname}?${params.toString()}`);
   };
 
   const handleNextPage = () => {
@@ -484,12 +898,59 @@ export default function TransactionsPage() {
     setPageIndex((current) => current - 1);
   };
 
+  const handlePageJump = async (targetPage: number) => {
+    if (!uid || invalidCustomRange || !Number.isInteger(targetPage) || targetPage < 1 || targetPage > (pageCount ?? 1)) return;
+    setEditingId(null);
+    if (searchTerm || targetPage === 1) {
+      if (targetPage === 1 && !searchTerm) resetPagination();
+      else setPageIndex(targetPage - 1);
+      return;
+    }
+    if (pageCursors[targetPage - 1] !== undefined) {
+      setPageIndex(targetPage - 1);
+      return;
+    }
+
+    setJumpingPage(true);
+    setError(null);
+    try {
+      const boundaryCount = (targetPage - 1) * PAGE_SIZE;
+      const cursorQuery = query(
+        expensesPath(uid),
+        ...transactionScopeConstraints(
+          dateScope,
+          month,
+          customStartDate,
+          customEndDate,
+          routeFilter.accountId,
+          categoryFilter,
+          kindFilter,
+        ),
+        orderBy("localDate", "desc"),
+        orderBy("date", "desc"),
+        limit(boundaryCount),
+      );
+      const snapshot = await getDocs(cursorQuery);
+      if (snapshot.docs.length < boundaryCount) return;
+      const cursors: Array<QueryDocumentSnapshot<ExpenseDoc> | null> = [null];
+      for (let page = 1; page < targetPage; page += 1) {
+        cursors[page] = snapshot.docs[page * PAGE_SIZE - 1] ?? null;
+      }
+      setPageCursors(cursors);
+      setPageIndex(targetPage - 1);
+    } catch (jumpError) {
+      setError(jumpError instanceof Error ? jumpError.message : "Could not jump to that page.");
+    } finally {
+      setJumpingPage(false);
+    }
+  };
+
   const pageTitle = routeFilter.accountId
     ? `Transactions · ${routeFilter.accountName || "Selected account"}`
     : "All transactions";
   const pageDescription = routeFilter.accountId
-    ? `Transactions for ${monthLabel}.`
-    : `Income and expenses for ${monthLabel}.`;
+    ? `Transactions for ${scopeLabel}.`
+    : `Income and expenses for ${scopeLabel}.`;
 
   const toggleHideAmounts = () => {
     setHideAmounts((previous) => {
@@ -518,19 +979,6 @@ export default function TransactionsPage() {
               {pageTitle}
             </h1>
             <p className="mt-1 text-sm text-muted">{pageDescription}</p>
-            {routeFilter.accountId ? (
-              <Link
-                href="/money/transactions"
-                onClick={() => {
-                  setRouteFilter(EMPTY_ROUTE_FILTER);
-                  setMonth(currentMonthKey());
-                  resetPagination();
-                }}
-                className="mt-2 inline-flex text-xs font-semibold text-accent transition hover:text-neutral-100"
-              >
-                Clear account filter
-              </Link>
-            ) : null}
           </div>
           <button
             type="button"
@@ -553,33 +1001,57 @@ export default function TransactionsPage() {
         </div>
       </header>
 
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-[190px_176px_minmax(0,1fr)]">
-        <label
-          htmlFor="transaction-month"
-          className="flex h-11 min-w-0 items-center gap-2 rounded-lg border border-border bg-neutral-800 px-3 text-neutral-100 focus-within:border-neutral-600 focus-within:ring-2 focus-within:ring-accent sm:h-10"
+      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-[138px_170px_145px_160px_175px_minmax(220px,1fr)]">
+        <select
+          value={dateScope}
+          onChange={handleDateScopeChange}
+          aria-label="Choose transaction date scope"
+          className="h-11 min-w-0 rounded-lg border border-border bg-neutral-800 px-3 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent sm:h-10"
         >
-          <CalendarDays aria-hidden="true" className="h-4 w-4 shrink-0 text-muted" />
-          <span className="sr-only">Month</span>
-          <input
-            id="transaction-month"
-            type="month"
-            value={month}
-            onChange={handleMonthChange}
-            aria-label="Choose transaction month"
-            className="min-w-0 flex-1 bg-transparent text-sm text-neutral-100 focus:outline-none"
-          />
-        </label>
-        <input
-          type="search"
-          value={search}
-          onChange={(event) => {
-            setSearch(event.target.value);
-            resetPagination();
-          }}
-          placeholder="Search this month"
-          aria-label="Search this month by category, note, or date"
-          className="col-span-2 h-11 min-w-0 rounded-lg border border-border bg-neutral-800 px-3 text-sm text-neutral-100 placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent sm:col-span-1 sm:col-start-3 sm:row-start-1 sm:h-10"
-        />
+          <option value="month">By month</option>
+          <option value="custom">Custom range</option>
+          <option value="all">All time</option>
+        </select>
+
+        {dateScope === "month" ? (
+          <label
+            htmlFor="transaction-month"
+            className="flex h-11 min-w-0 items-center gap-2 rounded-lg border border-border bg-neutral-800 px-3 text-neutral-100 focus-within:border-neutral-600 focus-within:ring-2 focus-within:ring-accent sm:h-10"
+          >
+            <CalendarDays aria-hidden="true" className="h-4 w-4 shrink-0 text-muted" />
+            <span className="sr-only">Month</span>
+            <input
+              id="transaction-month"
+              type="month"
+              value={month}
+              onChange={handleMonthChange}
+              aria-label="Choose transaction month"
+              className="min-w-0 flex-1 bg-transparent text-sm text-neutral-100 focus:outline-none"
+            />
+          </label>
+        ) : dateScope === "custom" ? (
+          <div className="col-span-2 grid grid-cols-2 gap-2.5 lg:col-span-2">
+            <label className="sr-only" htmlFor="transaction-start-date">Start date</label>
+            <input
+              id="transaction-start-date"
+              type="date"
+              value={customStartDate}
+              onChange={(event) => handleCustomDateChange("start", event.target.value)}
+              aria-label="Start date"
+              className="h-11 min-w-0 rounded-lg border border-border bg-neutral-800 px-2 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent sm:h-10 sm:px-3"
+            />
+            <label className="sr-only" htmlFor="transaction-end-date">End date</label>
+            <input
+              id="transaction-end-date"
+              type="date"
+              value={customEndDate}
+              onChange={(event) => handleCustomDateChange("end", event.target.value)}
+              aria-label="End date"
+              className="h-11 min-w-0 rounded-lg border border-border bg-neutral-800 px-2 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent sm:h-10 sm:px-3"
+            />
+          </div>
+        ) : null}
+
         <select
           value={kindFilter}
           onChange={(event) => {
@@ -587,13 +1059,102 @@ export default function TransactionsPage() {
             resetPagination();
           }}
           aria-label="Filter by transaction type"
-          className="col-start-2 row-start-1 h-11 min-w-0 rounded-lg border border-border bg-neutral-800 px-3 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent sm:col-start-2 sm:row-start-1 sm:h-10"
+          className="h-11 min-w-0 rounded-lg border border-border bg-neutral-800 px-3 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent sm:h-10"
         >
           <option value="all">All types</option>
           <option value="expense">Expenses</option>
           <option value="income">Income</option>
         </select>
+
+        <select
+          value={categoryFilter}
+          onChange={(event) => {
+            setCategoryFilter(event.target.value);
+            resetPagination();
+          }}
+          aria-label="Filter by category"
+          className="h-11 min-w-0 rounded-lg border border-border bg-neutral-800 px-3 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent sm:h-10"
+        >
+          <option value="">All categories</option>
+          {categoryOptions.map((category) => (
+            <option key={category.id} value={category.id}>{category.label}</option>
+          ))}
+        </select>
+
+        <select
+          value={routeFilter.accountId ?? ""}
+          onChange={handleAccountFilterChange}
+          aria-label="Filter by account"
+          disabled={Boolean(accountsError)}
+          className="col-span-2 h-11 min-w-0 rounded-lg border border-border bg-neutral-800 px-3 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent disabled:opacity-60 sm:h-10 lg:col-span-1"
+        >
+          <option value="">{accountsError ? "Accounts unavailable" : "All accounts"}</option>
+          {accounts?.map((account) => (
+            <option key={account.id} value={account.id}>{account.data.name}</option>
+          ))}
+        </select>
+
+        <input
+          type="search"
+          value={search}
+          onChange={(event) => {
+            setSearch(event.target.value);
+            resetPagination();
+          }}
+          placeholder={dateScope === "all" ? "Search all transactions" : "Search this period"}
+          aria-label="Search transactions by category, note, date, account, or amount"
+          className={`col-span-2 h-11 min-w-0 rounded-lg border border-border bg-neutral-800 px-3 text-sm text-neutral-100 placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent sm:h-10 ${dateScope === "custom" ? "lg:col-span-full" : dateScope === "all" ? "lg:col-span-2" : "lg:col-span-1"}`}
+        />
       </div>
+
+      {accountsError ? <p role="status" className="text-xs text-muted">Account filtering is unavailable until accounts reconnect.</p> : null}
+
+      <section aria-labelledby="period-totals-title" className="space-y-2.5">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 id="period-totals-title" className="text-sm font-semibold text-neutral-200">Period totals</h2>
+          <span className="text-xs text-muted">{scopeLabel}</span>
+        </div>
+        <div className="grid grid-cols-2 gap-2.5">
+          <div className="min-w-0 rounded-lg border border-border/60 bg-neutral-900/30 p-3">
+            <p className="text-sm text-muted">Expenses</p>
+            <p className="mt-1 break-words text-base font-semibold tabular-nums text-neutral-100 sm:text-lg">
+              {formatPeriodTotal("expenses")}
+            </p>
+          </div>
+          <div className="min-w-0 rounded-lg border border-border/60 bg-neutral-900/30 p-3">
+            <p className="text-sm text-muted">Income</p>
+            <p className="mt-1 break-words text-base font-semibold tabular-nums text-emerald-300 sm:text-lg">
+              {formatPeriodTotal("income")}
+            </p>
+          </div>
+        </div>
+        {periodTotalsError ? (
+          <p role="status" className="text-xs text-muted">Period totals could not load: {periodTotalsError}</p>
+        ) : periodFxFallback ? (
+          <p className="text-xs text-muted">Some exchange rates are unavailable; totals show original currencies.</p>
+        ) : periodUsesCurrentFx ? (
+          <p className="text-xs text-muted">Converted to {currency} using current exchange rates.</p>
+        ) : null}
+      </section>
+
+      {deleteError ? (
+        <div role="alert" className="flex flex-col gap-2 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300 sm:flex-row sm:items-center sm:justify-between">
+          <span>{deleteError}</span>
+          <button type="button" onClick={() => setDeleteError(null)} className="self-start underline underline-offset-4 sm:self-auto">Dismiss</button>
+        </div>
+      ) : null}
+
+      {deleteNotice ? (
+        <div role="status" aria-live="polite" className="flex flex-col gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-300 sm:flex-row sm:items-center sm:justify-between">
+          <span>{deleteNotice}</span>
+          {deletedExpense ? (
+            <button type="button" onClick={handleUndoDelete} className="inline-flex min-h-10 items-center gap-1 font-semibold text-emerald-200 transition hover:text-emerald-100">
+              <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
+              Undo
+            </button>
+          ) : null}
+        </div>
+      ) : null}
 
       {error ? (
         <div className="flex flex-col gap-3 rounded-lg border border-red-500/30 bg-red-500/10 p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -608,6 +1169,10 @@ export default function TransactionsPage() {
             Retry
           </button>
         </div>
+      ) : invalidCustomRange ? (
+        <p role="alert" className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-200">
+          Choose a start and end date, with the start on or before the end.
+        </p>
       ) : isLoadingTransactions ? (
         <div className="space-y-2" aria-label="Loading transactions">
           <Skeleton className="h-16 w-full" />
@@ -616,17 +1181,22 @@ export default function TransactionsPage() {
         </div>
       ) : (
         <>
-          <p className="text-sm text-muted" aria-live="polite">
-            {rangeSummary}
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm text-muted" aria-live="polite">{rangeSummary}</p>
+            {hasActiveFilters ? (
+              <button type="button" onClick={clearFilters} className="min-h-10 text-sm font-medium text-accent transition hover:text-neutral-100">
+                Clear filters
+              </button>
+            ) : null}
+          </div>
 
           {visibleRows.length === 0 ? (
             <div className="rounded-lg border border-border/50 p-6 text-center text-sm text-muted">
               {searchTerm
-                ? `No transactions match “${searchTerm}” in ${monthLabel}.`
+                ? `No transactions match “${searchTerm}” in ${scopeLabel}.`
                 : routeFilter.accountId
-                  ? `No ${transactionNoun} for ${routeFilter.accountName || "this account"} in ${monthLabel}.`
-                  : `No ${transactionNoun} in ${monthLabel}.`}
+                  ? `No ${transactionNoun} for ${routeFilter.accountName || "this account"} in ${scopeLabel}.`
+                  : `No ${transactionNoun} in ${scopeLabel}.`}
             </div>
           ) : (
             <div className="space-y-2">
@@ -637,6 +1207,7 @@ export default function TransactionsPage() {
                     fallbackCurrency={currency}
                     hideAmounts={hideAmounts}
                     onEdit={startEdit}
+                    onDelete={handleDeleteTransaction}
                   />
                   {editingId === row.id ? (
                     <form
@@ -766,33 +1337,59 @@ export default function TransactionsPage() {
           {visibleRows.length > 0 && (pageIndex > 0 || canGoNextPage) ? (
             <nav
               aria-label="Transaction pages"
-              className="flex items-center justify-between gap-3 border-t border-border/60 pt-3"
+              className="flex items-center justify-between gap-2 border-t border-border/60 pt-3"
             >
-              <span className="text-sm text-muted" aria-current="page">
-                Page {pageIndex + 1}{pageCount ? ` of ${pageCount}` : ""}
-              </span>
-              <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handlePreviousPage}
+                disabled={pageIndex === 0 || isLoadingTransactions}
+                className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-md border border-border px-2 text-sm text-neutral-200 transition hover:border-neutral-600 disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-9 sm:min-w-0 sm:px-3"
+                aria-label="Previous transaction page"
+              >
+                <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+                <span className="hidden sm:inline">Previous</span>
+              </button>
+
+              <div className="flex min-w-0 items-center justify-center gap-1.5">
+                <label htmlFor="transaction-page-jump" className="sr-only">Jump to page</label>
+                <input
+                  id="transaction-page-jump"
+                  type="number"
+                  min={1}
+                  max={pageCount ?? undefined}
+                  value={pageJumpValue}
+                  onChange={(event) => setPageJumpValue(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      void handlePageJump(Number(pageJumpValue));
+                    }
+                  }}
+                  disabled={!pageCount || pageCount < 2 || isLoadingTransactions}
+                  className="h-11 w-[4.25rem] rounded-md border border-border bg-neutral-800 px-2 text-center text-sm tabular-nums text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent disabled:opacity-60 sm:h-9"
+                  aria-label="Jump to transaction page"
+                />
+                <span className="whitespace-nowrap text-xs text-muted">of {pageCount ?? "—"}</span>
                 <button
                   type="button"
-                  onClick={handlePreviousPage}
-                  disabled={pageIndex === 0 || isLoadingTransactions}
-                  className="inline-flex min-h-11 items-center gap-1 rounded-md border border-border px-3 text-sm text-neutral-200 transition hover:border-neutral-600 disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-9"
-                  aria-label="Previous transaction page"
+                  onClick={() => void handlePageJump(Number(pageJumpValue))}
+                  disabled={!pageCount || pageCount < 2 || isLoadingTransactions}
+                  className="inline-flex min-h-11 items-center rounded-md border border-border px-2.5 text-sm font-medium text-neutral-200 transition hover:border-neutral-600 disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-9"
                 >
-                  <ChevronLeft aria-hidden="true" className="h-4 w-4" />
-                  Previous
-                </button>
-                <button
-                  type="button"
-                  onClick={handleNextPage}
-                  disabled={!canGoNextPage || isLoadingTransactions}
-                  className="inline-flex min-h-11 items-center gap-1 rounded-md border border-border px-3 text-sm text-neutral-200 transition hover:border-neutral-600 disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-9"
-                  aria-label="Next transaction page"
-                >
-                  Next
-                  <ChevronRight aria-hidden="true" className="h-4 w-4" />
+                  Go
                 </button>
               </div>
+
+              <button
+                type="button"
+                onClick={handleNextPage}
+                disabled={!canGoNextPage || isLoadingTransactions}
+                className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-md border border-border px-2 text-sm text-neutral-200 transition hover:border-neutral-600 disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-9 sm:min-w-0 sm:px-3"
+                aria-label="Next transaction page"
+              >
+                <span className="hidden sm:inline">Next</span>
+                <ChevronRight aria-hidden="true" className="h-4 w-4" />
+              </button>
             </nav>
           ) : null}
         </>
