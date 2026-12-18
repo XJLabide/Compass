@@ -12,11 +12,13 @@ import type { AccountBalanceDoc, BudgetDoc, ExpenseDoc, PortfolioHoldingDoc, Rec
 import { displayCategory } from "@/lib/money/categories";
 import { formatCurrencyAmount } from "@/lib/money/currency";
 import { isLegacySeededAccount, isLegacySeededPortfolioHolding } from "@/lib/money/legacyFinanceSeeds";
+import MonthPicker from "@/components/money/MonthPicker";
 
 type Row<T> = { id: string; data: T };
 type View = "monthly" | "annual" | "projection";
 type MarketQuote = { price: number; currency?: string; isFallback?: boolean };
 type RatesResponse = { usdRates?: Record<string, number>; quotes?: Record<string, MarketQuote> };
+const INSIGHTS_MONTH_STORAGE_KEY = "compass_money_insights_month";
 const BREAKDOWN_COLORS = ["#67d5d8", "#4aa7bb", "#6a8bc5", "#5cbbb1", "#91a8be", "#3d748c"];
 
 function startOfMonth(month: string) { return `${month}-01`; }
@@ -120,6 +122,17 @@ export default function InsightsTab({ uid, today, currency, hideAmounts }: { uid
   const [target, setTarget] = useState("");
   const [contribution, setContribution] = useState("");
   const [contributionEdited, setContributionEdited] = useState(false);
+
+  useEffect(() => {
+    try {
+      const storedMonth = window.sessionStorage.getItem(INSIGHTS_MONTH_STORAGE_KEY);
+      if (/^\d{4}-(0[1-9]|1[0-2])$/.test(storedMonth ?? "") && storedMonth! <= today.slice(0, 7)) {
+        setMonth(storedMonth!);
+      }
+    } catch {
+      // The Insights picker still works when session storage is unavailable.
+    }
+  }, [today]);
 
   const quoteSymbols = useMemo(() => (holdings ?? [])
     .filter(({ data }) => data.category !== "cash" && data.category !== "other" && (data.shares ?? 0) > 0)
@@ -325,9 +338,22 @@ export default function InsightsTab({ uid, today, currency, hideAmounts }: { uid
   const maximumWeek = Math.max(...weeklyTotals.map((week) => week.amount), 1);
   const maximumAnnual = Math.max(...annualMonths.map((item) => Math.abs(item.net)), 1);
   const linkToTransactions = (start: string, end: string, search?: string) => {
-    const params = new URLSearchParams({ startDate: start, endDate: end });
+    const params = new URLSearchParams({ dateScope: "custom", startDate: start, endDate: end });
     if (search) params.set("search", search);
     return `/money/transactions?${params.toString()}`;
+  };
+  const linkToTransactionsForMonth = (selectedMonth: string) => {
+    const params = new URLSearchParams({ dateScope: "month", month: selectedMonth });
+    return `/money/transactions?${params.toString()}`;
+  };
+  const handleMonthChange = (nextMonth: string) => {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(nextMonth) || nextMonth > today.slice(0, 7)) return;
+    setMonth(nextMonth);
+    try {
+      window.sessionStorage.setItem(INSIGHTS_MONTH_STORAGE_KEY, nextMonth);
+    } catch {
+      // Keep the current selection in React state for this visit.
+    }
   };
 
   return <div className="space-y-5">
@@ -341,7 +367,10 @@ export default function InsightsTab({ uid, today, currency, hideAmounts }: { uid
         {expenses ? String(expenses.filter(({ data }) => data.localDate >= monthStart && data.localDate <= monthEnd).length) + " entries this month" : "Loading transactions"} · {firstRecord ? "First record: " + format(new Date(firstRecord + "T12:00:00"), "MMM d, yyyy") : "No recorded history yet"} · {monthComparisonAvailable ? "Prior month records available" : "No prior month entries to compare"}
       </Coverage>
       <div className="flex flex-wrap items-center gap-3">
-        <label className="inline-flex items-center gap-2 rounded-lg border border-border bg-neutral-900/40 px-3 py-2 text-sm text-neutral-100"><CalendarDays className="h-4 w-4 text-muted" /><span className="sr-only">Select month</span><input aria-label="Select month" type="month" value={month} max={today.slice(0, 7)} onChange={(event) => setMonth(event.target.value)} className="bg-transparent focus:outline-none" /></label>
+        <div role="group" aria-label="Select Insights month" className="inline-flex min-h-11 min-w-0 items-center gap-2 rounded-lg border border-border bg-neutral-900/40 px-3 py-2 text-sm text-neutral-100 focus-within:ring-2 focus-within:ring-accent">
+          <CalendarDays aria-hidden="true" className="h-4 w-4 shrink-0 text-muted" />
+          <MonthPicker id="insights-month" value={month} maxMonth={today.slice(0, 7)} ariaLabel="Select Insights month" onChange={handleMonthChange} />
+        </div>
         <span className="text-sm text-muted">vs. {format(new Date(`${compareStart}T12:00:00`), "MMM d")} – {format(new Date(`${compareEnd}T12:00:00`), "MMM d, yyyy")} ({elapsedDays} days)</span>
       </div>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -411,7 +440,7 @@ export default function InsightsTab({ uid, today, currency, hideAmounts }: { uid
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel title="Recent transactions" description="Latest entries in this month">
           {recentTransactions.length ? <div className="divide-y divide-border">{recentTransactions.map((row) => <Link key={row.id} href={linkToTransactions(row.data.localDate, row.data.localDate)} className="flex items-center justify-between gap-3 py-2.5 text-sm hover:text-accent"><span><span className="block text-neutral-100">{row.data.note || displayCategory(row.data.category)}</span><span className="text-xs text-muted">{format(new Date(`${row.data.localDate}T12:00:00`), "MMM d")} · {row.data.kind}</span></span><span className="tabular-nums text-neutral-100">{row.data.kind === "income" ? "+" : "−"}{formatCurrencyAmount(row.data.amountMinor / 100, row.data.currency || currency, 2, hideAmounts)}</span></Link>)}</div> : <p className="text-sm text-muted">No transactions recorded this month.</p>}
-          <Link href="/money/transactions" className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-accent">View all transactions <ChevronRight className="h-4 w-4" /></Link>
+          <Link href={linkToTransactionsForMonth(month)} className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-accent">View all transactions <ChevronRight className="h-4 w-4" /></Link>
         </Panel>
         <Panel title="Upcoming fees" description={`Recurring commitments: ${money(monthlyFeeTotal)}/month`}>
           {upcomingFees.length ? <div className="divide-y divide-border">{upcomingFees.slice(0, 5).map((fee) => <div key={fee.id} className="flex items-center justify-between gap-3 py-2.5 text-sm"><span><span className="block text-neutral-100">{fee.data.name}</span><span className="text-xs text-muted">{fee.data.kind === "pay_later" ? "One time" : `Recurring · ${fee.data.cadence ?? "monthly"}`} {fee.data.nextDueDate ? `· due ${format(new Date(`${fee.data.nextDueDate}T12:00:00`), "MMM d")}` : ""}</span></span><span className="tabular-nums text-neutral-100">{formatCurrencyAmount(fee.data.amountMinor / 100, fee.data.currency || currency, 2, hideAmounts)}</span></div>)}</div> : <p className="text-sm text-muted">No upcoming fees recorded.</p>}
