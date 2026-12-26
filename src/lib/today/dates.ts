@@ -1,0 +1,47 @@
+import type { LocalDate } from "@/lib/db/types";
+
+const DAY_MS = 86_400_000;
+
+function atNoonUtc(iso: LocalDate): Date {
+  return new Date(`${iso}T12:00:00Z`);
+}
+
+/** Format a local date. It has no time zone of its own, so it is read as UTC. */
+function format(iso: LocalDate, options: Intl.DateTimeFormatOptions): string {
+  const date = atNoonUtc(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return new Intl.DateTimeFormat("en-US", { ...options, timeZone: "UTC" }).format(date);
+}
+
+/** "Saturday, Dec 26" */
+export function longDate(iso: LocalDate): string {
+  return format(iso, { weekday: "long", month: "short", day: "numeric" });
+}
+
+/** Whole days from one local date to another; negative when `to` is earlier. */
+export function daysBetween(from: LocalDate, to: LocalDate): number {
+  return Math.round((atNoonUtc(to).getTime() - atNoonUtc(from).getTime()) / DAY_MS);
+}
+
+/** "Friday" while that is unambiguous, otherwise "Friday, Dec 18". */
+export function dayName(iso: LocalDate, relativeTo: LocalDate): string {
+  return Math.abs(daysBetween(relativeTo, iso)) < 7
+    ? format(iso, { weekday: "long" })
+    : longDate(iso);
+}
+
+function countDays(days: number): string {
+  return `${days} ${days === 1 ? "day" : "days"}`;
+}
+
+/** "3 days late" */
+export function lateLabel(dueDate: LocalDate, today: LocalDate): string {
+  return `${countDays(daysBetween(dueDate, today))} late`;
+}
+
+/** "20 days left", "due today", or "3 days late" */
+export function timeLeftLabel(deadline: LocalDate, today: LocalDate): string {
+  const days = daysBetween(today, deadline);
+  if (days === 0) return "due today";
+  return days > 0 ? `${countDays(days)} left` : lateLabel(deadline, today);
+}

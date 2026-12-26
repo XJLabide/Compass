@@ -104,7 +104,8 @@ export default function QuickCaptureFab() {
 
   useBodyScrollLock(open);
 
-  if (!uid || pathname === "/money") return null;
+  // These pages have their own bottom actions that the button would cover.
+  if (!uid || pathname === "/money" || pathname === "/check-in") return null;
 
   return (
     <>

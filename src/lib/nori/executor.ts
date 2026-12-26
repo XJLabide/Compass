@@ -49,6 +49,7 @@ import { lbToKg } from "@/lib/workout/units";
 import { findTool } from "@/lib/nori/tools";
 import { convertMinorAmount, stageAccountBalanceChange } from "@/lib/money/accountBalanceLedger";
 import { isLegacySeededAccount } from "@/lib/money/legacyFinanceSeeds";
+import { hasDailyLog } from "@/lib/day/dailyLog";
 import { isTransfer } from "@/lib/money/transfers";
 
 /**
@@ -300,6 +301,9 @@ async function getCheckIn(
     return JSON.stringify({ ok: true, found: false, date });
   }
   const d = snap.data() as DailyDoc;
+  if (!hasDailyLog(d)) {
+    return JSON.stringify({ ok: true, found: false, date });
+  }
   const bodyweightDisplay =
     d.bodyweightKg !== undefined
       ? ctx.unitImperial
@@ -408,7 +412,7 @@ async function summary(ctx: ToolContext, args: ParsedArgs): Promise<string> {
     else expense += e.amountMinor;
   }
 
-  const dailyCount = dailySnap.docs.length;
+  const dailyCount = dailySnap.docs.filter((d) => hasDailyLog(d.data())).length;
   const sessionsCount = sessionsSnap.docs.filter(
     (d) => (d.data() as SessionDoc).localDate >= start,
   ).length;

@@ -10,6 +10,7 @@ import {
   type FormEvent,
 } from "react";
 import {
+  deleteField,
   onSnapshot,
   serverTimestamp,
   setDoc,
@@ -19,17 +20,20 @@ import clsx from "clsx";
 
 import { useAuth } from "@/lib/auth/useAuth";
 import { useActiveDay } from "@/lib/day/ActiveDayProvider";
+import { hasDailyLog } from "@/lib/day/dailyLog";
 import { useSidebar } from "@/lib/ui/sidebar-state";
 import { dailyPath, profilePath } from "@/lib/db/paths";
+import { waitForWriteAcknowledgement } from "@/lib/db/writeAck";
+import { SUBMIT_BUTTON_CLASS } from "@/lib/ui/heroStyles";
 import type { DailyDoc, Profile, LoggedMealItem, FavoriteFood } from "@/lib/db/types";
 import MealLogger from "./MealLogger";
 import {
   displayToKg,
   kgToDisplay,
-  roundDisplayWeight,
   weightUnitLabel,
 } from "@/lib/workout/units";
 
+import Skeleton from "@/components/ui/Skeleton";
 import RatingChip from "./RatingChip";
 import StartDayPrompt from "@/components/day/StartDayPrompt";
 import DatePicker, {
@@ -45,14 +49,13 @@ import DatePicker, {
  *
  * Data model:
  *   - One Firestore doc per `YYYY-MM-DD`, computed in the profile's IANA tz.
- *   - Writes go through `setDoc({merge:true})` so any subset of fields can be
- *     saved without clobbering prior entries for the same day.
+ *   - Only fields the user changed are written (`setDoc({merge:true})`), so
+ *     everything else on the day's doc is left alone. Clearing a changed field
+ *     removes it from the doc.
  *   - Display uses `profile.unitSystem`; storage is canonical (kg / g / ml).
  *
- * State strategy: each input is held as a string so an empty field round-trips
- * cleanly (no `0` ghosts). On submit, strings are parsed; any field that's
- * blank or unparsable is OMITTED from the payload (so it isn't overwritten
- * with `undefined` and doesn't fail rule validators).
+ * Snapshots keep refreshing the fields the user has not changed. Each date gets
+ * its own form instance, so switching days starts from that day's data.
  */
 
 export interface CheckInFormProps {
@@ -78,8 +81,6 @@ type FormState = {
   bodyweight: string;
   sleepHours: string;
   sleepQuality: number | undefined;
-  calories: string;
-  protein: string;
   water: string;
   steps: string;
   mood: number | undefined;
@@ -91,8 +92,6 @@ const EMPTY_STATE: FormState = {
   bodyweight: "",
   sleepHours: "",
   sleepQuality: undefined,
-  calories: "",
-  protein: "",
   water: "",
   steps: "",
   mood: undefined,
@@ -100,9 +99,18 @@ const EMPTY_STATE: FormState = {
   loggedMeals: [],
 };
 
-type SaveState = "idle" | "saving" | "saved" | "error";
+/** "pending" is saved on this device and waiting to sync. */
+type SaveState = "idle" | "saving" | "saved" | "pending" | "error";
 
 const SAVED_INDICATOR_MS = 2000;
+const ML_PER_FL_OZ = 29.5735; // US customary
+
+const NUMBER_FIELDS = [
+  ["bodyweight", "bodyweight"],
+  ["sleepHours", "sleep"],
+  ["water", "water"],
+  ["steps", "steps"],
+] as const;
 
 function parseNumber(input: string): number | undefined {
   const trimmed = input.trim();
@@ -110,13 +118,6 @@ function parseNumber(input: string): number | undefined {
   const n = Number(trimmed);
   if (!Number.isFinite(n)) return undefined;
   return n;
-}
-
-function parseInt10(input: string): number | undefined {
-  const n = parseNumber(input);
-  if (n === undefined) return undefined;
-  // Steps & calories are stored as integers; round once on submit.
-  return Math.round(n);
 }
 
 function formatNumber(n: number | undefined, fractionDigits: number): string {
@@ -145,48 +146,80 @@ function formatSavedAt(updatedAt: DailyDoc["updatedAt"] | undefined): string | n
   return date.toLocaleDateString();
 }
 
-export default function CheckInForm({
+function formFromDoc(
+  data: DailyDoc | null,
+  unitSystem: Profile["unitSystem"],
+): FormState {
+  if (!data) return EMPTY_STATE;
+  return {
+    bodyweight:
+      data.bodyweightKg !== undefined
+        ? formatNumber(kgToDisplay(data.bodyweightKg, unitSystem), 1)
+        : "",
+    sleepHours: formatNumber(data.sleepHours, 2),
+    sleepQuality: data.sleepQuality,
+    water:
+      data.waterMl !== undefined && unitSystem === "imperial"
+        ? formatNumber(data.waterMl / ML_PER_FL_OZ, 1)
+        : formatNumber(data.waterMl, 0),
+    steps: formatNumber(data.steps, 0),
+    mood: data.mood,
+    note: data.note ?? "",
+    loggedMeals: data.loggedMeals ?? [],
+  };
+}
+
+export default function CheckInForm(props: CheckInFormProps) {
+  const { activeDate: today, hasActiveDay } = useActiveDay();
+  const minBackfill = useMemo(() => backfillMinDate(today), [today]);
+
+  // Honor `initialLocalDate` only inside the 7-day backfill window, so a stale
+  // URL can never write to an out-of-window doc.
+  const { initialLocalDate } = props;
+  const localDate =
+    initialLocalDate &&
+    isWithinBackfillWindow(initialLocalDate, today, minBackfill)
+      ? initialLocalDate
+      : today;
+
+  if (!hasActiveDay) {
+    return <StartDayPrompt scope="daily logs" />;
+  }
+
+  return (
+    <DayForm
+      key={localDate}
+      {...props}
+      localDate={localDate}
+      today={today}
+      minBackfill={minBackfill}
+    />
+  );
+}
+
+function DayForm({
   profile,
-  initialLocalDate,
   onDateChange,
   hideHeader = false,
   hideDatePicker = false,
   showMealLogger = true,
-}: CheckInFormProps) {
+  localDate,
+  today,
+  minBackfill,
+}: CheckInFormProps & {
+  localDate: string;
+  today: string;
+  minBackfill: string;
+}) {
   const { user } = useAuth();
-  const { activeDate, hasActiveDay } = useActiveDay();
-
-  // ---- Local date anchor -----------------------------------------------------
-  // `today` is the timezone-aware "now" anchor used as the upper bound of the
-  // backfill window. It's cheap to recompute on every render (one Intl call)
-  // and ensures a user who leaves the page open across midnight rolls over on
-  // the next interaction.
-  const today = activeDate;
-
-  const minBackfill = useMemo(() => backfillMinDate(today), [today]);
-
-  // Resolve the *active* localDate. We honor `initialLocalDate` only when it
-  // sits inside the 7-day backfill window; anything else silently falls back
-  // to today (the parent page is responsible for surfacing the "use History"
-  // message before it gets here, but we double-guard here to avoid writing to
-  // an out-of-window doc if a stale URL is hit).
-  const localDate = useMemo(() => {
-    if (
-      initialLocalDate &&
-      isWithinBackfillWindow(initialLocalDate, today, minBackfill)
-    ) {
-      return initialLocalDate;
-    }
-    return today;
-  }, [initialLocalDate, today, minBackfill]);
 
   // ---- Form state -----------------------------------------------------------
   const [state, setState] = useState<FormState>(EMPTY_STATE);
-  // Whether we've hydrated the form from an existing doc yet. We delay
-  // rendering inputs as "dirty" until after the first snapshot resolves so
-  // typed-then-snapshot races don't clobber user input.
-  const hydratedRef = useRef(false);
+  /** Changed but not yet saved fields, each tagged with its latest edit. */
+  const editsRef = useRef(new Map<keyof FormState, number>());
+  const editCountRef = useRef(0);
 
+  const [loaded, setLoaded] = useState(false);
   const [existing, setExisting] = useState<DailyDoc | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<SaveState>("idle");
@@ -194,59 +227,29 @@ export default function CheckInForm({
 
   const savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // ---- Subscribe to today's doc ---------------------------------------------
   useEffect(() => {
     if (!user?.uid) return;
-    const ref = dailyPath(user.uid, localDate);
-    const unsub = onSnapshot(
-      ref,
+    return onSnapshot(
+      dailyPath(user.uid, localDate),
       (snap) => {
         const data = snap.exists() ? (snap.data() ?? null) : null;
         setExisting(data);
         setLoadError(null);
-
-        // Hydrate inputs once on first snapshot. Subsequent snapshots reflect
-        // our own writes (or another tab's) and we surface them via the
-        // "Saved {ago}" indicator without overwriting the user's in-progress
-        // typing.
-        if (!hydratedRef.current) {
-          hydratedRef.current = true;
-          if (data) {
-            setState({
-              bodyweight:
-                data.bodyweightKg !== undefined
-                  ? formatNumber(
-                      roundDisplayWeight(
-                        kgToDisplay(data.bodyweightKg, profile.unitSystem),
-                      ),
-                      1,
-                    )
-                  : "",
-              sleepHours: formatNumber(data.sleepHours, 1),
-              sleepQuality: data.sleepQuality,
-              calories: formatNumber(data.calories, 0),
-              protein: formatNumber(data.proteinG, 0),
-              water: formatNumber(data.waterMl, 0),
-              steps: formatNumber(data.steps, 0),
-              mood: data.mood,
-              note: data.note ?? "",
-              loggedMeals: data.loggedMeals ?? [],
-            });
-          }
-        }
+        setState((prev) => {
+          const next = formFromDoc(data, profile.unitSystem);
+          const unsaved = Object.fromEntries(
+            Array.from(editsRef.current.keys(), (key) => [key, prev[key]]),
+          );
+          return { ...next, ...unsaved };
+        });
+        setLoaded(true);
       },
       (err) => {
         setLoadError(err.message);
+        setLoaded(true);
       },
     );
-    return () => unsub();
   }, [user?.uid, localDate, profile.unitSystem]);
-
-  // Reset the hydration latch if the day rolls over while the form is mounted.
-  useEffect(() => {
-    hydratedRef.current = false;
-    setState(EMPTY_STATE);
-  }, [localDate]);
 
   useEffect(() => {
     return () => {
@@ -257,6 +260,7 @@ export default function CheckInForm({
   // ---- Handlers --------------------------------------------------------------
   const setField = useCallback(
     <K extends keyof FormState>(key: K, value: FormState[K]) => {
+      editsRef.current.set(key, ++editCountRef.current);
       setState((prev) => ({ ...prev, [key]: value }));
     },
     [],
@@ -295,115 +299,112 @@ export default function CheckInForm({
     [user?.uid],
   );
 
-  const handleSubmit = useCallback(
-    async (e: FormEvent<HTMLFormElement>) => {
-      e.preventDefault();
-      if (!user?.uid) return;
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!user?.uid || !loaded) return;
 
-      setSaveState("saving");
-      setSaveError(null);
+    const submitted = new Map(editsRef.current);
+    const invalid = NUMBER_FIELDS.find(
+      ([key]) =>
+        submitted.has(key) &&
+        state[key].trim() !== "" &&
+        parseNumber(state[key]) === undefined,
+    );
+    if (invalid) {
+      setSaveState("error");
+      setSaveError(`Enter a number for ${invalid[1]}.`);
+      return;
+    }
 
-      // Build a payload that contains only fields the user actually filled in,
-      // so `setDoc({merge:true})` can't blow away prior values with undefined.
-      const payload: PartialWithFieldValue<DailyDoc> = {
-        localDate,
-        updatedAt: serverTimestamp(),
-      };
+    setSaveState("saving");
+    setSaveError(null);
 
-      const bw = parseNumber(state.bodyweight);
-      if (bw !== undefined) {
-        payload.bodyweightKg = displayToKg(bw, profile.unitSystem);
-      }
-      const sleep = parseNumber(state.sleepHours);
-      if (sleep !== undefined) payload.sleepHours = sleep;
-      if (state.sleepQuality !== undefined) {
-        payload.sleepQuality = state.sleepQuality;
-      }
-      let totalCalories = 0;
-      let totalProtein = 0;
-      let totalCarbs = 0;
-      let totalFat = 0;
-      state.loggedMeals.forEach((m) => {
-        totalCalories += m.calories;
-        totalProtein += m.proteinG;
-        totalCarbs += m.carbsG;
-        totalFat += m.fatG;
-      });
-
-      payload.calories = totalCalories;
-      payload.proteinG = totalProtein;
-      payload.carbsG = totalCarbs;
-      payload.fatG = totalFat;
-      payload.loggedMeals = state.loggedMeals;
-      // Water input is in display units (oz for imperial, ml for metric).
-      const water = parseNumber(state.water);
-      if (water !== undefined) {
-        payload.waterMl =
-          profile.unitSystem === "imperial"
-            ? Math.round(water * 29.5735) // fl oz → ml (US customary)
-            : Math.round(water);
-      }
-      const steps = parseInt10(state.steps);
-      if (steps !== undefined) payload.steps = steps;
-      if (state.mood !== undefined) payload.mood = state.mood;
-      const note = state.note.trim();
-      if (note) payload.note = note;
-
-      try {
-        await setDoc(dailyPath(user.uid, localDate), payload, { merge: true });
-        setSaveState("saved");
-        if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
-        savedTimerRef.current = setTimeout(() => {
-          setSaveState((s) => (s === "saved" ? "idle" : s));
-        }, SAVED_INDICATOR_MS);
-      } catch (err) {
-        setSaveState("error");
-        setSaveError(err instanceof Error ? err.message : "Failed to save.");
-      }
-    },
-    [
-      user?.uid,
+    const payload: PartialWithFieldValue<DailyDoc> = {
       localDate,
-      profile.unitSystem,
-      state.bodyweight,
-      state.sleepHours,
-      state.sleepQuality,
-      state.water,
-      state.steps,
-      state.mood,
-      state.note,
-      state.loggedMeals,
-    ],
-  );
+      updatedAt: serverTimestamp(),
+    };
+    const orRemove = (value: number | undefined) => value ?? deleteField();
+    const number = (input: string, convert: (n: number) => number) => {
+      const n = parseNumber(input);
+      return n === undefined ? deleteField() : convert(n);
+    };
+
+    if (submitted.has("bodyweight")) {
+      payload.bodyweightKg = number(state.bodyweight, (n) =>
+        displayToKg(n, profile.unitSystem),
+      );
+    }
+    if (submitted.has("sleepHours")) {
+      payload.sleepHours = number(state.sleepHours, (n) => n);
+    }
+    if (submitted.has("sleepQuality")) {
+      payload.sleepQuality = orRemove(state.sleepQuality);
+    }
+    if (submitted.has("water")) {
+      payload.waterMl = number(state.water, (n) =>
+        Math.round(profile.unitSystem === "imperial" ? n * ML_PER_FL_OZ : n),
+      );
+    }
+    if (submitted.has("steps")) {
+      payload.steps = number(state.steps, Math.round);
+    }
+    if (submitted.has("mood")) payload.mood = orRemove(state.mood);
+    if (submitted.has("note")) {
+      payload.note = state.note.trim() || deleteField();
+    }
+    // Only when meals are edited here; otherwise a save would overwrite food
+    // logged on the Nutrition page meanwhile.
+    if (submitted.has("loggedMeals")) {
+      payload.loggedMeals = state.loggedMeals;
+      payload.calories = state.loggedMeals.reduce((sum, m) => sum + m.calories, 0);
+      payload.proteinG = state.loggedMeals.reduce((sum, m) => sum + m.proteinG, 0);
+      payload.carbsG = state.loggedMeals.reduce((sum, m) => sum + m.carbsG, 0);
+      payload.fatG = state.loggedMeals.reduce((sum, m) => sum + m.fatG, 0);
+    }
+
+    const fail = (err: unknown) => {
+      setSaveState("error");
+      setSaveError(err instanceof Error ? err.message : "Failed to save.");
+    };
+
+    try {
+      const write = setDoc(dailyPath(user.uid, localDate), payload, { merge: true });
+      write.then(() => {
+        // Fields edited again while saving stay marked as unsaved.
+        submitted.forEach((edit, key) => {
+          if (editsRef.current.get(key) === edit) editsRef.current.delete(key);
+        });
+      }, fail);
+      setSaveState(await waitForWriteAcknowledgement(write));
+      if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
+      savedTimerRef.current = setTimeout(() => {
+        setSaveState((s) => (s === "saved" || s === "pending" ? "idle" : s));
+      }, SAVED_INDICATOR_MS);
+    } catch (err) {
+      fail(err);
+    }
+  };
 
   // ---- Derived display labels -----------------------------------------------
   const weightLabel = weightUnitLabel(profile.unitSystem);
   const waterUnitLabel = profile.unitSystem === "imperial" ? "fl oz" : "ml";
   const savedAgo = formatSavedAt(existing?.updatedAt);
-
-  // Pre-fill placeholders from profile targets.
-  const proteinPlaceholder = profile.proteinTargetG
-    ? `target ${profile.proteinTargetG} g`
-    : "g";
-  // No persisted calorie target in v1, so just show the unit hint.
-  const caloriesPlaceholder = "kcal";
-
-  if (!hasActiveDay) {
-    return <StartDayPrompt scope="daily logs" />;
-  }
+  const alertClass = "mt-4 text-sm text-rose-300";
 
   return (
     <form onSubmit={handleSubmit} className="pb-32" noValidate>
       {!hideHeader && (
         <header className="flex items-baseline justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-semibold text-neutral-100">Daily Log</h1>
-            <p className="mt-1 text-xs text-muted">
-              {localDate === today ? "Today" : "Backfill"} · {localDate}
+            <h1 className="text-[28px] font-semibold tracking-tight text-white">
+              Daily log
+            </h1>
+            <p className="mt-1 text-sm text-neutral-400">
+              {localDate === today ? "Today" : "Past day"} · {localDate}
             </p>
           </div>
           {savedAgo ? (
-            <span aria-live="polite" className="text-xs text-muted">
+            <span aria-live="polite" className="text-xs text-neutral-400">
               Saved {savedAgo}
             </span>
           ) : null}
@@ -411,163 +412,136 @@ export default function CheckInForm({
       )}
 
       {loadError ? (
-        <div
-          role="alert"
-          aria-live="polite"
-          className="mt-4 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-300"
-        >
-          {loadError}
-        </div>
+        <p role="alert" className={alertClass}>
+          Couldn&apos;t load this day. You can still type and save. {loadError}
+        </p>
       ) : null}
 
       {!hideDatePicker && (
-        <div className="mt-5 rounded-xl border border-border bg-neutral-900/40 p-4">
+        <div className="mt-4">
           <DatePicker
             value={localDate}
             today={today}
             min={minBackfill}
-            onPick={(next) => {
-              // Hand off URL changes to the parent — the snapshot effect keyed
-              // on `localDate` will rehydrate the form for the new day.
-              hydratedRef.current = false;
-              onDateChange?.(next);
-            }}
+            onPick={(next) => onDateChange?.(next)}
           />
         </div>
       )}
 
-      {/* On md+: numeric inputs switch to a 2-column grid.
-          Left column: bodyweight + sleep. Right column: calories + protein.
-          Water, steps, mood, and note span full width below on all sizes. */}
-      <div className="mt-4 rounded-xl border border-border bg-neutral-900/40 p-4">
-        {/* 2-col grid on md+: bodyweight top-left, calories top-right;
-            sleep bottom-left, protein bottom-right */}
-        <div className="space-y-5 md:space-y-0 md:grid md:grid-cols-2 md:gap-x-6 md:gap-y-5">
-          {/* Bodyweight */}
-          <NumericField
-            id="checkin-bodyweight"
-            label="Bodyweight"
-            unit={weightLabel}
-            value={state.bodyweight}
-            onChange={handleText("bodyweight")}
-            step="0.1"
-            placeholder={weightLabel}
-          />
+      {/* The hidden fields hold the card's height while the day loads. */}
+      <div className="relative mt-4">
+        {!loaded && (
+          <div role="status" className="absolute inset-0">
+            <span className="sr-only">Loading daily log</span>
+            <Skeleton className="h-full w-full rounded-2xl" />
+          </div>
+        )}
+        <div className={clsx("space-y-4", !loaded && "invisible")}>
+          <div className="space-y-5 rounded-2xl bg-[#18181a] p-5 sm:p-6">
+            <div className="grid grid-cols-2 gap-3">
+              <NumericField
+                id="checkin-bodyweight"
+                label="Bodyweight"
+                unit={weightLabel}
+                value={state.bodyweight}
+                onChange={handleText("bodyweight")}
+              />
+              <NumericField
+                id="checkin-sleep-hours"
+                label="Sleep"
+                unit="hours"
+                value={state.sleepHours}
+                onChange={handleText("sleepHours")}
+              />
+            </div>
 
-          {/* Sleep hours (left on md+) */}
-          <div className="grid grid-cols-2 gap-3 md:col-span-1 md:grid-cols-1 md:gap-0">
-            <NumericField
-              id="checkin-sleep-hours"
-              label="Sleep"
-              unit="hours"
-              value={state.sleepHours}
-              onChange={handleText("sleepHours")}
-              step="0.25"
-              placeholder="hrs"
+            <RatingChip
+              id="checkin-sleep-quality"
+              label="Sleep quality"
+              value={state.sleepQuality}
+              onChange={(v) => setField("sleepQuality", v)}
             />
-            {/* Sleep quality chips — shown inline on mobile, below sleep on md */}
-            <div className="md:mt-5">
-              <RatingChip
-                id="checkin-sleep-quality"
-                label="Sleep quality"
-                value={state.sleepQuality}
-                onChange={(v) => setField("sleepQuality", v)}
+
+            <div className="grid grid-cols-2 gap-3">
+              <NumericField
+                id="checkin-water"
+                label="Water"
+                unit={waterUnitLabel}
+                value={state.water}
+                onChange={handleText("water")}
+              />
+              <NumericField
+                id="checkin-steps"
+                label="Steps"
+                unit=""
+                value={state.steps}
+                onChange={handleText("steps")}
+              />
+            </div>
+
+            <RatingChip
+              id="checkin-mood"
+              label="Mood"
+              value={state.mood}
+              onChange={(v) => setField("mood", v)}
+            />
+
+            <div>
+              <label
+                htmlFor="checkin-note"
+                className="block text-sm font-medium text-neutral-200"
+              >
+                Note
+              </label>
+              <textarea
+                id="checkin-note"
+                value={state.note}
+                onChange={handleText("note")}
+                rows={3}
+                className={clsx(FIELD_CLASS, "py-2")}
+                placeholder="How did today feel?"
               />
             </div>
           </div>
-        </div>
 
-      {/* Nutrition (Calorie & Macro Tracker) */}
-      {showMealLogger && (
-        <div className="mt-4 rounded-xl border border-border bg-neutral-900/40 p-4">
-          <h3 className="text-sm font-semibold text-neutral-100 mb-3">Nutrition & Meals</h3>
-          <MealLogger
-            loggedMeals={state.loggedMeals}
-            profile={profile}
-            onUpdateMeals={handleUpdateMeals}
-            onUpdateProfileFavorites={handleUpdateProfileFavorites}
-          />
-        </div>
-      )}
-
-      {/* Full-width fields below the 2-col section */}
-      <div className="mt-4 rounded-xl border border-border bg-neutral-900/40 p-4">
-          {/* Water + Steps side by side on all sizes */}
-          <div className="grid grid-cols-2 gap-3">
-            <NumericField
-              id="checkin-water"
-              label="Water"
-              unit={waterUnitLabel}
-              value={state.water}
-              onChange={handleText("water")}
-              step="1"
-              placeholder={waterUnitLabel}
-            />
-            <NumericField
-              id="checkin-steps"
-              label="Steps"
-              unit=""
-              value={state.steps}
-              onChange={handleText("steps")}
-              step="1"
-              placeholder="steps"
-            />
-          </div>
-
-          {/* Mood */}
-          <RatingChip
-            id="checkin-mood"
-            label="Mood"
-            value={state.mood}
-            onChange={(v) => setField("mood", v)}
-          />
-
-          {/* Note */}
-          <div>
-            <label
-              htmlFor="checkin-note"
-              className="block text-sm font-medium text-neutral-200"
-            >
-              Note
-            </label>
-            <textarea
-              id="checkin-note"
-              value={state.note}
-              onChange={handleText("note")}
-              rows={2}
-              className="mt-2 block w-full rounded-lg border border-border bg-neutral-900 px-3 py-2 text-sm text-neutral-100 placeholder:text-muted focus:border-accent focus:outline-none"
-              placeholder="How did today feel?"
-            />
-          </div>
+          {/* Without the day's meals loaded, saving here would replace them. */}
+          {showMealLogger && !loadError && (
+            <section>
+              <h2 className="mb-3 text-xl font-semibold text-white">
+                Nutrition and meals
+              </h2>
+              <MealLogger
+                loggedMeals={state.loggedMeals}
+                profile={profile}
+                onUpdateMeals={handleUpdateMeals}
+                onUpdateProfileFavorites={handleUpdateProfileFavorites}
+              />
+            </section>
+          )}
         </div>
       </div>
 
       {saveError ? (
-        <div
-          role="alert"
-          aria-live="polite"
-          className="mt-4 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-300"
-        >
+        <p role="alert" className={alertClass}>
           {saveError}
-        </div>
+        </p>
       ) : null}
 
-      {/* Sticky submit footer.
-          Mobile: lives above the 56px bottom tab bar + iOS safe-area inset.
-          md+: no bottom tab bar — use a plain bottom-4 offset. */}
       <MobileSubmitFooter>
         <button
           type="submit"
-          disabled={saveState === "saving"}
-          className="flex h-12 w-full items-center justify-center rounded-lg bg-accent px-4 text-sm font-semibold text-neutral-950 transition hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-60"
+          disabled={!loaded || saveState === "saving"}
+          className={clsx(SUBMIT_BUTTON_CLASS, "w-full")}
         >
           {saveState === "saving"
             ? "Saving…"
             : saveState === "saved"
               ? "Saved"
-              : existing
-                ? "Update Daily Log"
-                : "Save Daily Log"}
+              : saveState === "pending"
+                ? "Saved on this device"
+                : hasDailyLog(existing)
+                  ? "Update daily log"
+                  : "Save daily log"}
         </button>
       </MobileSubmitFooter>
     </form>
@@ -597,7 +571,7 @@ function MobileSubmitFooter({ children }: { children: React.ReactNode }) {
         className="fixed inset-x-0 z-30 mx-auto max-w-md px-3 pt-3 md:hidden"
         style={{ bottom: "calc(env(safe-area-inset-bottom) + 56px)" }}
       >
-        <div className="rounded-lg border border-border bg-panel/95 p-3 shadow-md shadow-black/30 backdrop-blur">
+        <div className="rounded-full bg-bg/95 shadow-md shadow-black/30">
           {children}
         </div>
       </div>
@@ -610,7 +584,7 @@ function MobileSubmitFooter({ children }: { children: React.ReactNode }) {
         )}
       >
         <div className="mx-auto max-w-3xl lg:max-w-5xl xl:max-w-6xl">
-          <div className="rounded-lg border border-border bg-panel/95 p-3 shadow-md shadow-black/30 backdrop-blur">
+          <div className="rounded-full bg-bg/95 shadow-md shadow-black/30">
             {children}
           </div>
         </div>
@@ -619,25 +593,18 @@ function MobileSubmitFooter({ children }: { children: React.ReactNode }) {
   );
 }
 
+const FIELD_CLASS =
+  "mt-2 block w-full rounded-lg border border-transparent bg-[#202023] px-3 text-sm text-neutral-100 placeholder:text-neutral-400 focus:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40";
+
 interface NumericFieldProps {
   id: string;
   label: string;
   unit: string;
   value: string;
   onChange: (e: ChangeEvent<HTMLInputElement>) => void;
-  step?: string;
-  placeholder?: string;
 }
 
-function NumericField({
-  id,
-  label,
-  unit,
-  value,
-  onChange,
-  step = "any",
-  placeholder,
-}: NumericFieldProps) {
+function NumericField({ id, label, unit, value, onChange }: NumericFieldProps) {
   return (
     <div>
       <label
@@ -645,18 +612,16 @@ function NumericField({
         className="flex items-baseline justify-between text-sm font-medium text-neutral-200"
       >
         <span>{label}</span>
-        {unit ? <span className="text-xs text-muted">{unit}</span> : null}
+        {unit ? <span className="text-xs text-neutral-400">{unit}</span> : null}
       </label>
       <input
         id={id}
         type="text"
         inputMode="decimal"
         autoComplete="off"
-        step={step}
         value={value}
         onChange={onChange}
-        placeholder={placeholder}
-        className="mt-2 block h-11 w-full rounded-lg border border-border bg-neutral-900 px-3 text-sm text-neutral-100 placeholder:text-muted focus:border-accent focus:outline-none"
+        className={clsx(FIELD_CLASS, "h-11 tabular-nums")}
       />
     </div>
   );

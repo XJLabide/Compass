@@ -7,6 +7,11 @@ import { BookOpen, Plus, Trash2, X } from "lucide-react";
 import clsx from "clsx";
 import { Timestamp } from "firebase/firestore";
 import type { FavoriteFood, LoggedMealItem, Profile } from "@/lib/db/types";
+import {
+  BLUE_HERO_BACKGROUND_STYLE,
+  BLUE_HERO_BASE_CLASS,
+  BLUE_HERO_CORNER_LINE_CLASSES,
+} from "@/lib/ui/heroStyles";
 import FoodLibraryModal from "./FoodLibraryModal";
 
 const PRESETS = [
@@ -125,10 +130,8 @@ export default function MealLogger({ loggedMeals = [], profile, onUpdateMeals, o
     <div className="space-y-6 sm:space-y-8">
       {!readOnly && <button type="button" onClick={() => { setShowAddForm(true); setShowLibrary(false); }} className="flex h-11 w-full items-center justify-center gap-2 rounded-full bg-[#63d3ed] text-sm font-semibold text-[#001821] hover:bg-[#52c5df] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white lg:hidden"><Plus className="h-4 w-4" /> Log food</button>}
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1.18fr)_minmax(0,1fr)]">
-        <section aria-label="Daily calories" style={{ backgroundImage: "radial-gradient(ellipse at 68% 28%, #214e67 0%, #173c51 42%, #0e2b3c 100%)" }} className="relative isolate flex min-h-[225px] h-full flex-col overflow-hidden rounded-2xl bg-[#0e2b3c] p-6 text-white sm:p-7">
-          <div aria-hidden="true" className="pointer-events-none absolute right-0 top-0 h-[42%] w-[34%] rounded-bl-[3rem] border-b-[7px] border-l-[7px] border-[#1682a2]/30" />
-          <div aria-hidden="true" className="pointer-events-none absolute bottom-0 left-0 h-7 w-[29%] rounded-tr-[2.5rem] border-r-[7px] border-t-[7px] border-[#1682a2]/35" />
-          <div aria-hidden="true" className="pointer-events-none absolute bottom-0 right-[8%] h-7 w-[27%] rounded-tl-[2.5rem] border-l-[7px] border-t-[7px] border-[#1682a2]/35" />
+        <section aria-label="Daily calories" style={BLUE_HERO_BACKGROUND_STYLE} className={`${BLUE_HERO_BASE_CLASS} flex min-h-[225px] h-full flex-col p-6 sm:p-7`}>
+          {BLUE_HERO_CORNER_LINE_CLASSES.map((line) => <div key={line} aria-hidden="true" className={line} />)}
           <div className="relative z-10 flex flex-1 flex-col">
           <div className="flex items-start justify-between gap-4">
             <h2 className="text-base font-semibold text-white">Daily Energy</h2>

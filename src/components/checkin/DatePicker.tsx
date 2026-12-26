@@ -39,6 +39,8 @@ export interface DatePickerProps {
   onOutOfRange?: (attempted: string) => void;
   id?: string;
   compact?: boolean;
+  /** Accessible name of the compact picker. */
+  label?: string;
 }
 
 /** Number of days the picker allows backfilling (inclusive of today). */
@@ -89,13 +91,14 @@ export default function DatePicker({
   onOutOfRange,
   id = "checkin-date",
   compact = false,
+  label = "Date",
 }: DatePickerProps) {
   const helper = useMemo(() => {
     if (value === today) return "Today";
     if (!isWithinBackfillWindow(value, today, min)) {
       return "Read-only — use History";
     }
-    return "Backfilling";
+    return "Past day";
   }, [value, today, min]);
 
   const handleChange = (e: ChangeEvent<HTMLInputElement>) => {
@@ -111,7 +114,7 @@ export default function DatePicker({
   if (compact) {
     return (
       <div>
-        <label htmlFor={id} className="sr-only">Date</label>
+        <label htmlFor={id} className="sr-only">{label}</label>
         <input
           id={id}
           type="date"

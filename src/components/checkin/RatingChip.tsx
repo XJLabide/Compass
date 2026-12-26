@@ -6,7 +6,8 @@ import clsx from "clsx";
  * Chip selector for 1..5 subjective ratings (sleep quality, mood).
  *
  * Renders 5 buttons in a row, each 44px tall to satisfy the touch-target
- * minimum. The currently selected value gets an accent fill; tapping the
+ * minimum. Give it a full-width row so five fit on a phone. The selected value
+ * gets an accent fill; tapping the
  * already-selected chip clears the selection so partial entry is possible.
  */
 export interface RatingChipProps {
@@ -50,10 +51,10 @@ export default function RatingChip({
               aria-checked={selected}
               onClick={() => onChange(selected ? undefined : n)}
               className={clsx(
-                "h-11 min-w-11 rounded-lg border text-sm font-semibold transition-colors",
+                "h-11 rounded-full text-sm font-semibold tabular-nums transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white",
                 selected
-                  ? "border-accent bg-accent/15 text-accent"
-                  : "border-border bg-neutral-900 text-neutral-200 hover:bg-neutral-800",
+                  ? "bg-accent text-neutral-950"
+                  : "bg-[#303034] text-neutral-200 hover:bg-[#3a3a3f]",
               )}
             >
               {n}
@@ -61,7 +62,7 @@ export default function RatingChip({
           );
         })}
       </div>
-      {hint ? <p className="mt-1 text-xs text-muted">{hint}</p> : null}
+      {hint ? <p className="mt-1 text-xs text-neutral-400">{hint}</p> : null}
     </div>
   );
 }

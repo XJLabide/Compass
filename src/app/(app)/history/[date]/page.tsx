@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { onSnapshot } from "firebase/firestore";
 
 import { useAuth } from "@/lib/auth/useAuth";
+import { hasDailyLog } from "@/lib/day/dailyLog";
 import { dailyPath, profilePath } from "@/lib/db/paths";
 import type { DailyDoc, Profile } from "@/lib/db/types";
 import {
@@ -100,13 +101,13 @@ export default function HistoryDayPage({ params }: PageProps) {
         <p className="mt-4 text-sm text-muted">Loading…</p>
       ) : null}
 
-      {doc === null ? (
+      {doc === null || (doc && !hasDailyLog(doc)) ? (
         <p className="mt-6 text-sm text-muted">
-          No Daily Log recorded for this day.
+          No daily log for this day.
         </p>
       ) : null}
 
-      {doc && profile ? <DayReadOut doc={doc} profile={profile} /> : null}
+      {doc && hasDailyLog(doc) && profile ? <DayReadOut doc={doc} profile={profile} /> : null}
     </section>
   );
 }
