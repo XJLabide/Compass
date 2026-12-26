@@ -449,7 +449,7 @@ export default function SettingsPage() {
               <SettingBlock
                 icon={Clock}
                 title="Day window"
-                detail="Drives Today's awake progress."
+                detail="Decides when Today moves from morning to evening review."
               >
                 <DayWindowSection />
               </SettingBlock>

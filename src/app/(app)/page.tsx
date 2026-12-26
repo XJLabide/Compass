@@ -28,7 +28,7 @@ import CompassLoader from "@/components/ui/CompassLoader";
  * Layout strategy:
  *   - Top section "Today" — quick actions for the day (Today + Goal side-by-side on lg+)
  *   - "Daily" section — Todos and Money (always relevant)
- *   - "Habits" section — Streak + Consistency rings
+ *   - "Routines" section — Streak + Consistency rings
  *   - "Fitness" section — This week, activity heatmap, trends, volume by muscle
  *   - "PRs" — Recent PRs strip at the bottom
  *
@@ -64,7 +64,7 @@ export default function HomePage() {
             Home
           </h1>
           <p className="mt-1 text-sm text-muted">
-            Today, habits, fitness, and finances in one scan.
+            Today, routines, fitness, and finances in one scan.
           </p>
         </div>
         {effectiveProfile.displayName ? (
@@ -116,8 +116,8 @@ export default function HomePage() {
         </div>
       </DashboardSection>
 
-      {/* HABITS --------------------------------------------------------- */}
-      <DashboardSection title="Habits">
+      {/* ROUTINES ------------------------------------------------------- */}
+      <DashboardSection title="Routines">
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <StreakCard uid={uid} timezone={tz} />
           <ConsistencyCard

@@ -157,6 +157,30 @@ describe("daily field validators", () => {
     );
   });
 
+  test("up to three priorities and a review time are accepted", async () => {
+    const db = ownedDb("alice");
+    const priority = (id: string) => ({ id, title: `Priority ${id}` });
+    await assertSucceeds(
+      setDoc(doc(db, "users/alice/daily/2026-05-13"), {
+        localDate: "2026-05-13",
+        priorities: [priority("1"), priority("2"), priority("3")],
+        reviewedAt: new Date(),
+      }),
+    );
+    await assertFails(
+      setDoc(doc(db, "users/alice/daily/2026-05-13"), {
+        localDate: "2026-05-13",
+        priorities: ["1", "2", "3", "4"].map(priority),
+      }),
+    );
+    await assertFails(
+      setDoc(doc(db, "users/alice/daily/2026-05-13"), {
+        localDate: "2026-05-13",
+        reviewedAt: "2026-05-13",
+      }),
+    );
+  });
+
   test("missing localDate is rejected", async () => {
     const db = ownedDb("alice");
     await assertFails(

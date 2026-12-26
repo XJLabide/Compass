@@ -49,6 +49,8 @@ service cloud.firestore {
         && (!('wins' in data) || (data.wins is string && data.wins.size() <= 5000))
         && (!('planTomorrow' in data) || (data.planTomorrow is string && data.planTomorrow.size() <= 5000))
         && (!('loggedMeals' in data) || data.loggedMeals is list)
+        && (!('priorities' in data) || (data.priorities is list && data.priorities.size() <= 3))
+        && (!('reviewedAt' in data) || data.reviewedAt is timestamp)
         && data.localDate is string;
     }
 

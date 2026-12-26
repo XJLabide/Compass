@@ -1,0 +1,152 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { X } from "lucide-react";
+
+import RoutinesTab from "@/components/todos/RoutinesTab";
+import type { RoutineDoc, RoutineTimeBlock } from "@/lib/db/types";
+import { groupRoutinesByBlock } from "@/lib/routines/helpers";
+import type { DayBlock } from "@/lib/today/timeOfDay";
+import { CARD_BUTTON_CLASS } from "@/lib/ui/heroStyles";
+import CheckRow from "./CheckRow";
+import SectionCard, { InlineError } from "./SectionCard";
+
+type RoutineRow = { id: string; data: RoutineDoc };
+
+/** Matches the default time blocks and most names people give their own. */
+const BLOCK_NAMES: Record<DayBlock, RegExp> = {
+  morning: /morning|wak/i,
+  midday: /midday|noon|lunch/i,
+  evening: /evening|dinner/i,
+  night: /night|bed/i,
+};
+
+export default function RoutinesCard({
+  routines,
+  timeBlocks,
+  date,
+  currentBlock,
+  isPastDay,
+  busyIds,
+  error,
+  onToggle,
+}: {
+  /** Active routines planned for the day on screen. */
+  routines: RoutineRow[];
+  timeBlocks: RoutineTimeBlock[];
+  date: string;
+  /** Shown first; null on a past day. */
+  currentBlock: DayBlock | null;
+  isPastDay: boolean;
+  busyIds: ReadonlySet<string>;
+  error: string | null;
+  onToggle: (row: RoutineRow) => void;
+}) {
+  const [managing, setManaging] = useState(false);
+  const doneCount = routines.filter(({ data }) => data.done?.[date]).length;
+
+  const groups = useMemo(() => {
+    const filled = groupRoutinesByBlock(routines, timeBlocks).filter(
+      (group) => group.routines.length > 0,
+    );
+    if (!currentBlock) return filled;
+    const isCurrent = ({ block }: (typeof filled)[number]) =>
+      BLOCK_NAMES[currentBlock].test(`${block.id} ${block.label}`);
+    return [...filled.filter(isCurrent), ...filled.filter((group) => !isCurrent(group))];
+  }, [routines, timeBlocks, currentBlock]);
+
+  return (
+    <SectionCard
+      id="routines"
+      title="Routines"
+      action={
+        isPastDay ? null : (
+          <button
+            type="button"
+            aria-label="Manage routines"
+            onClick={() => setManaging(true)}
+            className={CARD_BUTTON_CLASS}
+          >
+            Manage
+          </button>
+        )
+      }
+    >
+      {routines.length === 0 ? (
+        <p className="py-2 text-sm text-neutral-400">
+          {isPastDay ? "No routines were planned." : "No routines planned today."}
+        </p>
+      ) : (
+        <>
+          <p className="text-sm tabular-nums text-neutral-400">
+            {doneCount} of {routines.length} done
+          </p>
+          <div className="mt-3 space-y-4">
+            {groups.map(({ block, routines: rows }) => (
+              <div key={block.id}>
+                <h3 className="text-sm font-medium text-neutral-400">{block.label}</h3>
+                <ul>
+                  {rows.map((row) => (
+                    <li key={row.id}>
+                      <CheckRow
+                        label={row.data.name}
+                        checked={Boolean(row.data.done?.[date])}
+                        busy={busyIds.has(row.id)}
+                        onToggle={() => onToggle(row)}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+      <InlineError>{error}</InlineError>
+      <ManageRoutinesDialog open={managing} onOpenChange={setManaging} />
+    </SectionCard>
+  );
+}
+
+/**
+ * Centred by the overlay rather than by a transform: the routine editor opens
+ * its own fixed confirmation dialog, which a transformed parent would trap.
+ */
+function ManageRoutinesDialog({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  return (
+    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+          <Dialog.Content
+            aria-describedby={undefined}
+            onEscapeKeyDown={(event) => {
+              // Escape closes an open confirmation first, not both at once.
+              if (document.getElementById("confirm-title")) event.preventDefault();
+            }}
+            className="max-h-[90dvh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-[#1b1b1e] p-5 focus:outline-none sm:p-6"
+          >
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <Dialog.Title className="text-xl font-semibold text-white">
+                Manage routines
+              </Dialog.Title>
+              <Dialog.Close
+                aria-label="Close"
+                className="flex h-11 w-11 items-center justify-center rounded-full text-neutral-400 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+              >
+                <X className="h-5 w-5" />
+              </Dialog.Close>
+            </div>
+            <RoutinesTab />
+          </Dialog.Content>
+        </Dialog.Overlay>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}

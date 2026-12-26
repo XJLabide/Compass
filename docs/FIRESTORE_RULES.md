@@ -48,7 +48,14 @@ Source of truth: [`firestore.rules`](../firestore.rules).
 | `steps`        | int    | `0..1_000_000` if present     |
 | `mood`         | int    | `1..5` if present             |
 | `note`         | string | any string                    |
+| `priorities`   | list   | at most 3 items if present    |
+| `reviewedAt`   | timestamp | a timestamp if present     |
 | `localDate`    | string | required                      |
+
+Each `priorities` item is `{ id, title, todoId?, goalId?, carriedFrom?, outcome? }`,
+written by the app and not checked per item by the rules. Older deployed rules
+ignore both `priorities` and `reviewedAt`, so the app works before the rules are
+deployed.
 
 ### `sessions.sets[*]` (validated client-side; rules require `sets is list`)
 

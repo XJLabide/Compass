@@ -11,7 +11,7 @@ import {
 } from "@/lib/today/timeOfDay";
 
 /**
- * Settings panel: custom wake + bed times. Drives Today's awake-progress bar.
+ * Settings panel: custom wake + bed times. Decides Today's time of day.
  * Both default to 07:00 / 23:00 when unset.
  */
 export default function DayWindowSection() {
@@ -45,8 +45,8 @@ export default function DayWindowSection() {
   return (
     <div className="space-y-3">
       <p className="text-[11px] text-muted">
-        Drives the awake-progress bar on the Today page. Bedtime before wake
-        time is allowed and treated as a night-shift window.
+        Evening starts 4 hours before bedtime, when Today puts your day review
+        first. A bedtime earlier than your wake time works for night shifts.
       </p>
       <div className="grid grid-cols-2 gap-3">
         <label className="block">

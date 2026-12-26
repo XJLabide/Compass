@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { onSnapshot } from "firebase/firestore";
-import { CheckCircle2, Circle, Dumbbell, ClipboardCheck } from "lucide-react";
+import { CheckCircle2, Dumbbell, ClipboardCheck } from "lucide-react";
 
 import Skeleton from "@/components/ui/Skeleton";
 import { dailyPath, programPath } from "@/lib/db/paths";
 import type { DailyDoc, ProgramDoc } from "@/lib/db/types";
 import { useActiveDay } from "@/lib/day/ActiveDayProvider";
+import { hasDailyLog } from "@/lib/day/dailyLog";
 import { dowOfIso } from "@/lib/routines/helpers";
 import { getTodayScheduled } from "@/lib/workout/scheduling";
 
@@ -28,26 +29,6 @@ import { getTodayScheduled } from "@/lib/workout/scheduling";
 export interface TodayCardProps {
   uid: string;
   timezone: string;
-}
-
-/**
- * Heuristic for "the user has checked in today". We treat the day as logged
- * if the daily doc exists AND at least one user-facing metric field is set.
- * `updatedAt` alone doesn't count because the converter always stamps it.
- */
-function hasLoggedAnything(daily: DailyDoc | null): boolean {
-  if (!daily) return false;
-  return (
-    daily.bodyweightKg !== undefined ||
-    daily.sleepHours !== undefined ||
-    daily.sleepQuality !== undefined ||
-    daily.calories !== undefined ||
-    daily.proteinG !== undefined ||
-    daily.waterMl !== undefined ||
-    daily.steps !== undefined ||
-    daily.mood !== undefined ||
-    (daily.note !== undefined && daily.note.trim().length > 0)
-  );
 }
 
 export default function TodayCard({ uid, timezone }: TodayCardProps) {
@@ -101,7 +82,7 @@ export default function TodayCard({ uid, timezone }: TodayCardProps) {
     () => getTodayScheduled(program, today.dow),
     [program, today.dow],
   );
-  const checkedIn = hasLoggedAnything(daily);
+  const checkedIn = hasDailyLog(daily);
 
   // Human-friendly date label: "Mon, May 13"
   const dateLabel = useMemo(() => {
@@ -165,7 +146,7 @@ export default function TodayCard({ uid, timezone }: TodayCardProps) {
         <ClipboardCheck aria-hidden className="h-5 w-5 text-accent" />
         <div className="min-w-0 flex-1">
           <div className="text-sm font-medium text-neutral-100">
-            Daily Log
+            Daily log
           </div>
           <div className="mt-0.5 text-xs text-muted">
             {!dailyLoaded ? (
@@ -173,7 +154,7 @@ export default function TodayCard({ uid, timezone }: TodayCardProps) {
             ) : checkedIn ? (
               "Logged for today"
             ) : (
-              "Not yet logged"
+              "Optional"
             )}
           </div>
         </div>
@@ -183,7 +164,9 @@ export default function TodayCard({ uid, timezone }: TodayCardProps) {
             className="h-5 w-5 text-emerald-400"
           />
         ) : (
-          <Circle aria-hidden className="h-5 w-5 text-muted" />
+          <span aria-hidden className="text-muted">
+            ›
+          </span>
         )}
       </Link>
     </section>

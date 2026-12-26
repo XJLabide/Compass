@@ -20,7 +20,7 @@ Make navigation easy to find and use on both mobile and desktop. The user emphas
 
 - The four mobile bottom-bar destinations are **Today**, **Home**, **Nutrition**, and **Fitness**.
 - **Today** is first and is the highest-priority destination because daily use matters most.
-- After sign-in, open the originally requested protected destination when one exists; otherwise open **Today** on the **Execution** tab. Keep Home available as the broader dashboard.
+- After sign-in, open the originally requested protected destination when one exists; otherwise open **Today**, which is a single page without tabs. Keep Home available as the broader dashboard.
 - Put **Today** first in the desktop sidebar as well, preserving the same priority across devices.
 - On desktop, show sidebar text labels by default and allow the user to collapse the sidebar when they want more workspace.
 - Remember the user's expanded/collapsed sidebar preference.
@@ -32,7 +32,7 @@ Make navigation easy to find and use on both mobile and desktop. The user emphas
 - Show the current destination with a distinct active navigation state and a matching page heading. Nested routes keep the parent section active.
 - On mobile, More opens as a grouped bottom sheet.
 - The More sheet closes after a destination is chosen, with an explicit close control, outside-tap dismissal, and Escape-key dismissal; when closed, keyboard focus returns to its opener.
-- After authentication, honor an originally requested protected route; use Today/Execution as the default when there is no requested route.
+- After authentication, honor an originally requested protected route; use Today as the default when there is no requested route.
 - Save the desktop sidebar's collapsed/expanded preference on the current device.
 - In the collapsed sidebar, identify icon-only destinations with a label tooltip on hover/focus and accessible names for screen readers.
 - On desktop, list all destinations directly in the sidebar rather than hiding secondary destinations under More.

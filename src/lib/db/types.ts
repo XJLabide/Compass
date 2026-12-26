@@ -232,9 +232,9 @@ export interface Profile {
   notificationsEnabled?: boolean;
   /** "HH:MM" 24-hour local time for the daily check-in nudge. Defaults to "21:00". */
   reminderTime?: string;
-  /** "HH:MM" 24-hour local wake time. Drives Today's awake-progress bar. Default "07:00". */
+  /** "HH:MM" 24-hour local wake time. Decides Today's time of day. Default "07:00". */
   wakeTime?: string;
-  /** "HH:MM" 24-hour local bedtime. Drives Today's awake-progress bar. Default "23:00". */
+  /** "HH:MM" 24-hour local bedtime. Decides Today's time of day. Default "23:00". */
   bedTime?: string;
   /** User-controlled active tracking day. Lets late-night logs stay attached until the user ends the day. */
   activeDayDate?: LocalDate;
@@ -483,6 +483,26 @@ export interface FitnessHealthMetricsDoc {
 // users/{uid}/daily/{YYYY-MM-DD}
 // ---------------------------------------------------------------------------
 
+export type PriorityOutcome =
+  | "done"
+  | "partly_done"
+  | "not_done"
+  | "not_relevant";
+
+/** One of up to three outcomes chosen as most important for a day. */
+export interface DailyPriority {
+  id: string;
+  title: string;
+  /** Todo this priority was picked from. Checking the priority completes it. */
+  todoId?: string;
+  /** Goal this priority moves forward. */
+  goalId?: string;
+  /** Day this priority was carried over from. */
+  carriedFrom?: LocalDate;
+  /** Set by checking the priority or in the day review. */
+  outcome?: PriorityOutcome;
+}
+
 export interface DailyDoc {
   /** Mirrors the doc id (`YYYY-MM-DD`) for query convenience. */
   localDate: LocalDate;
@@ -509,6 +529,10 @@ export interface DailyDoc {
   carbsG?: number;
   fatG?: number;
   loggedMeals?: LoggedMealItem[];
+  /** At most three; array order is the rank. Planning data, not a logged metric. */
+  priorities?: DailyPriority[];
+  /** Set when the user reviews and closes the day. */
+  reviewedAt?: Timestamp;
   updatedAt: Timestamp;
 }
 

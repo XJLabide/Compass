@@ -112,7 +112,7 @@ export default function RoutinesSummary({
             id="routines-summary-heading"
             className="text-sm font-semibold text-neutral-200"
           >
-            Today&apos;s habits
+            Today&apos;s routines
           </h2>
         </div>
         <Link
@@ -125,7 +125,7 @@ export default function RoutinesSummary({
 
       {empty ? (
         <p className="mt-3 text-[11px] text-muted">
-          No habits scheduled for today. Add one in Today.
+          No routines planned today. Add one in Today.
         </p>
       ) : (
         <>
