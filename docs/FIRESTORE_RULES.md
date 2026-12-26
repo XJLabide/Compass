@@ -79,6 +79,8 @@ firebase deploy --only firestore:rules
 `npm run dev` starts Auth and Firestore emulators under the demo project
 `demo-compass-local`. It connects to database `p-tracker`, which loads the
 checked-in `firestore.rules` file. Local reads and writes stay in the emulator.
+Each start loads that file into the emulator, including one that is already
+running. After editing the rules, run `npm run dev` again to apply them locally.
 
 ```bash
 npm run dev
