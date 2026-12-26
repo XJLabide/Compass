@@ -1,6 +1,8 @@
 "use client";
 
 import {
+  createContext,
+  useContext,
   useEffect,
   useMemo,
   useState,
@@ -39,6 +41,7 @@ import {
 import {
   calendarItemPath,
   calendarItemsPath,
+  projectsPath,
   todoPath,
   todosPath,
 } from "@/lib/db/paths";
@@ -53,6 +56,9 @@ import type {
   TodoPriority,
 } from "@/lib/db/types";
 import { useUserData } from "@/lib/data/UserDataProvider";
+import { useActiveDay } from "@/lib/day/ActiveDayProvider";
+import { setTodoDone, type ProjectRow } from "@/lib/todos/completion";
+import { useGuardedAction } from "@/lib/ui/useGuardedAction";
 import { useBodyScrollLock } from "@/lib/ui/useBodyScrollLock";
 
 type CalendarRow = { id: string; data: CalendarItemDoc };
@@ -406,6 +412,23 @@ function optionalStringField(value: string) {
   return trimmed ? trimmed : deleteField();
 }
 
+/** Which todo is being completed, and which one last failed. */
+const TodoToggleContext = createContext<{
+  busy: ReadonlySet<string>;
+  errorId: string | null;
+  error: string | null;
+}>({ busy: new Set(), errorId: null, error: null });
+
+function TodoToggleError({ id }: { id: string }) {
+  const { errorId, error } = useContext(TodoToggleContext);
+  if (errorId !== id || !error) return null;
+  return (
+    <p role="alert" className="mt-1 text-xs text-red-300">
+      {error}
+    </p>
+  );
+}
+
 export default function CalendarPage() {
   const { uid, effectiveProfile } = useUserData();
   const today = localToday(effectiveProfile?.timezone);
@@ -413,7 +436,20 @@ export default function CalendarPage() {
   const [monthAnchor, setMonthAnchor] = useState(() => monthAnchorFromIso(today));
   const [selectedDate, setSelectedDate] = useState<LocalDate>(today);
   const [items, setItems] = useState<CalendarRow[]>([]);
-  const [todos, setTodos] = useState<TodoRow[]>([]);
+  const { activeDate } = useActiveDay();
+  // Every todo, so completion can see done and undated ones; `todos` is shown.
+  const [allTodos, setAllTodos] = useState<TodoRow[]>([]);
+  const todos = useMemo(
+    () => allTodos.filter((row) => Boolean(row.data.dueDate) && !row.data.done),
+    [allTodos],
+  );
+  const [projects, setProjects] = useState<ProjectRow[] | null>(null);
+  const [toggledId, setToggledId] = useState<string | null>(null);
+  const {
+    busy: togglingIds,
+    error: toggleError,
+    run: runToggle,
+  } = useGuardedAction("Couldn't update that todo. Try again.");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
@@ -432,7 +468,8 @@ export default function CalendarPage() {
   useEffect(() => {
     if (!uid) {
       setItems([]);
-      setTodos([]);
+      setAllTodos([]);
+      setProjects(null);
       setLoading(false);
       return;
     }
@@ -453,18 +490,22 @@ export default function CalendarPage() {
     const unsubTodos = onSnapshot(
       query(todosPath(uid), orderBy("createdAt", "desc")),
       (snap) => {
-        setTodos(
-          snap.docs
-            .map((doc) => ({ id: doc.id, data: doc.data() }))
-            .filter((row) => Boolean(row.data.dueDate) && !row.data.done),
-        );
+        setAllTodos(snap.docs.map((doc) => ({ id: doc.id, data: doc.data() })));
       },
+      (err) => setError(err.message),
+    );
+
+    const unsubProjects = onSnapshot(
+      query(projectsPath(uid)),
+      (snap) =>
+        setProjects(snap.docs.map((doc) => ({ id: doc.id, data: doc.data() }))),
       (err) => setError(err.message),
     );
 
     return () => {
       unsubItems();
       unsubTodos();
+      unsubProjects();
     };
   }, [uid]);
 
@@ -509,11 +550,16 @@ export default function CalendarPage() {
 
   async function toggleTodo(row: TodoRow) {
     if (!uid) return;
-    const next = !row.data.done;
-    await updateDoc(todoPath(uid, row.id), {
-      done: next,
-      completedAt: next ? serverTimestamp() : null,
-      updatedAt: serverTimestamp(),
+    setToggledId(row.id);
+    await runToggle(row.id, () => {
+      if (row.data.projectId && projects === null) {
+        return Promise.reject(new Error("Projects are still loading."));
+      }
+      return setTodoDone(
+        { uid, today: activeDate, todos: allTodos, projects: projects ?? [] },
+        row,
+        !row.data.done,
+      );
     });
   }
 
@@ -561,369 +607,374 @@ export default function CalendarPage() {
   }
 
   return (
-    <section className="flex w-full flex-col gap-4 md:gap-5">
-      <header className="sticky top-0 z-20 -mx-4 bg-neutral-950/95 px-4 pb-3 pt-[calc(env(safe-area-inset-top)+0.5rem)] backdrop-blur md:static md:mx-0 md:bg-transparent md:p-0 md:backdrop-blur-0">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <p className="hidden text-xs font-semibold uppercase tracking-[0.22em] text-muted sm:block">
-              Planning
-            </p>
-            <h1 className="text-2xl font-bold tracking-tight text-neutral-100 sm:mt-2 sm:text-3xl md:text-4xl">
-              My Calendar
-            </h1>
-          </div>
-          <div className="grid grid-cols-[2.5rem_minmax(0,1fr)_2.5rem_auto] gap-2 sm:flex sm:flex-wrap sm:items-center">
-            <button
-              type="button"
-              onClick={() => moveCalendar(-1)}
-              aria-label={`Previous ${view}`}
-              className="ui-icon-pressable flex h-10 w-10 items-center justify-center rounded-md border border-border bg-neutral-950 text-muted hover:text-neutral-100"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={goToToday}
-              className="ui-pressable h-10 rounded-md border border-border bg-neutral-950 px-3 text-sm font-semibold text-neutral-200 hover:text-neutral-100 sm:px-4"
-            >
-              Today
-            </button>
-            <button
-              type="button"
-              onClick={() => moveCalendar(1)}
-              aria-label={`Next ${view}`}
-              className="ui-icon-pressable flex h-10 w-10 items-center justify-center rounded-md border border-border bg-neutral-950 text-muted hover:text-neutral-100"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              data-testid="calendar-add-button"
-              onClick={() => setModalOpen(true)}
-              className="ui-pressable ml-0 inline-flex h-10 items-center justify-center gap-2 rounded-md bg-accent px-3 text-sm font-bold text-black hover:bg-accent/90 sm:ml-2 sm:px-4"
-            >
-              <Plus className="h-4 w-4" />
-              Add
-            </button>
-          </div>
-        </div>
-        <div className="mt-3 flex flex-col gap-2 md:mt-4 md:flex-row md:items-center md:justify-between">
-          <ViewSwitcher view={view} onChange={setView} />
-          <div className="min-w-0 truncate text-xs font-semibold text-muted md:text-sm md:text-neutral-200">
-            {formatViewTitle(view, selectedDate, monthAnchor)}
-          </div>
-        </div>
-      </header>
-
-      {error ? (
-        <div className="rounded-md border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-200">
-          {error}
-        </div>
-      ) : null}
-
-      {view === "month" ? (
-        <>
-          <section className="rounded-lg border border-border bg-panel/80 p-3 shadow-sm md:p-5">
-        <div className="mb-4 flex items-center justify-between gap-3">
-          <div>
-            <h2 className="text-xl font-bold text-neutral-100">
-              {formatMonth(monthAnchor)}
-            </h2>
-            <p className="text-sm text-muted">
-              Classes, events, and due-date todos
-            </p>
-          </div>
-          <Legend />
-        </div>
-
-        <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-semibold uppercase tracking-[0.14em] text-muted md:gap-2">
-          {WEEKDAYS.map((day) => (
-            <div key={day.value} className="py-2">
-              {day.short}
+    <TodoToggleContext.Provider
+      value={{ busy: togglingIds, errorId: toggledId, error: toggleError }}
+    >
+      <section className="flex w-full flex-col gap-4 md:gap-5">
+        <header className="sticky top-0 z-20 -mx-4 bg-neutral-950/95 px-4 pb-3 pt-[calc(env(safe-area-inset-top)+0.5rem)] backdrop-blur md:static md:mx-0 md:bg-transparent md:p-0 md:backdrop-blur-0">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <p className="hidden text-xs font-semibold uppercase tracking-[0.22em] text-muted sm:block">
+                Planning
+              </p>
+              <h1 className="text-2xl font-bold tracking-tight text-neutral-100 sm:mt-2 sm:text-3xl md:text-4xl">
+                My Calendar
+              </h1>
             </div>
-          ))}
-        </div>
-
-        <div className="grid grid-cols-7 gap-1 md:gap-2">
-          {monthCells.map((iso) => {
-            const dayItems = items.filter((row) => itemOccursOn(row.data, iso));
-            const dayTodos = todos.filter((row) => row.data.dueDate === iso);
-            const previews = buildDayPreviews(dayItems, dayTodos);
-            const firstTwo = previews.slice(0, 2);
-            const desktopThird = previews[2];
-            const mobileOverflow = Math.max(0, previews.length - 2);
-            const desktopOverflow = Math.max(0, previews.length - 3);
-            const selected = selectedDate === iso;
-            const currentMonth = isSameMonth(iso, monthAnchor);
-            const isToday = today === iso;
-
-            return (
+            <div className="grid grid-cols-[2.5rem_minmax(0,1fr)_2.5rem_auto] gap-2 sm:flex sm:flex-wrap sm:items-center">
               <button
-                key={iso}
                 type="button"
-                data-testid={`calendar-day-${iso}`}
-                onClick={() => selectDate(iso)}
-                aria-pressed={selected}
-                className={clsx(
-                  "ui-pressable flex h-[5.75rem] min-w-0 flex-col rounded-md border p-1.5 text-left sm:h-[6.75rem] sm:p-2 md:h-[7.75rem] lg:h-[8.5rem]",
-                  selected
-                    ? "border-accent bg-accent/10"
-                    : "border-border bg-neutral-950/45 hover:border-neutral-600 hover:bg-neutral-900/70",
-                  !currentMonth && "opacity-40",
-                )}
+                onClick={() => moveCalendar(-1)}
+                aria-label={`Previous ${view}`}
+                className="ui-icon-pressable flex h-10 w-10 items-center justify-center rounded-md border border-border bg-neutral-950 text-muted hover:text-neutral-100"
               >
-                <span
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={goToToday}
+                className="ui-pressable h-10 rounded-md border border-border bg-neutral-950 px-3 text-sm font-semibold text-neutral-200 hover:text-neutral-100 sm:px-4"
+              >
+                Today
+              </button>
+              <button
+                type="button"
+                onClick={() => moveCalendar(1)}
+                aria-label={`Next ${view}`}
+                className="ui-icon-pressable flex h-10 w-10 items-center justify-center rounded-md border border-border bg-neutral-950 text-muted hover:text-neutral-100"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                data-testid="calendar-add-button"
+                onClick={() => setModalOpen(true)}
+                className="ui-pressable ml-0 inline-flex h-10 items-center justify-center gap-2 rounded-md bg-accent px-3 text-sm font-bold text-black hover:bg-accent/90 sm:ml-2 sm:px-4"
+              >
+                <Plus className="h-4 w-4" />
+                Add
+              </button>
+            </div>
+          </div>
+          <div className="mt-3 flex flex-col gap-2 md:mt-4 md:flex-row md:items-center md:justify-between">
+            <ViewSwitcher view={view} onChange={setView} />
+            <div className="min-w-0 truncate text-xs font-semibold text-muted md:text-sm md:text-neutral-200">
+              {formatViewTitle(view, selectedDate, monthAnchor)}
+            </div>
+          </div>
+        </header>
+
+        {error ? (
+          <div className="rounded-md border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-200">
+            {error}
+          </div>
+        ) : null}
+
+        {view === "month" ? (
+          <>
+            <section className="rounded-lg border border-border bg-panel/80 p-3 shadow-sm md:p-5">
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-xl font-bold text-neutral-100">
+                {formatMonth(monthAnchor)}
+              </h2>
+              <p className="text-sm text-muted">
+                Classes, events, and due-date todos
+              </p>
+            </div>
+            <Legend />
+          </div>
+
+          <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-semibold uppercase tracking-[0.14em] text-muted md:gap-2">
+            {WEEKDAYS.map((day) => (
+              <div key={day.value} className="py-2">
+                {day.short}
+              </div>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-7 gap-1 md:gap-2">
+            {monthCells.map((iso) => {
+              const dayItems = items.filter((row) => itemOccursOn(row.data, iso));
+              const dayTodos = todos.filter((row) => row.data.dueDate === iso);
+              const previews = buildDayPreviews(dayItems, dayTodos);
+              const firstTwo = previews.slice(0, 2);
+              const desktopThird = previews[2];
+              const mobileOverflow = Math.max(0, previews.length - 2);
+              const desktopOverflow = Math.max(0, previews.length - 3);
+              const selected = selectedDate === iso;
+              const currentMonth = isSameMonth(iso, monthAnchor);
+              const isToday = today === iso;
+
+              return (
+                <button
+                  key={iso}
+                  type="button"
+                  data-testid={`calendar-day-${iso}`}
+                  onClick={() => selectDate(iso)}
+                  aria-pressed={selected}
                   className={clsx(
-                    "flex h-6 w-6 items-center justify-center rounded-full text-sm font-semibold",
-                    isToday && !selected && "bg-neutral-800 text-neutral-100",
-                    selected && "bg-accent text-black",
-                    !isToday && !selected && "text-neutral-200",
+                    "ui-pressable flex h-[5.75rem] min-w-0 flex-col rounded-md border p-1.5 text-left sm:h-[6.75rem] sm:p-2 md:h-[7.75rem] lg:h-[8.5rem]",
+                    selected
+                      ? "border-accent bg-accent/10"
+                      : "border-border bg-neutral-950/45 hover:border-neutral-600 hover:bg-neutral-900/70",
+                    !currentMonth && "opacity-40",
                   )}
                 >
-                  {Number(iso.slice(-2))}
-                </span>
-                <span className="mt-1 flex min-h-0 flex-1 flex-col gap-1 overflow-hidden">
-                  {firstTwo.map((preview) => (
-                    <DayPreviewChip key={`${preview.kind}-${preview.id}`} preview={preview} />
-                  ))}
-                  {desktopThird ? (
-                    <DayPreviewChip
-                      preview={desktopThird}
-                      className="hidden md:flex"
-                    />
-                  ) : null}
-                  {mobileOverflow > 0 ? (
-                    <OverflowChip count={mobileOverflow} className="md:hidden" />
-                  ) : null}
-                  {desktopOverflow > 0 ? (
-                    <OverflowChip
-                      count={desktopOverflow}
-                      className="hidden md:flex"
-                    />
-                  ) : null}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-          </section>
-
-          <section
-            data-testid="selected-day-agenda"
-            className="rounded-lg border border-border bg-panel/80 p-4 md:p-5"
-          >
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-              Selected day
-            </p>
-            <h2 className="mt-1 text-2xl font-bold text-neutral-100">
-              {formatSelectedDate(selectedDate)}
-            </h2>
+                  <span
+                    className={clsx(
+                      "flex h-6 w-6 items-center justify-center rounded-full text-sm font-semibold",
+                      isToday && !selected && "bg-neutral-800 text-neutral-100",
+                      selected && "bg-accent text-black",
+                      !isToday && !selected && "text-neutral-200",
+                    )}
+                  >
+                    {Number(iso.slice(-2))}
+                  </span>
+                  <span className="mt-1 flex min-h-0 flex-1 flex-col gap-1 overflow-hidden">
+                    {firstTwo.map((preview) => (
+                      <DayPreviewChip key={`${preview.kind}-${preview.id}`} preview={preview} />
+                    ))}
+                    {desktopThird ? (
+                      <DayPreviewChip
+                        preview={desktopThird}
+                        className="hidden md:flex"
+                      />
+                    ) : null}
+                    {mobileOverflow > 0 ? (
+                      <OverflowChip count={mobileOverflow} className="md:hidden" />
+                    ) : null}
+                    {desktopOverflow > 0 ? (
+                      <OverflowChip
+                        count={desktopOverflow}
+                        className="hidden md:flex"
+                      />
+                    ) : null}
+                  </span>
+                </button>
+              );
+            })}
           </div>
-          <button
-            type="button"
-            onClick={() => setModalOpen(true)}
-            className="ui-pressable inline-flex h-10 items-center justify-center gap-2 rounded-md border border-accent/50 bg-accent/10 px-4 text-sm font-semibold text-accent hover:bg-accent/15"
-          >
-            <Plus className="h-4 w-4" />
-            Add to day
-          </button>
-        </div>
+            </section>
 
-        {loading ? (
-          <div className="mt-5 rounded-md bg-neutral-900/70 p-4 text-sm text-muted">
-            Loading calendar...
-          </div>
-        ) : selectedClasses.length === 0 &&
-          selectedEvents.length === 0 &&
-          selectedTodos.length === 0 ? (
-          <div className="mt-5 rounded-md border border-dashed border-border bg-neutral-950/40 p-6 text-center">
-            <CalendarDays className="mx-auto h-7 w-7 text-muted" />
-            <p className="mt-3 text-base font-semibold text-neutral-200">
-              Nothing scheduled
-            </p>
+            <section
+              data-testid="selected-day-agenda"
+              className="rounded-lg border border-border bg-panel/80 p-4 md:p-5"
+            >
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
+                Selected day
+              </p>
+              <h2 className="mt-1 text-2xl font-bold text-neutral-100">
+                {formatSelectedDate(selectedDate)}
+              </h2>
+            </div>
             <button
               type="button"
               onClick={() => setModalOpen(true)}
-              className="ui-pressable mt-4 inline-flex h-10 items-center gap-2 rounded-md bg-accent px-4 text-sm font-bold text-black"
+              className="ui-pressable inline-flex h-10 items-center justify-center gap-2 rounded-md border border-accent/50 bg-accent/10 px-4 text-sm font-semibold text-accent hover:bg-accent/15"
             >
               <Plus className="h-4 w-4" />
-              Add
+              Add to day
             </button>
           </div>
-        ) : (
-          <div className="mt-5 space-y-5">
-            {selectedClasses.length > 0 ? (
-              <AgendaGroup title="Classes">
-                {selectedClasses.map((row) => (
-                  <AgendaItem
-                    key={row.id}
-                    kind="class"
-                    title={row.data.title}
-                    time={timeLabel(row.data.startTime, row.data.endTime)}
-                    location={row.data.location}
-                    onEdit={() => setEditTarget({ kind: "class", row })}
-                    onDelete={() => setDeleteTarget({ kind: "class", row })}
-                  />
-                ))}
-              </AgendaGroup>
-            ) : null}
 
-            {selectedEvents.length > 0 ? (
-              <AgendaGroup title="Events">
-                {selectedEvents.map((row) => (
-                  <AgendaItem
-                    key={row.id}
-                    kind="event"
-                    title={row.data.title}
-                    time={timeLabel(row.data.startTime, row.data.endTime)}
-                    location={row.data.location}
-                    externalSource={row.data.externalSource}
-                    externalUrl={row.data.externalUrl}
-                    onEdit={
-                      row.data.externalSource
-                        ? undefined
-                        : () => setEditTarget({ kind: "event", row })
-                    }
-                    onDelete={
-                      row.data.externalSource
-                        ? undefined
-                        : () => setDeleteTarget({ kind: "event", row })
-                    }
-                  />
-                ))}
-              </AgendaGroup>
-            ) : null}
-
-            {selectedTodos.length > 0 ? (
-              <AgendaGroup title="Todos">
-                {selectedTodos.map((row) => (
-                  <div
-                    key={row.id}
-                    className="flex w-full items-center gap-3 rounded-md border border-border bg-neutral-950/50 p-3 text-left"
-                  >
-                    <button
-                      type="button"
-                      data-testid={`calendar-todo-toggle-${row.data.title}`}
-                      aria-label={`Toggle ${row.data.title}`}
-                      aria-pressed={row.data.done}
-                      onClick={() => void toggleTodo(row)}
-                      className={clsx(
-                        "ui-icon-pressable flex h-6 w-6 shrink-0 items-center justify-center rounded-full border",
-                        row.data.done
-                          ? "border-accent bg-accent text-black"
-                          : "border-neutral-600 text-transparent",
-                      )}
-                    >
-                      <Check className="h-3.5 w-3.5" />
-                    </button>
-                    <span className="min-w-0 flex-1">
-                      <span
-                        className={clsx(
-                          "block truncate text-sm font-semibold text-neutral-100",
-                          row.data.done && "text-muted line-through",
-                        )}
-                      >
-                        {row.data.title}
-                      </span>
-                      <span className="text-xs text-muted">
-                        Due {selectedDate}
-                        {row.data.priority ? ` · ${row.data.priority}` : ""}
-                      </span>
-                    </span>
-                    <RowActions
-                      label={row.data.title}
-                      onEdit={() => setEditTarget({ kind: "todo", row })}
-                      onDelete={() => setDeleteTarget({ kind: "todo", row })}
+          {loading ? (
+            <div className="mt-5 rounded-md bg-neutral-900/70 p-4 text-sm text-muted">
+              Loading calendar...
+            </div>
+          ) : selectedClasses.length === 0 &&
+            selectedEvents.length === 0 &&
+            selectedTodos.length === 0 ? (
+            <div className="mt-5 rounded-md border border-dashed border-border bg-neutral-950/40 p-6 text-center">
+              <CalendarDays className="mx-auto h-7 w-7 text-muted" />
+              <p className="mt-3 text-base font-semibold text-neutral-200">
+                Nothing scheduled
+              </p>
+              <button
+                type="button"
+                onClick={() => setModalOpen(true)}
+                className="ui-pressable mt-4 inline-flex h-10 items-center gap-2 rounded-md bg-accent px-4 text-sm font-bold text-black"
+              >
+                <Plus className="h-4 w-4" />
+                Add
+              </button>
+            </div>
+          ) : (
+            <div className="mt-5 space-y-5">
+              {selectedClasses.length > 0 ? (
+                <AgendaGroup title="Classes">
+                  {selectedClasses.map((row) => (
+                    <AgendaItem
+                      key={row.id}
+                      kind="class"
+                      title={row.data.title}
+                      time={timeLabel(row.data.startTime, row.data.endTime)}
+                      location={row.data.location}
+                      onEdit={() => setEditTarget({ kind: "class", row })}
+                      onDelete={() => setDeleteTarget({ kind: "class", row })}
                     />
-                  </div>
-                ))}
-              </AgendaGroup>
-            ) : null}
-          </div>
-        )}
-          </section>
-        </>
-      ) : null}
+                  ))}
+                </AgendaGroup>
+              ) : null}
 
-      {view === "day" ? (
-        <DayScheduleView
-          date={selectedDate}
-          today={today}
-          items={buildScheduleItems(selectedDate, items, todos)}
-          loading={loading}
-          onAdd={() => setModalOpen(true)}
-          onEdit={setEditTarget}
-          onDelete={setDeleteTarget}
-          onToggleTodo={toggleTodo}
-        />
-      ) : null}
+              {selectedEvents.length > 0 ? (
+                <AgendaGroup title="Events">
+                  {selectedEvents.map((row) => (
+                    <AgendaItem
+                      key={row.id}
+                      kind="event"
+                      title={row.data.title}
+                      time={timeLabel(row.data.startTime, row.data.endTime)}
+                      location={row.data.location}
+                      externalSource={row.data.externalSource}
+                      externalUrl={row.data.externalUrl}
+                      onEdit={
+                        row.data.externalSource
+                          ? undefined
+                          : () => setEditTarget({ kind: "event", row })
+                      }
+                      onDelete={
+                        row.data.externalSource
+                          ? undefined
+                          : () => setDeleteTarget({ kind: "event", row })
+                      }
+                    />
+                  ))}
+                </AgendaGroup>
+              ) : null}
 
-      {view === "week" ? (
-        <WeekScheduleView
-          days={weekDays}
-          selectedDate={selectedDate}
-          today={today}
-          calendarItems={items}
-          todos={todos}
-          loading={loading}
-          onSelectDate={selectDate}
-          onAdd={() => setModalOpen(true)}
-          onEdit={setEditTarget}
-          onDelete={setDeleteTarget}
-          onToggleTodo={toggleTodo}
-        />
-      ) : null}
+              {selectedTodos.length > 0 ? (
+                <AgendaGroup title="Todos">
+                  {selectedTodos.map((row) => (
+                    <div key={row.id}>
+                      <div className="flex w-full items-center gap-3 rounded-md border border-border bg-neutral-950/50 p-3 text-left">
+                        <button
+                          type="button"
+                          data-testid={`calendar-todo-toggle-${row.data.title}`}
+                          aria-label={`Toggle ${row.data.title}`}
+                          aria-pressed={row.data.done}
+                          onClick={() => void toggleTodo(row)}
+                          disabled={togglingIds.has(row.id)}
+                          className={clsx(
+                            "ui-icon-pressable flex h-6 w-6 shrink-0 items-center justify-center rounded-full border",
+                            row.data.done
+                              ? "border-accent bg-accent text-black"
+                              : "border-neutral-600 text-transparent",
+                          )}
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                        </button>
+                        <span className="min-w-0 flex-1">
+                          <span
+                            className={clsx(
+                              "block truncate text-sm font-semibold text-neutral-100",
+                              row.data.done && "text-muted line-through",
+                            )}
+                          >
+                            {row.data.title}
+                          </span>
+                          <span className="text-xs text-muted">
+                            Due {selectedDate}
+                            {row.data.priority ? ` · ${row.data.priority}` : ""}
+                          </span>
+                        </span>
+                        <RowActions
+                          label={row.data.title}
+                          onEdit={() => setEditTarget({ kind: "todo", row })}
+                          onDelete={() => setDeleteTarget({ kind: "todo", row })}
+                        />
+                      </div>
+                      <TodoToggleError id={row.id} />
+                    </div>
+                  ))}
+                </AgendaGroup>
+              ) : null}
+            </div>
+          )}
+            </section>
+          </>
+        ) : null}
 
-      {view === "agenda" ? (
-        <AgendaView
-          days={agendaDays}
-          calendarItems={items}
-          todos={todos}
-          loading={loading}
-          onAdd={() => setModalOpen(true)}
-          onSelectDate={selectDate}
-          onEdit={setEditTarget}
-          onDelete={setDeleteTarget}
-          onToggleTodo={toggleTodo}
-        />
-      ) : null}
+        {view === "day" ? (
+          <DayScheduleView
+            date={selectedDate}
+            today={today}
+            items={buildScheduleItems(selectedDate, items, todos)}
+            loading={loading}
+            onAdd={() => setModalOpen(true)}
+            onEdit={setEditTarget}
+            onDelete={setDeleteTarget}
+            onToggleTodo={toggleTodo}
+          />
+        ) : null}
 
-      {modalOpen && uid ? (
-        <AddCalendarModal
-          uid={uid}
-          selectedDate={selectedDate}
-          onClose={() => setModalOpen(false)}
+        {view === "week" ? (
+          <WeekScheduleView
+            days={weekDays}
+            selectedDate={selectedDate}
+            today={today}
+            calendarItems={items}
+            todos={todos}
+            loading={loading}
+            onSelectDate={selectDate}
+            onAdd={() => setModalOpen(true)}
+            onEdit={setEditTarget}
+            onDelete={setDeleteTarget}
+            onToggleTodo={toggleTodo}
+          />
+        ) : null}
+
+        {view === "agenda" ? (
+          <AgendaView
+            days={agendaDays}
+            calendarItems={items}
+            todos={todos}
+            loading={loading}
+            onAdd={() => setModalOpen(true)}
+            onSelectDate={selectDate}
+            onEdit={setEditTarget}
+            onDelete={setDeleteTarget}
+            onToggleTodo={toggleTodo}
+          />
+        ) : null}
+
+        {modalOpen && uid ? (
+          <AddCalendarModal
+            uid={uid}
+            selectedDate={selectedDate}
+            onClose={() => setModalOpen(false)}
+          />
+        ) : null}
+        {editTarget && uid ? (
+          <AddCalendarModal
+            uid={uid}
+            selectedDate={selectedDate}
+            editTarget={editTarget}
+            onClose={() => setEditTarget(null)}
+          />
+        ) : null}
+        <ConfirmDialog
+          open={Boolean(deleteTarget)}
+          title={
+            deleteTarget ? `Delete ${deleteTarget.kind}?` : "Delete calendar item?"
+          }
+          description={
+            deleteTarget
+              ? `This will remove "${deleteTarget.row.data.title}" from your calendar.`
+              : undefined
+          }
+          confirmLabel="Delete"
+          tone="danger"
+          busy={deleting}
+          onConfirm={() => void confirmDelete()}
+          onCancel={() => {
+            if (!deleting) setDeleteTarget(null);
+          }}
         />
-      ) : null}
-      {editTarget && uid ? (
-        <AddCalendarModal
-          uid={uid}
-          selectedDate={selectedDate}
-          editTarget={editTarget}
-          onClose={() => setEditTarget(null)}
-        />
-      ) : null}
-      <ConfirmDialog
-        open={Boolean(deleteTarget)}
-        title={
-          deleteTarget ? `Delete ${deleteTarget.kind}?` : "Delete calendar item?"
-        }
-        description={
-          deleteTarget
-            ? `This will remove "${deleteTarget.row.data.title}" from your calendar.`
-            : undefined
-        }
-        confirmLabel="Delete"
-        tone="danger"
-        busy={deleting}
-        onConfirm={() => void confirmDelete()}
-        onCancel={() => {
-          if (!deleting) setDeleteTarget(null);
-        }}
-      />
-    </section>
+      </section>
+    </TodoToggleContext.Provider>
   );
 }
 
@@ -1487,23 +1538,28 @@ function SchedulePill({
   onEdit: (target: CalendarEditTarget) => void;
   onToggleTodo: (row: TodoRow) => Promise<void>;
 }) {
+  const { busy } = useContext(TodoToggleContext);
   return (
-    <button
-      type="button"
-      onClick={() =>
-        item.kind === "todo"
-          ? void onToggleTodo(item.row as TodoRow)
-          : editScheduleItem(item, onEdit)
-      }
-      className={clsx(
-        "ui-pressable flex h-6 w-full min-w-0 items-center gap-1 rounded px-1.5 text-left text-[11px] font-semibold",
-        item.kind === "class" && "bg-sky-500/20 text-sky-200",
-        item.kind === "event" && "bg-amber-500/20 text-amber-200",
-        item.kind === "todo" && "bg-emerald-500/20 text-emerald-200",
-      )}
-    >
-      <span className="min-w-0 truncate">{item.title}</span>
-    </button>
+    <div className="min-w-0">
+      <button
+        type="button"
+        disabled={item.kind === "todo" && busy.has(item.id)}
+        onClick={() =>
+          item.kind === "todo"
+            ? void onToggleTodo(item.row as TodoRow)
+            : editScheduleItem(item, onEdit)
+        }
+        className={clsx(
+          "ui-pressable flex h-6 w-full min-w-0 items-center gap-1 rounded px-1.5 text-left text-[11px] font-semibold",
+          item.kind === "class" && "bg-sky-500/20 text-sky-200",
+          item.kind === "event" && "bg-amber-500/20 text-amber-200",
+          item.kind === "todo" && "bg-emerald-500/20 text-emerald-200",
+        )}
+      >
+        <span className="min-w-0 truncate">{item.title}</span>
+      </button>
+      {item.kind === "todo" ? <TodoToggleError id={item.id} /> : null}
+    </div>
   );
 }
 
@@ -1518,33 +1574,38 @@ function ScheduleListItem({
   onDelete: (target: CalendarDeleteTarget) => void;
   onToggleTodo: (row: TodoRow) => Promise<void>;
 }) {
+  const { busy } = useContext(TodoToggleContext);
   if (item.kind === "todo") {
     const row = item.row as TodoRow;
     return (
-      <div className="flex w-full items-center gap-3 rounded-md border border-border bg-neutral-950/50 p-3 text-left">
-        <button
-          type="button"
-          aria-label={`Toggle ${row.data.title}`}
-          aria-pressed={row.data.done}
-          onClick={() => void onToggleTodo(row)}
-          className="ui-icon-pressable flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-neutral-600 text-transparent"
-        >
-          <Check className="h-3.5 w-3.5" />
-        </button>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-semibold text-neutral-100">
-            {row.data.title}
+      <div>
+        <div className="flex w-full items-center gap-3 rounded-md border border-border bg-neutral-950/50 p-3 text-left">
+          <button
+            type="button"
+            aria-label={`Toggle ${row.data.title}`}
+            aria-pressed={row.data.done}
+            onClick={() => void onToggleTodo(row)}
+            disabled={busy.has(row.id)}
+            className="ui-icon-pressable flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-neutral-600 text-transparent"
+          >
+            <Check className="h-3.5 w-3.5" />
+          </button>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-semibold text-neutral-100">
+              {row.data.title}
+            </span>
+            <span className="text-xs text-muted">
+              Due {item.date}
+              {row.data.priority ? ` · ${row.data.priority}` : ""}
+            </span>
           </span>
-          <span className="text-xs text-muted">
-            Due {item.date}
-            {row.data.priority ? ` · ${row.data.priority}` : ""}
-          </span>
-        </span>
-        <RowActions
-          label={row.data.title}
-          onEdit={() => onEdit({ kind: "todo", row })}
-          onDelete={() => onDelete({ kind: "todo", row })}
-        />
+          <RowActions
+            label={row.data.title}
+            onEdit={() => onEdit({ kind: "todo", row })}
+            onDelete={() => onDelete({ kind: "todo", row })}
+          />
+        </div>
+        <TodoToggleError id={row.id} />
       </div>
     );
   }

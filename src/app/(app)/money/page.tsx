@@ -61,6 +61,7 @@ import {
   convertMinorAmount,
   stageAccountBalanceChange,
 } from "@/lib/money/accountBalanceLedger";
+import { waitForWriteAcknowledgement } from "@/lib/db/writeAck";
 import { ensureDefaultCashWallet } from "@/lib/money/defaultCashWallet";
 import { isLegacySeededAccount } from "@/lib/money/legacyFinanceSeeds";
 import {
@@ -73,22 +74,7 @@ import {
   type TransferSelection,
 } from "@/lib/money/transfers";
 
-const WRITE_ACK_GUARD_MS = 1200;
 const TRANSACTION_LOAD_TIMEOUT_MS = 10_000;
-
-function waitForWriteAcknowledgement(
-  write: Promise<unknown>,
-): Promise<"saved" | "pending"> {
-  let timeoutId: number | undefined;
-  return Promise.race([
-    write.then(() => "saved" as const),
-    new Promise<"pending">((resolve) => {
-      timeoutId = window.setTimeout(() => resolve("pending"), WRITE_ACK_GUARD_MS);
-    }),
-  ]).finally(() => {
-    if (timeoutId !== undefined) window.clearTimeout(timeoutId);
-  });
-}
 
 function formatMoney(minor: number, currency: string, hideAmounts: boolean = false): string {
   return formatCurrencyAmount(minor / 100, currency, 2, hideAmounts);

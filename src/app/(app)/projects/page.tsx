@@ -1,7 +1,9 @@
 "use client";
 
 import {
+  createContext,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useState,
@@ -85,6 +87,8 @@ import {
   orderedColumns,
   sortProjectTodos,
 } from "@/lib/projects/kanban";
+import { setTodoDone } from "@/lib/todos/completion";
+import { useGuardedAction } from "@/lib/ui/useGuardedAction";
 import {
   GithubLogo,
   PlatformChip,
@@ -164,14 +168,6 @@ function newProjectDraft(): ProjectDraft {
   };
 }
 
-function addDaysIso(iso: string, delta: number): string {
-  const t = Date.parse(`${iso}T00:00:00Z`);
-  if (Number.isNaN(t)) return iso;
-  return new Date(t + delta * 24 * 60 * 60 * 1000)
-    .toISOString()
-    .slice(0, 10);
-}
-
 function formatDate(iso?: LocalDate): string | null {
   if (!iso) return null;
   const date = new Date(`${iso}T00:00:00Z`);
@@ -246,6 +242,13 @@ function statsFromRows(rows: TodoRow[]): ProjectStats {
   };
 }
 
+/** Which card is being completed, and which one last failed. */
+const CardToggleContext = createContext<{
+  busy: ReadonlySet<string>;
+  errorId: string | null;
+  error: string | null;
+}>({ busy: new Set(), errorId: null, error: null });
+
 export default function ProjectsPage() {
   const { uid } = useUserData();
   const { activeDate: today, hasActiveDay } = useActiveDay();
@@ -269,6 +272,12 @@ export default function ProjectsPage() {
   const [deleteTarget, setDeleteTarget] = useState<ProjectRow | null>(null);
   const [deletingProject, setDeletingProject] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [toggledCardId, setToggledCardId] = useState<string | null>(null);
+  const {
+    busy: togglingIds,
+    error: toggleError,
+    run: runToggle,
+  } = useGuardedAction("Couldn't update that card. Try again.");
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -666,50 +675,22 @@ export default function ProjectsPage() {
 
   const completeCard = useCallback(
     async (row: TodoRow) => {
-      if (!uid || !activeProject) return;
+      if (!uid || !activeProject || todos === null) return;
       if (!hasActiveDay) {
         setError("Start your day before completing project todos.");
         return;
       }
-      const doneColumn = completedColumnId(activeProject.data);
-      const next = !row.data.done;
-      const targetColumn = next ? doneColumn : defaultColumnId(activeProject.data);
-      const targetRows = todosByColumn.get(targetColumn) ?? [];
-      try {
-        await updateDoc(todoPath(uid, row.id), {
-          done: next,
-          completedAt: next ? serverTimestamp() : null,
-          projectColumnId: targetColumn,
-          projectCompletedColumnId: doneColumn,
-          projectOrder: nextProjectOrder(targetRows),
-          updatedAt: serverTimestamp(),
-        });
-        if (next && row.data.recurrence && row.data.recurrence !== "none") {
-          const baseDate = row.data.dueDate ?? today;
-          const delta = row.data.recurrence === "daily" ? 1 : 7;
-          const nextColumn =
-            row.data.projectColumnId ?? defaultColumnId(activeProject.data);
-          const payload: Record<string, unknown> = {
-            title: row.data.title,
-            done: false,
-            dueDate: addDaysIso(baseDate, delta),
-            recurrence: row.data.recurrence,
-            projectId: activeProject.id,
-            projectColumnId: nextColumn,
-            projectOrder: nextProjectOrder(todosByColumn.get(nextColumn) ?? []),
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          };
-          if (row.data.note) payload.note = row.data.note;
-          if (row.data.priority) payload.priority = row.data.priority;
-          await addDoc(todosPath(uid), payload as unknown as TodoDoc);
-        }
-        setError(null);
-      } catch (err) {
-        setError(writeError(err, "Failed to update card"));
-      }
+      setError(null);
+      setToggledCardId(row.id);
+      await runToggle(row.id, () =>
+        setTodoDone(
+          { uid, today, todos, projects: projects ?? [] },
+          row,
+          !row.data.done,
+        ),
+      );
     },
-    [activeProject, hasActiveDay, today, todosByColumn, uid],
+    [activeProject, hasActiveDay, projects, runToggle, today, todos, uid],
   );
 
   const moveCard = useCallback(
@@ -810,205 +791,251 @@ export default function ProjectsPage() {
   }
 
   return (
-    <section className="flex min-h-[calc(100dvh-8rem)] flex-col gap-3 md:h-full md:min-h-0 md:overflow-hidden">
-      <header className="sticky top-0 z-20 -mx-4 rounded-b-[22px] bg-neutral-950/95 px-4 pb-3 pt-[calc(env(safe-area-inset-top)+0.75rem)] shadow-[0_8px_24px_rgba(0,0,0,0.22)] backdrop-blur md:static md:mx-0 md:rounded-none md:bg-transparent md:p-0 md:shadow-none md:backdrop-blur-0">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight text-neutral-100 md:text-3xl">
-              Projects
-            </h1>
-            <p className="mt-1 text-sm text-muted">
-              Plan project todos on custom boards.
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            {activeProject ? (
+    <CardToggleContext.Provider
+      value={{ busy: togglingIds, errorId: toggledCardId, error: toggleError }}
+    >
+      <section className="flex min-h-[calc(100dvh-8rem)] flex-col gap-3 md:h-full md:min-h-0 md:overflow-hidden">
+        <header className="sticky top-0 z-20 -mx-4 rounded-b-[22px] bg-neutral-950/95 px-4 pb-3 pt-[calc(env(safe-area-inset-top)+0.75rem)] shadow-[0_8px_24px_rgba(0,0,0,0.22)] backdrop-blur md:static md:mx-0 md:rounded-none md:bg-transparent md:p-0 md:shadow-none md:backdrop-blur-0">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+            <div>
+              <h1 className="text-2xl font-semibold tracking-tight text-neutral-100 md:text-3xl">
+                Projects
+              </h1>
+              <p className="mt-1 text-sm text-muted">
+                Plan project todos on custom boards.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              {activeProject ? (
+                <button
+                  type="button"
+                  onClick={() => setActiveProjectId("")}
+                  aria-label="Back to all projects"
+                  className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-border px-3 text-sm font-semibold text-neutral-200 hover:bg-neutral-900 md:rounded-md"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                  All projects
+                </button>
+              ) : null}
               <button
                 type="button"
-                onClick={() => setActiveProjectId("")}
-                aria-label="Back to all projects"
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-border px-3 text-sm font-semibold text-neutral-200 hover:bg-neutral-900 md:rounded-md"
+                onClick={() => {
+                  setProjectDraft(newProjectDraft());
+                  setCreateError(null);
+                  setCreateOpen(true);
+                }}
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-accent px-3 text-sm font-semibold text-black hover:bg-accent/90 md:rounded-md"
               >
-                <ChevronLeft className="h-4 w-4" />
-                All projects
+                <Plus className="h-4 w-4" />
+                Create
               </button>
-            ) : null}
-            <button
-              type="button"
-              onClick={() => {
-                setProjectDraft(newProjectDraft());
-                setCreateError(null);
-                setCreateOpen(true);
-              }}
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-accent px-3 text-sm font-semibold text-black hover:bg-accent/90 md:rounded-md"
-            >
-              <Plus className="h-4 w-4" />
-              Create
-            </button>
+            </div>
           </div>
-        </div>
-      </header>
+        </header>
 
-      {error ? (
-        <div className="rounded-2xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-200 md:rounded-md">
-          {error}
-        </div>
-      ) : null}
+        {error ? (
+          <div className="rounded-2xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-200 md:rounded-md">
+            {error}
+          </div>
+        ) : null}
 
-      {activeProject ? (
-        <>
-          <div className="min-h-0 flex-1 md:h-full">
-              <main className="flex min-h-0 min-w-0 flex-col gap-3 md:h-full">
-                <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
-                <div className="rounded-2xl border border-border/80 bg-panel/85 p-3 shadow-[0_6px_18px_rgba(0,0,0,0.16)] md:rounded-lg md:shadow-none">
-                  <div className="grid gap-2 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
-                    <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
-                      <div className="flex min-w-0 flex-1 items-center gap-2">
-                        <KanbanSquare className="h-5 w-5 shrink-0 text-accent" />
-                        <input
-                          value={editingProjectName}
-                          onChange={(event) => setEditingProjectName(event.target.value)}
-                          onBlur={() => void saveProjectName()}
-                          className="h-9 min-w-0 flex-1 rounded-xl border border-transparent bg-transparent px-2 text-lg font-semibold text-neutral-100 focus:border-border focus:bg-neutral-950 focus:outline-none md:rounded-md"
+        {activeProject ? (
+          <>
+            <div className="min-h-0 flex-1 md:h-full">
+                <main className="flex min-h-0 min-w-0 flex-col gap-3 md:h-full">
+                  <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
+                  <div className="rounded-2xl border border-border/80 bg-panel/85 p-3 shadow-[0_6px_18px_rgba(0,0,0,0.16)] md:rounded-lg md:shadow-none">
+                    <div className="grid gap-2 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
+                      <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
+                        <div className="flex min-w-0 flex-1 items-center gap-2">
+                          <KanbanSquare className="h-5 w-5 shrink-0 text-accent" />
+                          <input
+                            value={editingProjectName}
+                            onChange={(event) => setEditingProjectName(event.target.value)}
+                            onBlur={() => void saveProjectName()}
+                            className="h-9 min-w-0 flex-1 rounded-xl border border-transparent bg-transparent px-2 text-lg font-semibold text-neutral-100 focus:border-border focus:bg-neutral-950 focus:outline-none md:rounded-md"
+                          />
+                        </div>
+                        <select
+                          value={normalizedProjectType(activeProject.data)}
+                          onChange={(event) =>
+                            void saveProjectType(event.target.value as ProjectType)
+                          }
+                          className="h-9 rounded-xl border border-border bg-neutral-950 px-3 text-sm font-semibold text-neutral-200 focus:border-accent focus:outline-none md:rounded-md"
+                          aria-label="Project type"
+                        >
+                          <option value="dev">Dev project</option>
+                          <option value="content">Content creation</option>
+                        </select>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <form onSubmit={addColumn} className="flex min-w-0 flex-1 items-center gap-2 md:flex-none">
+                          <input
+                            value={newColumnName}
+                            onChange={(event) => setNewColumnName(event.target.value)}
+                            placeholder="New column"
+                            className="h-9 min-w-0 rounded-xl border border-border bg-neutral-950 px-3 text-sm text-neutral-100 placeholder:text-muted focus:border-accent focus:outline-none md:rounded-md"
+                          />
+                          <button
+                            type="submit"
+                            disabled={!newColumnName.trim()}
+                            className="h-9 rounded-xl border border-border px-3 text-sm font-semibold text-neutral-200 hover:bg-neutral-900 disabled:opacity-50 md:rounded-md"
+                          >
+                            Add
+                          </button>
+                        </form>
+                        <ProjectActionsMenu
+                          archived={activeProject.data.archived}
+                          onArchive={() => setArchiveTarget(activeProject)}
+                          onDelete={() => setDeleteTarget(activeProject)}
                         />
                       </div>
-                      <select
-                        value={normalizedProjectType(activeProject.data)}
-                        onChange={(event) =>
-                          void saveProjectType(event.target.value as ProjectType)
-                        }
-                        className="h-9 rounded-xl border border-border bg-neutral-950 px-3 text-sm font-semibold text-neutral-200 focus:border-accent focus:outline-none md:rounded-md"
-                        aria-label="Project type"
-                      >
-                        <option value="dev">Dev project</option>
-                        <option value="content">Content creation</option>
-                      </select>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <form onSubmit={addColumn} className="flex min-w-0 flex-1 items-center gap-2 md:flex-none">
-                        <input
-                          value={newColumnName}
-                          onChange={(event) => setNewColumnName(event.target.value)}
-                          placeholder="New column"
-                          className="h-9 min-w-0 rounded-xl border border-border bg-neutral-950 px-3 text-sm text-neutral-100 placeholder:text-muted focus:border-accent focus:outline-none md:rounded-md"
-                        />
-                        <button
-                          type="submit"
-                          disabled={!newColumnName.trim()}
-                          className="h-9 rounded-xl border border-border px-3 text-sm font-semibold text-neutral-200 hover:bg-neutral-900 disabled:opacity-50 md:rounded-md"
-                        >
-                          Add
-                        </button>
-                      </form>
-                      <ProjectActionsMenu
-                        archived={activeProject.data.archived}
-                        onArchive={() => setArchiveTarget(activeProject)}
-                        onDelete={() => setDeleteTarget(activeProject)}
-                      />
                     </div>
                   </div>
-                </div>
 
-                <ProjectDetailSummary
-                  project={activeProject}
-                  stats={activeProjectStats}
-                  milestone={nextMilestoneFromRows(projectTodos)}
-                />
+                  <ProjectDetailSummary
+                    project={activeProject}
+                    stats={activeProjectStats}
+                    milestone={nextMilestoneFromRows(projectTodos)}
+                  />
 
-                <form
-                  onSubmit={addCard}
-                  className="rounded-2xl border border-border/80 bg-panel/85 p-3 shadow-[0_6px_18px_rgba(0,0,0,0.16)] md:rounded-lg md:shadow-none"
-                >
-                  <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
-                    <input
-                      value={cardDraft.title}
-                      onChange={(event) =>
-                        setCardDraft((draft) => ({ ...draft, title: event.target.value }))
-                      }
-                      placeholder="Add card"
-                      className="h-10 rounded-xl border border-border bg-neutral-950 px-3 text-sm text-neutral-100 placeholder:text-muted focus:border-accent focus:outline-none md:rounded-md"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setCardDetailsOpen((open) => !open)}
-                      aria-expanded={cardDetailsOpen}
-                      className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-border px-3 text-sm font-semibold text-neutral-200 hover:bg-neutral-900 md:rounded-md"
-                    >
-                      <SlidersHorizontal className="h-4 w-4" />
-                      Details
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={!cardDraft.title.trim()}
-                      className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-accent px-4 text-sm font-semibold text-black disabled:cursor-not-allowed disabled:opacity-50 md:rounded-md"
-                    >
-                      <Plus className="h-4 w-4" />
-                      Add
-                    </button>
-                  </div>
-                  {cardDetailsOpen ? (
-                    <div className="mt-2 grid gap-2 md:grid-cols-[minmax(0,1fr)_9rem_9rem_9rem]">
+                  <form
+                    onSubmit={addCard}
+                    className="rounded-2xl border border-border/80 bg-panel/85 p-3 shadow-[0_6px_18px_rgba(0,0,0,0.16)] md:rounded-lg md:shadow-none"
+                  >
+                    <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
                       <input
-                        value={cardDraft.note}
+                        value={cardDraft.title}
                         onChange={(event) =>
-                          setCardDraft((draft) => ({ ...draft, note: event.target.value }))
+                          setCardDraft((draft) => ({ ...draft, title: event.target.value }))
                         }
-                        placeholder="Note"
+                        placeholder="Add card"
                         className="h-10 rounded-xl border border-border bg-neutral-950 px-3 text-sm text-neutral-100 placeholder:text-muted focus:border-accent focus:outline-none md:rounded-md"
                       />
-                      <input
-                        type="date"
-                        value={cardDraft.dueDate}
-                        onChange={(event) =>
-                          setCardDraft((draft) => ({ ...draft, dueDate: event.target.value }))
-                        }
-                        className="h-10 rounded-xl border border-border bg-neutral-950 px-3 text-sm text-neutral-100 focus:border-accent focus:outline-none md:rounded-md"
-                        aria-label="Due date"
-                      />
-                      <select
-                        value={cardDraft.priority}
-                        onChange={(event) =>
-                          setCardDraft((draft) => ({
-                            ...draft,
-                            priority: event.target.value as TodoPriority | "none",
-                          }))
-                        }
-                        className="h-10 rounded-xl border border-border bg-neutral-950 px-3 text-sm text-neutral-100 focus:border-accent focus:outline-none md:rounded-md"
-                        aria-label="Priority"
+                      <button
+                        type="button"
+                        onClick={() => setCardDetailsOpen((open) => !open)}
+                        aria-expanded={cardDetailsOpen}
+                        className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-border px-3 text-sm font-semibold text-neutral-200 hover:bg-neutral-900 md:rounded-md"
                       >
-                        <option value="none">Priority</option>
-                        <option value="low">Low</option>
-                        <option value="medium">Medium</option>
-                        <option value="high">High</option>
-                      </select>
-                      <select
-                        value={cardDraft.recurrence}
-                        onChange={(event) =>
-                          setCardDraft((draft) => ({
-                            ...draft,
-                            recurrence: event.target.value as TodoRecurrence,
-                          }))
-                        }
-                        className="h-10 rounded-xl border border-border bg-neutral-950 px-3 text-sm text-neutral-100 focus:border-accent focus:outline-none md:rounded-md"
-                        aria-label="Recurrence"
+                        <SlidersHorizontal className="h-4 w-4" />
+                        Details
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={!cardDraft.title.trim()}
+                        className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-accent px-4 text-sm font-semibold text-black disabled:cursor-not-allowed disabled:opacity-50 md:rounded-md"
                       >
-                        <option value="none">Repeat</option>
-                        <option value="daily">Daily</option>
-                        <option value="weekly">Weekly</option>
-                      </select>
+                        <Plus className="h-4 w-4" />
+                        Add
+                      </button>
                     </div>
-                  ) : null}
-                </form>
+                    {cardDetailsOpen ? (
+                      <div className="mt-2 grid gap-2 md:grid-cols-[minmax(0,1fr)_9rem_9rem_9rem]">
+                        <input
+                          value={cardDraft.note}
+                          onChange={(event) =>
+                            setCardDraft((draft) => ({ ...draft, note: event.target.value }))
+                          }
+                          placeholder="Note"
+                          className="h-10 rounded-xl border border-border bg-neutral-950 px-3 text-sm text-neutral-100 placeholder:text-muted focus:border-accent focus:outline-none md:rounded-md"
+                        />
+                        <input
+                          type="date"
+                          value={cardDraft.dueDate}
+                          onChange={(event) =>
+                            setCardDraft((draft) => ({ ...draft, dueDate: event.target.value }))
+                          }
+                          className="h-10 rounded-xl border border-border bg-neutral-950 px-3 text-sm text-neutral-100 focus:border-accent focus:outline-none md:rounded-md"
+                          aria-label="Due date"
+                        />
+                        <select
+                          value={cardDraft.priority}
+                          onChange={(event) =>
+                            setCardDraft((draft) => ({
+                              ...draft,
+                              priority: event.target.value as TodoPriority | "none",
+                            }))
+                          }
+                          className="h-10 rounded-xl border border-border bg-neutral-950 px-3 text-sm text-neutral-100 focus:border-accent focus:outline-none md:rounded-md"
+                          aria-label="Priority"
+                        >
+                          <option value="none">Priority</option>
+                          <option value="low">Low</option>
+                          <option value="medium">Medium</option>
+                          <option value="high">High</option>
+                        </select>
+                        <select
+                          value={cardDraft.recurrence}
+                          onChange={(event) =>
+                            setCardDraft((draft) => ({
+                              ...draft,
+                              recurrence: event.target.value as TodoRecurrence,
+                            }))
+                          }
+                          className="h-10 rounded-xl border border-border bg-neutral-950 px-3 text-sm text-neutral-100 focus:border-accent focus:outline-none md:rounded-md"
+                          aria-label="Recurrence"
+                        >
+                          <option value="none">Repeat</option>
+                          <option value="daily">Daily</option>
+                          <option value="weekly">Weekly</option>
+                        </select>
+                      </div>
+                    ) : null}
+                  </form>
 
-                <ColumnTabs
-                  columns={activeColumns}
-                  activeColumnId={activeColumnId}
-                  todosByColumn={todosByColumn}
-                  onSelect={setActiveColumnId}
-                />
+                  <ColumnTabs
+                    columns={activeColumns}
+                    activeColumnId={activeColumnId}
+                    todosByColumn={todosByColumn}
+                    onSelect={setActiveColumnId}
+                  />
 
-                <div className="hidden min-h-0 flex-1 md:block">
-                  <div className="min-h-0 min-w-0 md:h-full">
+                  <div className="hidden min-h-0 flex-1 md:block">
+                    <div className="min-h-0 min-w-0 md:h-full">
+                      <DndContext
+                        sensors={sensors}
+                        collisionDetection={closestCorners}
+                        onDragStart={handleDragStart}
+                        onDragEnd={handleDragEnd}
+                        onDragCancel={() => setDraggingCardId(null)}
+                      >
+                        <div className="flex h-full gap-3 overflow-x-auto pb-2">
+                          {activeColumns.map((column, index) => (
+                            <KanbanColumn
+                              key={column.id}
+                              column={column}
+                              index={index}
+                              totalColumns={activeColumns.length}
+                              rows={todosByColumn.get(column.id) ?? []}
+                              editingColumnId={editingColumnId}
+                              editingColumnName={editingColumnName}
+                              hasActiveDay={hasActiveDay}
+                              columns={activeColumns}
+                              onEditColumn={(id, name) => {
+                                setEditingColumnId(id);
+                                setEditingColumnName(name);
+                              }}
+                              onColumnNameChange={setEditingColumnName}
+                              onSaveColumn={() => void saveColumnName(column.id)}
+                              onCancelColumn={() => setEditingColumnId(null)}
+                              onRemoveColumn={() => void removeColumn(column.id)}
+                              onMoveColumn={(delta) => void moveColumn(column.id, delta)}
+                              onComplete={completeCard}
+                              onEdit={setEditingCard}
+                              onDelete={deleteCard}
+                              onMove={moveCard}
+                            />
+                          ))}
+                        </div>
+                        <DragOverlay>
+                          {draggingCard ? <KanbanCardPreview row={draggingCard} /> : null}
+                        </DragOverlay>
+                      </DndContext>
+                    </div>
+                  </div>
+
+                  <div className="md:hidden">
                     <DndContext
                       sensors={sensors}
                       collisionDetection={closestCorners}
@@ -1016,8 +1043,9 @@ export default function ProjectsPage() {
                       onDragEnd={handleDragEnd}
                       onDragCancel={() => setDraggingCardId(null)}
                     >
-                      <div className="flex h-full gap-3 overflow-x-auto pb-2">
-                        {activeColumns.map((column, index) => (
+                      {activeColumns
+                        .filter((column) => column.id === activeColumnId)
+                        .map((column, index) => (
                           <KanbanColumn
                             key={column.id}
                             column={column}
@@ -1028,6 +1056,7 @@ export default function ProjectsPage() {
                             editingColumnName={editingColumnName}
                             hasActiveDay={hasActiveDay}
                             columns={activeColumns}
+                            mobile
                             onEditColumn={(id, name) => {
                               setEditingColumnId(id);
                               setEditingColumnName(name);
@@ -1043,129 +1072,85 @@ export default function ProjectsPage() {
                             onMove={moveCard}
                           />
                         ))}
-                      </div>
                       <DragOverlay>
                         {draggingCard ? <KanbanCardPreview row={draggingCard} /> : null}
                       </DragOverlay>
                     </DndContext>
                   </div>
-                </div>
+                  </div>
+                </main>
+            </div>
+          </>
+        ) : (
+          <ProjectsOverview
+            projects={visibleProjects}
+            todos={todos ?? []}
+            projectStats={projectStats}
+            onOpenProject={setActiveProjectId}
+          />
+        )}
 
-                <div className="md:hidden">
-                  <DndContext
-                    sensors={sensors}
-                    collisionDetection={closestCorners}
-                    onDragStart={handleDragStart}
-                    onDragEnd={handleDragEnd}
-                    onDragCancel={() => setDraggingCardId(null)}
-                  >
-                    {activeColumns
-                      .filter((column) => column.id === activeColumnId)
-                      .map((column, index) => (
-                        <KanbanColumn
-                          key={column.id}
-                          column={column}
-                          index={index}
-                          totalColumns={activeColumns.length}
-                          rows={todosByColumn.get(column.id) ?? []}
-                          editingColumnId={editingColumnId}
-                          editingColumnName={editingColumnName}
-                          hasActiveDay={hasActiveDay}
-                          columns={activeColumns}
-                          mobile
-                          onEditColumn={(id, name) => {
-                            setEditingColumnId(id);
-                            setEditingColumnName(name);
-                          }}
-                          onColumnNameChange={setEditingColumnName}
-                          onSaveColumn={() => void saveColumnName(column.id)}
-                          onCancelColumn={() => setEditingColumnId(null)}
-                          onRemoveColumn={() => void removeColumn(column.id)}
-                          onMoveColumn={(delta) => void moveColumn(column.id, delta)}
-                          onComplete={completeCard}
-                          onEdit={setEditingCard}
-                          onDelete={deleteCard}
-                          onMove={moveCard}
-                        />
-                      ))}
-                    <DragOverlay>
-                      {draggingCard ? <KanbanCardPreview row={draggingCard} /> : null}
-                    </DragOverlay>
-                  </DndContext>
-                </div>
-                </div>
-              </main>
-          </div>
-        </>
-      ) : (
-        <ProjectsOverview
-          projects={visibleProjects}
-          todos={todos ?? []}
-          projectStats={projectStats}
-          onOpenProject={setActiveProjectId}
+        {createOpen ? (
+          <CreateProjectModal
+            draft={projectDraft}
+            error={createError}
+            saving={creatingProject}
+            onChange={setProjectDraft}
+            onClose={() => {
+              if (creatingProject) return;
+              setCreateOpen(false);
+              setCreateError(null);
+            }}
+            onCreate={() => void createProject()}
+          />
+        ) : null}
+
+        {editingCard ? (
+          <CardEditor
+            row={editingCard}
+            onClose={() => setEditingCard(null)}
+            onSave={(draft) => saveCard(editingCard, draft)}
+          />
+        ) : null}
+
+        <ConfirmDialog
+          open={Boolean(archiveTarget)}
+          title="Archive project?"
+          description={
+            archiveTarget
+              ? `"${archiveTarget.data.name}" will leave the active project list but its todos stay saved.`
+              : undefined
+          }
+          confirmLabel="Archive"
+          onConfirm={() => void archiveProject()}
+          onCancel={() => setArchiveTarget(null)}
         />
-      )}
 
-      {createOpen ? (
-        <CreateProjectModal
-          draft={projectDraft}
-          error={createError}
-          saving={creatingProject}
-          onChange={setProjectDraft}
-          onClose={() => {
-            if (creatingProject) return;
-            setCreateOpen(false);
-            setCreateError(null);
+        <ConfirmDialog
+          open={Boolean(deleteTarget)}
+          title="Delete project?"
+          confirmLabel="Delete project"
+          tone="danger"
+          busy={deletingProject}
+          onConfirm={() => void deleteProject()}
+          onCancel={() => {
+            if (!deletingProject) setDeleteTarget(null);
           }}
-          onCreate={() => void createProject()}
-        />
-      ) : null}
-
-      {editingCard ? (
-        <CardEditor
-          row={editingCard}
-          onClose={() => setEditingCard(null)}
-          onSave={(draft) => saveCard(editingCard, draft)}
-        />
-      ) : null}
-
-      <ConfirmDialog
-        open={Boolean(archiveTarget)}
-        title="Archive project?"
-        description={
-          archiveTarget
-            ? `"${archiveTarget.data.name}" will leave the active project list but its todos stay saved.`
-            : undefined
-        }
-        confirmLabel="Archive"
-        onConfirm={() => void archiveProject()}
-        onCancel={() => setArchiveTarget(null)}
-      />
-
-      <ConfirmDialog
-        open={Boolean(deleteTarget)}
-        title="Delete project?"
-        confirmLabel="Delete project"
-        tone="danger"
-        busy={deletingProject}
-        onConfirm={() => void deleteProject()}
-        onCancel={() => {
-          if (!deletingProject) setDeleteTarget(null);
-        }}
-      >
-        <div className="space-y-2 text-xs leading-relaxed text-muted">
-          <p>
-            {deleteTarget
-              ? `"${deleteTarget.data.name}" will be permanently removed.`
-              : "This project will be permanently removed."}
-          </p>
-          <p>
-            Existing cards are kept in Todos and detached from this board, so
-            task history is not deleted.
-          </p>
-        </div>
-      </ConfirmDialog>
-    </section>
+        >
+          <div className="space-y-2 text-xs leading-relaxed text-muted">
+            <p>
+              {deleteTarget
+                ? `"${deleteTarget.data.name}" will be permanently removed.`
+                : "This project will be permanently removed."}
+            </p>
+            <p>
+              Existing cards are kept in Todos and detached from this board, so
+              task history is not deleted.
+            </p>
+          </div>
+        </ConfirmDialog>
+      </section>
+    </CardToggleContext.Provider>
   );
 }
 
@@ -2154,6 +2139,8 @@ function KanbanCard({
       data: { columnId: row.data.projectColumnId },
     });
   const due = formatDate(row.data.dueDate);
+  const toggle = useContext(CardToggleContext);
+  const toggleError = toggle.errorId === row.id ? toggle.error : null;
   return (
     <article
       ref={setNodeRef}
@@ -2177,8 +2164,8 @@ function KanbanCard({
           type="button"
           onPointerDown={(event) => event.stopPropagation()}
           onClick={() => void onComplete(row)}
-          disabled={!hasActiveDay}
-          aria-label={row.data.done ? "Mark card open" : "Complete card"}
+          disabled={!hasActiveDay || toggle.busy.has(row.id)}
+          aria-label={`${row.data.done ? "Reopen" : "Complete"} ${row.data.title}`}
           className="mt-0.5 shrink-0"
         >
           {row.data.done ? (
@@ -2196,6 +2183,11 @@ function KanbanCard({
           >
             {row.data.title}
           </h3>
+          {toggleError ? (
+            <p role="alert" className="mt-1 text-xs text-red-300">
+              {toggleError}
+            </p>
+          ) : null}
           {row.data.note ? (
             <p className="mt-1 line-clamp-2 text-xs leading-5 text-muted">
               {row.data.note}

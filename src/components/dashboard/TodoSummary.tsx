@@ -3,12 +3,9 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  limit,
   onSnapshot,
   orderBy,
   query,
-  serverTimestamp,
-  updateDoc,
 } from "firebase/firestore";
 import {
   ArrowRight,
@@ -17,54 +14,68 @@ import {
   ListTodo,
 } from "lucide-react";
 
-import { todoPath, todosPath } from "@/lib/db/paths";
-import type { TodoDoc } from "@/lib/db/types";
+import { useActiveDay } from "@/lib/day/ActiveDayProvider";
+import { projectsPath, todosPath } from "@/lib/db/paths";
+import {
+  setTodoDone,
+  type ProjectRow,
+  type TodoRow as Row,
+} from "@/lib/todos/completion";
+import { useGuardedAction } from "@/lib/ui/useGuardedAction";
 import Skeleton from "@/components/ui/Skeleton";
 
 export interface TodoSummaryProps {
   uid: string;
 }
 
-type Row = { id: string; data: TodoDoc };
-
 /** Top 3 open todos. Single tap toggles done; full list lives at /todos. */
 export default function TodoSummary({ uid }: TodoSummaryProps) {
-  const [rows, setRows] = useState<Row[] | null>(null);
+  const { activeDate: today } = useActiveDay();
+  const [todos, setTodos] = useState<Row[] | null>(null);
+  const [projects, setProjects] = useState<ProjectRow[] | null>(null);
+  const [projectsFailed, setProjectsFailed] = useState(false);
+  const { busy, error, run } = useGuardedAction(
+    "Couldn't update that todo. Try again.",
+  );
 
   useEffect(() => {
     if (!uid) return;
-    // Fetch a small window of recent todos and filter `done` in memory.
-    // Avoids requiring a Firestore composite index on (done, createdAt).
-    const q = query(
-      todosPath(uid),
-      orderBy("createdAt", "desc"),
-      limit(20),
+    // The full list, so completing a repeating todo can see an existing next
+    // occurrence. The rows shown are picked from it below.
+    const unsubTodos = onSnapshot(
+      query(todosPath(uid), orderBy("createdAt", "desc")),
+      (snap) => setTodos(snap.docs.map((d) => ({ id: d.id, data: d.data() }))),
+      () => setTodos([]),
     );
-    const unsub = onSnapshot(
-      q,
+    const unsubProjects = onSnapshot(
+      query(projectsPath(uid)),
       (snap) => {
-        const all = snap.docs.map((d) => ({ id: d.id, data: d.data() }));
-        const open = all.filter((r) => !r.data.done).slice(0, 3);
-        setRows(open);
+        setProjects(snap.docs.map((d) => ({ id: d.id, data: d.data() })));
+        setProjectsFailed(false);
       },
-      () => setRows([]),
+      // Stay unloaded: a project todo completed blind would miss its column.
+      () => setProjectsFailed(true),
     );
-    return () => unsub();
+    return () => {
+      unsubTodos();
+      unsubProjects();
+    };
   }, [uid]);
 
+  // Open rows among the 20 most recent todos.
+  const rows = useMemo(
+    () => todos?.slice(0, 20).filter((r) => !r.data.done).slice(0, 3) ?? null,
+    [todos],
+  );
+
   const toggle = useCallback(
-    async (row: Row) => {
-      try {
-        await updateDoc(todoPath(uid, row.id), {
-          done: true,
-          completedAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      } catch {
-        /* swallow — full /todos handles error states */
-      }
+    (row: Row) => {
+      if (todos === null || (row.data.projectId && projects === null)) return;
+      void run(row.id, () =>
+        setTodoDone({ uid, today, todos, projects: projects ?? [] }, row, true),
+      );
     },
-    [uid],
+    [uid, today, todos, projects, run],
   );
 
   const content = useMemo(() => {
@@ -99,6 +110,9 @@ export default function TodoSummary({ uid }: TodoSummaryProps) {
             <button
               type="button"
               onClick={() => toggle(row)}
+              disabled={
+                busy.has(row.id) || Boolean(row.data.projectId && projects === null)
+              }
               aria-label="Mark as done"
               className="shrink-0"
             >
@@ -115,7 +129,7 @@ export default function TodoSummary({ uid }: TodoSummaryProps) {
         ))}
       </ul>
     );
-  }, [rows, toggle]);
+  }, [rows, toggle, busy, projects]);
 
   return (
     <section
@@ -140,6 +154,17 @@ export default function TodoSummary({ uid }: TodoSummaryProps) {
         </Link>
       </div>
       {content}
+      {projectsFailed ? (
+        <p role="alert" className="mt-2 text-xs text-red-300">
+          Couldn&apos;t load your projects, so project todos can&apos;t be completed.
+          Reload the page to try again.
+        </p>
+      ) : null}
+      {error ? (
+        <p role="alert" className="mt-2 text-xs text-red-300">
+          {error}
+        </p>
+      ) : null}
     </section>
   );
 }

@@ -36,28 +36,28 @@ import {
 import { useUserData } from "@/lib/data/UserDataProvider";
 import { useActiveDay } from "@/lib/day/ActiveDayProvider";
 import { projectsPath, todoPath, todosPath } from "@/lib/db/paths";
-import type { ProjectDoc, TodoDoc, TodoRecurrence } from "@/lib/db/types";
+import type { TodoDoc, TodoRecurrence } from "@/lib/db/types";
+import { setTodoDone, type ProjectRow } from "@/lib/todos/completion";
+import { useGuardedAction } from "@/lib/ui/useGuardedAction";
 import Skeleton from "@/components/ui/Skeleton";
 import StartDayPrompt from "@/components/day/StartDayPrompt";
 
 type Row = { id: string; data: TodoDoc };
-type ProjectRow = { id: string; data: ProjectDoc };
-
-function addDaysIso(iso: string, delta: number): string {
-  const t = Date.parse(`${iso}T00:00:00Z`);
-  if (Number.isNaN(t)) return iso;
-  return new Date(t + delta * 24 * 60 * 60 * 1000)
-    .toISOString()
-    .slice(0, 10);
-}
 
 export default function TodosTab() {
   const { uid } = useUserData();
   const { activeDate: today, hasActiveDay } = useActiveDay();
 
   const [rows, setRows] = useState<Row[] | null>(null);
-  const [projects, setProjects] = useState<ProjectRow[]>([]);
+  /** Null until loaded, so a project todo is never completed without its board. */
+  const [projects, setProjects] = useState<ProjectRow[] | null>(null);
+  const [projectsFailed, setProjectsFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const {
+    busy: togglingIds,
+    error: toggleError,
+    run: runToggle,
+  } = useGuardedAction("Couldn't update that todo. Try again.");
 
   const [title, setTitle] = useState("");
   const [dueDate, setDueDate] = useState<string>("");
@@ -85,15 +85,16 @@ export default function TodosTab() {
       query(projectsPath(uid), orderBy("createdAt", "desc")),
       (snap) => {
         setProjects(snap.docs.map((d) => ({ id: d.id, data: d.data() })));
+        setProjectsFailed(false);
       },
-      () => setProjects([]),
+      () => setProjectsFailed(true),
     );
     return () => unsub();
   }, [uid]);
 
   const projectNames = useMemo(() => {
     const names = new Map<string, string>();
-    for (const project of projects) names.set(project.id, project.data.name);
+    for (const project of projects ?? []) names.set(project.id, project.data.name);
     return names;
   }, [projects]);
 
@@ -150,36 +151,28 @@ export default function TodosTab() {
   );
 
   const toggle = useCallback(
-    async (row: Row) => {
-      if (!uid) return;
+    (row: Row) => {
+      if (!uid || rows === null) return;
       if (!hasActiveDay) {
         setError("Start your day before completing todos.");
         return;
       }
-      try {
-        const next = !row.data.done;
-        await updateDoc(todoPath(uid, row.id), {
-          done: next,
-          completedAt: next ? serverTimestamp() : null,
-          updatedAt: serverTimestamp(),
-        });
-        if (next && row.data.recurrence && row.data.recurrence !== "none") {
-          const baseDate = row.data.dueDate ?? today;
-          const delta = row.data.recurrence === "daily" ? 1 : 7;
-          await addDoc(todosPath(uid), {
-            title: row.data.title,
-            done: false,
-            dueDate: addDaysIso(baseDate, delta),
-            recurrence: row.data.recurrence,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          } as unknown as TodoDoc);
+      if (row.data.projectId && projects === null) {
+        if (!projectsFailed) {
+          setError("Projects are still loading. Try again in a moment.");
         }
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to update");
+        return;
       }
+      setError(null);
+      void runToggle(row.id, () =>
+        setTodoDone(
+          { uid, today, todos: rows, projects: projects ?? [] },
+          row,
+          !row.data.done,
+        ),
+      );
     },
-    [uid, today, hasActiveDay],
+    [uid, today, hasActiveDay, rows, projects, projectsFailed, runToggle],
   );
 
   const remove = useCallback(
@@ -273,13 +266,19 @@ export default function TodosTab() {
 
       {!hasActiveDay ? <StartDayPrompt scope="today's todo tracking" /> : null}
 
-      {error ? (
+      {projectsFailed ? (
+        <p role="alert" className="text-sm text-rose-300">
+          Projects couldn&apos;t load, so project todos can&apos;t be completed. Reload the
+          page to try again.
+        </p>
+      ) : null}
+      {error || toggleError ? (
         <div
           role="alert"
           aria-live="polite"
           className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-300"
         >
-          {error}
+          {error ?? toggleError}
         </div>
       ) : null}
 
@@ -307,6 +306,7 @@ export default function TodosTab() {
             today={today}
             hasActiveDay={hasActiveDay}
             projectNames={projectNames}
+            togglingIds={togglingIds}
             onToggle={toggle}
             onRemove={remove}
             onSave={saveEdit}
@@ -318,6 +318,7 @@ export default function TodosTab() {
             today={today}
             hasActiveDay={hasActiveDay}
             projectNames={projectNames}
+            togglingIds={togglingIds}
             onToggle={toggle}
             onRemove={remove}
             onSave={saveEdit}
@@ -328,6 +329,7 @@ export default function TodosTab() {
             today={today}
             hasActiveDay={hasActiveDay}
             projectNames={projectNames}
+            togglingIds={togglingIds}
             onToggle={toggle}
             onRemove={remove}
             onSave={saveEdit}
@@ -338,6 +340,7 @@ export default function TodosTab() {
             today={today}
             hasActiveDay={hasActiveDay}
             projectNames={projectNames}
+            togglingIds={togglingIds}
             onToggle={toggle}
             onRemove={remove}
             onSave={saveEdit}
@@ -350,6 +353,7 @@ export default function TodosTab() {
                 today={today}
                 hasActiveDay={hasActiveDay}
                 projectNames={projectNames}
+                togglingIds={togglingIds}
                 onToggle={toggle}
                 onRemove={remove}
                 onSave={saveEdit}
@@ -375,6 +379,7 @@ function GroupedList({
   today,
   hasActiveDay,
   projectNames,
+  togglingIds,
   tone,
   onToggle,
   onRemove,
@@ -385,6 +390,7 @@ function GroupedList({
   today: string;
   hasActiveDay: boolean;
   projectNames: Map<string, string>;
+  togglingIds: ReadonlySet<string>;
   tone?: "overdue" | "today";
   onToggle: (r: Row) => void;
   onRemove: (r: Row) => void;
@@ -412,6 +418,7 @@ function GroupedList({
         today={today}
         hasActiveDay={hasActiveDay}
         projectNames={projectNames}
+        togglingIds={togglingIds}
         onToggle={onToggle}
         onRemove={onRemove}
         onSave={onSave}
@@ -435,6 +442,7 @@ function TodoList({
   today,
   hasActiveDay,
   projectNames,
+  togglingIds,
   onToggle,
   onRemove,
   onSave,
@@ -443,6 +451,7 @@ function TodoList({
   today: string;
   hasActiveDay: boolean;
   projectNames: Map<string, string>;
+  togglingIds: ReadonlySet<string>;
   onToggle: (r: Row) => void;
   onRemove: (r: Row) => void;
   onSave: SaveFn;
@@ -459,6 +468,7 @@ function TodoList({
           projectName={
             row.data.projectId ? projectNames.get(row.data.projectId) : undefined
           }
+          toggling={togglingIds.has(row.id)}
           onToggle={onToggle}
           onRemove={onRemove}
           onSave={onSave}
@@ -473,6 +483,7 @@ function TodoRow({
   today,
   hasActiveDay,
   projectName,
+  toggling,
   onToggle,
   onRemove,
   onSave,
@@ -481,6 +492,7 @@ function TodoRow({
   today: string;
   hasActiveDay: boolean;
   projectName?: string;
+  toggling: boolean;
   onToggle: (r: Row) => void;
   onRemove: (r: Row) => void;
   onSave: SaveFn;
@@ -592,6 +604,7 @@ function TodoRow({
         onClick={() => onToggle(row)}
         aria-label={row.data.done ? "Mark as not done" : "Mark as done"}
         disabled={!hasActiveDay}
+        aria-disabled={toggling || undefined}
         title={!hasActiveDay ? "Start your day before completing todos" : undefined}
         className="shrink-0"
       >
