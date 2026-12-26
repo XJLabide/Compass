@@ -1,21 +1,25 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import Link from "next/link";
 import {
+  and,
   deleteField,
   getCountFromServer,
   getDocs,
   limit,
   onSnapshot,
+  or,
   orderBy,
   query,
   serverTimestamp,
   startAfter,
   where,
   writeBatch,
-  type QueryConstraint,
+  type Query,
   type QueryDocumentSnapshot,
+  type QueryFieldFilterConstraint,
+  type QueryNonFilterConstraint,
 } from "firebase/firestore";
 import { format, isValid, parseISO } from "date-fns";
 import { ArrowLeft, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Eye, EyeOff, RotateCcw, SlidersHorizontal, X } from "lucide-react";
@@ -25,6 +29,7 @@ import TransactionRow, {
   type TransactionRowData,
 } from "@/components/money/TransactionRow";
 import MonthPicker from "@/components/money/MonthPicker";
+import TransferFields from "@/components/money/TransferFields";
 import { useUserData } from "@/lib/data/UserDataProvider";
 import { accountsPath, expensePath, expensesPath } from "@/lib/db/paths";
 import type { AccountBalanceDoc, ExpenseDoc } from "@/lib/db/types";
@@ -33,12 +38,21 @@ import {
   displayCategory,
   listExpenseCategories,
   listIncomeCategories,
+  listTransferCategories,
 } from "@/lib/money/categories";
 import { convertMinorAmount, stageAccountBalanceChange } from "@/lib/money/accountBalanceLedger";
 import { isLegacySeededAccount } from "@/lib/money/legacyFinanceSeeds";
 import { formatCurrencyAmount } from "@/lib/money/currency";
+import {
+  buildTransferFields,
+  fillTransferSelection,
+  isTransfer,
+  removeTransferFields,
+  transferRoute,
+  type TransferSelection,
+} from "@/lib/money/transfers";
 
-type TransactionKindFilter = "all" | "expense" | "income";
+type TransactionKindFilter = "all" | ExpenseDoc["kind"];
 type DateScopeMode = "month" | "custom" | "all";
 type CurrencyTotal = { currency: string; amountMinor: number };
 type PeriodTotals = {
@@ -102,30 +116,59 @@ function formatMonth(month: string): string {
   return isValid(date) ? format(date, "MMMM yyyy") : month;
 }
 
-function transactionScopeConstraints(
-  dateScope: DateScopeMode,
-  month: string,
-  customStartDate: string,
-  customEndDate: string,
-  accountId: string | null,
-  categoryId: string,
-  kindFilter: TransactionKindFilter,
-): QueryConstraint[] {
-  const constraints: QueryConstraint[] = [];
+interface TransactionScope {
+  dateScope: DateScopeMode;
+  month: string;
+  customStartDate: string;
+  customEndDate: string;
+  accountId: string | null;
+  categoryId: string;
+  kindFilter: TransactionKindFilter;
+}
+
+const NEWEST_FIRST: QueryNonFilterConstraint[] = [
+  orderBy("localDate", "desc"),
+  orderBy("date", "desc"),
+];
+
+function transactionsQuery(
+  uid: string,
+  {
+    dateScope,
+    month,
+    customStartDate,
+    customEndDate,
+    accountId,
+    categoryId,
+    kindFilter,
+  }: TransactionScope,
+  constraints: QueryNonFilterConstraint[] = [],
+): Query<ExpenseDoc> {
+  const filters: QueryFieldFilterConstraint[] = [];
   if (dateScope === "month") {
     const bounds = monthBounds(month);
-    constraints.push(
+    filters.push(
       where("localDate", ">=", bounds.startDate),
       where("localDate", "<=", bounds.endDate),
     );
   } else if (dateScope === "custom") {
-    if (customStartDate) constraints.push(where("localDate", ">=", customStartDate));
-    if (customEndDate) constraints.push(where("localDate", "<=", customEndDate));
+    if (customStartDate) filters.push(where("localDate", ">=", customStartDate));
+    if (customEndDate) filters.push(where("localDate", "<=", customEndDate));
   }
-  if (accountId) constraints.push(where("accountId", "==", accountId));
-  if (categoryId) constraints.push(where("category", "==", categoryId));
-  if (kindFilter !== "all") constraints.push(where("kind", "==", kindFilter));
-  return constraints;
+  if (categoryId) filters.push(where("category", "==", categoryId));
+  if (kindFilter !== "all") filters.push(where("kind", "==", kindFilter));
+  // Always sorting newest first lets counts and totals use the same composite
+  // indexes as the list.
+  const sorted = constraints.length ? constraints : NEWEST_FIRST;
+  if (!accountId) return query(expensesPath(uid), ...filters, ...sorted);
+
+  // A transfer belongs to both of its accounts. Every filter has to sit inside
+  // the composite.
+  return query(
+    expensesPath(uid),
+    and(or(where("accountId", "==", accountId), where("toAccountId", "==", accountId)), ...filters),
+    ...sorted,
+  );
 }
 
 function formatScopeLabel(
@@ -184,10 +227,14 @@ export default function TransactionsPage() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleteNotice, setDeleteNotice] = useState<string | null>(null);
   const [deletedExpense, setDeletedExpense] = useState<TransactionRowData | null>(null);
+  // Transaction ids being deleted or restored. A second click before the list
+  // updates would otherwise apply the balance change twice.
+  const writesInFlight = useRef(new Set<string>());
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editAmount, setEditAmount] = useState("");
   const [editAccountId, setEditAccountId] = useState("");
-  const [editKind, setEditKind] = useState<"expense" | "income">("expense");
+  const [editKind, setEditKind] = useState<ExpenseDoc["kind"]>("expense");
+  const [editTransfer, setEditTransfer] = useState<TransferSelection>({ fromId: "", toId: "" });
   const [editCategory, setEditCategory] = useState("other");
   const [editDate, setEditDate] = useState("");
   const [editNote, setEditNote] = useState("");
@@ -262,18 +309,15 @@ export default function TransactionsPage() {
 
     let active = true;
     setTransactionCount(null);
-    const countQuery = query(
-      expensesPath(uid),
-      ...transactionScopeConstraints(
-        dateScope,
-        month,
-        customStartDate,
-        customEndDate,
-        routeFilter.accountId,
-        categoryFilter,
-        kindFilter,
-      ),
-    );
+    const countQuery = transactionsQuery(uid, {
+      dateScope,
+      month,
+      customStartDate,
+      customEndDate,
+      accountId: routeFilter.accountId,
+      categoryId: categoryFilter,
+      kindFilter,
+    });
 
     void getCountFromServer(countQuery)
       .then((snapshot) => {
@@ -311,18 +355,15 @@ export default function TransactionsPage() {
     let active = true;
     setPeriodTotals(null);
     setPeriodTotalsError(null);
-    const totalsQuery = query(
-      expensesPath(uid),
-      ...transactionScopeConstraints(
-        dateScope,
-        month,
-        customStartDate,
-        customEndDate,
-        routeFilter.accountId,
-        categoryFilter,
-        "all",
-      ),
-    );
+    const totalsQuery = transactionsQuery(uid, {
+      dateScope,
+      month,
+      customStartDate,
+      customEndDate,
+      accountId: routeFilter.accountId,
+      categoryId: categoryFilter,
+      kindFilter: "all",
+    });
 
     void getDocs(totalsQuery)
       .then(async (snapshot) => {
@@ -330,6 +371,7 @@ export default function TransactionsPage() {
         const incomeTotals = new Map<string, number>();
         for (const document of snapshot.docs) {
           const data = document.data();
+          if (isTransfer(data)) continue;
           const currencyCode = (data.currency || currency).toUpperCase();
           const totals = data.kind === "income" ? incomeTotals : expenseTotals;
           totals.set(currencyCode, (totals.get(currencyCode) ?? 0) + data.amountMinor);
@@ -405,15 +447,15 @@ export default function TransactionsPage() {
     setHasNextPage(false);
     setLastVisible(null);
 
-    const scopeConstraints = transactionScopeConstraints(
+    const scope: TransactionScope = {
       dateScope,
       month,
       customStartDate,
       customEndDate,
-      routeFilter.accountId,
-      categoryFilter,
+      accountId: routeFilter.accountId,
+      categoryId: categoryFilter,
       kindFilter,
-    );
+    };
 
     const timeoutId = window.setTimeout(() => {
       if (!active || receivedSnapshot) return;
@@ -436,12 +478,7 @@ export default function TransactionsPage() {
 
     let unsubscribe: () => void = () => {};
     if (searchTerm) {
-      const searchQuery = query(
-        expensesPath(uid),
-        ...scopeConstraints,
-        orderBy("localDate", "desc"),
-        orderBy("date", "desc"),
-      );
+      const searchQuery = transactionsQuery(uid, scope, NEWEST_FIRST);
       void getDocs(searchQuery)
         .then((snapshot) => {
           if (!active) return;
@@ -456,6 +493,7 @@ export default function TransactionsPage() {
                 data.note ?? "",
                 data.localDate,
                 data.accountName ?? "",
+                data.toAccountName ?? "",
                 data.currency,
                 data.kind,
                 String(data.amountMinor / 100),
@@ -471,15 +509,11 @@ export default function TransactionsPage() {
         })
         .catch(onQueryError);
     } else {
-      const pagingConstraints: QueryConstraint[] = [
-        ...scopeConstraints,
-        orderBy("localDate", "desc"),
-        orderBy("date", "desc"),
-      ];
+      const pagingConstraints: QueryNonFilterConstraint[] = [...NEWEST_FIRST];
       if (activePageCursor) pagingConstraints.push(startAfter(activePageCursor));
       pagingConstraints.push(limit(PAGE_SIZE + 1));
 
-      const pageQuery = query(expensesPath(uid), ...pagingConstraints);
+      const pageQuery = transactionsQuery(uid, scope, pagingConstraints);
       unsubscribe = onSnapshot(
         pageQuery,
         (snapshot) => {
@@ -543,10 +577,35 @@ export default function TransactionsPage() {
     setEditAmount(String(row.data.amountMinor / 100));
     setEditAccountId(row.data.accountId ?? "");
     setEditKind(row.data.kind);
-    setEditCategory(row.data.category || "other");
+    setEditTransfer(
+      isTransfer(row.data)
+        ? { fromId: row.data.accountId ?? "", toId: row.data.toAccountId ?? "" }
+        : { fromId: "", toId: "" },
+    );
+    setEditCategory(isTransfer(row.data) ? "food" : row.data.category || "other");
     setEditDate(row.data.localDate);
     setEditNote(row.data.note ?? "");
     setEditError(null);
+  };
+
+  const handleEditKindChange = (original: ExpenseDoc, nextKind: ExpenseDoc["kind"]) => {
+    if (nextKind === editKind) return;
+    // Carry the entry's account to the matching side: money leaves an
+    // expense's account and arrives in an income's account.
+    if (nextKind === "transfer") {
+      if (!isTransfer(original)) {
+        const selection = editKind === "income"
+          ? { fromId: "", toId: editAccountId }
+          : { fromId: editAccountId, toId: "" };
+        setEditTransfer(accounts ? fillTransferSelection(accounts, selection) : selection);
+      }
+    } else {
+      if (isTransfer(original)) {
+        setEditAccountId(nextKind === "income" ? editTransfer.toId : editTransfer.fromId);
+      }
+      setEditCategory(nextKind === "income" ? DEFAULT_INCOME_CATEGORY : "food");
+    }
+    setEditKind(nextKind);
   };
 
   const cancelEdit = () => {
@@ -571,7 +630,17 @@ export default function TransactionsPage() {
       setEditError("Accounts could not load. Reconnect before editing this transaction.");
       return;
     }
-    const selectedAccount = accounts.find((account) => account.id === editAccountId);
+    const savingTransfer = editKind === "transfer";
+    const selectedAccount = accounts.find(
+      (account) => account.id === (savingTransfer ? editTransfer.fromId : editAccountId),
+    );
+    const destinationAccount = savingTransfer
+      ? accounts.find((account) => account.id === editTransfer.toId)
+      : undefined;
+    if (savingTransfer && (!selectedAccount || !destinationAccount)) {
+      setEditError("Choose the accounts to transfer from and to.");
+      return;
+    }
     if (!selectedAccount) {
       setEditError("Choose the account or cash balance for this transaction.");
       return;
@@ -584,25 +653,38 @@ export default function TransactionsPage() {
 
     const amountMinor = Math.round(value * 100);
     const entryCurrency = original.data.currency || currency;
-    const accountCurrency = selectedAccount.data.currency || currency;
     setSavingEdit(true);
     setEditError(null);
     try {
-      const accountAmountMinor = await convertMinorAmount(
-        amountMinor,
-        entryCurrency,
-        accountCurrency,
-      );
+      const buildAccountFields = async () => {
+        const accountCurrency = selectedAccount.data.currency || currency;
+        const accountAmountMinor = await convertMinorAmount(
+          amountMinor,
+          entryCurrency,
+          accountCurrency,
+        );
+        return {
+          kind: editKind,
+          category: editCategory.trim() || (editKind === "income" ? DEFAULT_INCOME_CATEGORY : "other"),
+          accountId: selectedAccount.id,
+          accountName: selectedAccount.data.name,
+          accountBalanceDeltaMinor: editKind === "income" ? accountAmountMinor : -accountAmountMinor,
+          accountBalanceCurrency: accountCurrency,
+        };
+      };
+      const entryFields = destinationAccount
+        ? await buildTransferFields({
+            amountMinor,
+            currency: entryCurrency,
+            from: selectedAccount,
+            to: destinationAccount,
+          })
+        : await buildAccountFields();
       const payload: ExpenseDoc = {
         amountMinor,
         currency: entryCurrency,
-        kind: editKind,
-        category: editCategory.trim() || (editKind === "income" ? DEFAULT_INCOME_CATEGORY : "other"),
         localDate: editDate,
-        accountId: selectedAccount.id,
-        accountName: selectedAccount.data.name,
-        accountBalanceDeltaMinor: editKind === "income" ? accountAmountMinor : -accountAmountMinor,
-        accountBalanceCurrency: accountCurrency,
+        ...entryFields,
         date: serverTimestamp() as any,
         createdAt: original.data.createdAt,
         updatedAt: serverTimestamp() as any,
@@ -619,6 +701,7 @@ export default function TransactionsPage() {
         collection.firestore,
       );
       batch.update(expensePath(uid, editingId), {
+        ...(savingTransfer ? {} : removeTransferFields()),
         ...payload,
         note: editNote.trim() || deleteField(),
       });
@@ -645,6 +728,8 @@ export default function TransactionsPage() {
       return;
     }
 
+    if (writesInFlight.current.has(row.id)) return;
+    writesInFlight.current.add(row.id);
     try {
       setDeleteError(null);
       setDeleteNotice(null);
@@ -661,7 +746,9 @@ export default function TransactionsPage() {
       batch.delete(expensePath(uid, row.id));
       const write = batch.commit();
       const writeStatus = await waitForWriteAcknowledgement(write);
-      const successNotice = `${displayCategory(row.data.category)} transaction deleted.`;
+      const successNotice = isTransfer(row.data)
+        ? `${displayCategory(row.data.category)} deleted: ${transferRoute(row.data)}.`
+        : `${displayCategory(row.data.category)} transaction deleted.`;
       const pendingNotice = `${successNotice} Saved locally; syncing to Firestore.`;
       setDeletedExpense(row);
       setDeleteNotice(writeStatus === "pending" ? pendingNotice : successNotice);
@@ -680,6 +767,8 @@ export default function TransactionsPage() {
       setDeleteError(deleteError instanceof Error ? deleteError.message : "Failed to delete transaction.");
       setDeleteNotice(null);
       setDeletedExpense(null);
+    } finally {
+      writesInFlight.current.delete(row.id);
     }
   };
 
@@ -694,26 +783,47 @@ export default function TransactionsPage() {
       return;
     }
 
+    const restored = deletedExpense;
+    if (writesInFlight.current.has(restored.id)) return;
+    writesInFlight.current.add(restored.id);
     try {
+      setDeleteError(null);
       const expenseCollection = expensesPath(uid);
       const batch = writeBatch(expenseCollection.firestore);
       stageAccountBalanceChange(
         batch,
         uid,
         null,
-        deletedExpense.data,
+        restored.data,
         new Set((accounts ?? []).map((account) => account.id)),
         expenseCollection.firestore,
       );
-      batch.set(expensePath(uid, deletedExpense.id), deletedExpense.data);
-      await batch.commit();
-      setDeletedExpense(null);
-      setDeleteNotice("Transaction restored.");
-      setDeleteError(null);
+      batch.set(expensePath(uid, restored.id), restored.data);
+      const write = batch.commit();
+      // The write is queued, even offline, so Undo must not be offered again.
+      setDeletedExpense((current) => current?.id === restored.id ? null : current);
+      const writeStatus = await waitForWriteAcknowledgement(write);
+      const successNotice = isTransfer(restored.data)
+        ? `${displayCategory(restored.data.category)} restored: ${transferRoute(restored.data)}.`
+        : "Transaction restored.";
+      const pendingNotice = `${successNotice} Saved locally; syncing to Firestore.`;
+      setDeleteNotice(writeStatus === "pending" ? pendingNotice : successNotice);
       resetPagination();
       setReloadKey((key) => key + 1);
+      if (writeStatus === "pending") {
+        void write
+          .then(() => setDeleteNotice((current) => current === pendingNotice ? successNotice : current))
+          .catch((writeError) => {
+            setDeleteError(writeError instanceof Error ? writeError.message : "Failed to restore transaction.");
+            setDeleteNotice((current) => current === pendingNotice ? null : current);
+          });
+      }
     } catch (undoError) {
+      // Nothing was restored, so offer Undo again unless another transaction was deleted since.
+      setDeletedExpense((current) => current ?? restored);
       setDeleteError(undoError instanceof Error ? undoError.message : "Failed to restore transaction.");
+    } finally {
+      writesInFlight.current.delete(restored.id);
     }
   };
 
@@ -725,6 +835,7 @@ export default function TransactionsPage() {
     const entries = [
       ...listExpenseCategories(profile, { includeIncome: true }),
       ...listIncomeCategories(),
+      ...listTransferCategories(),
     ];
     return [...new Map(entries.map((entry) => [entry.id, entry])).values()]
       .sort((left, right) => left.label.localeCompare(right.label));
@@ -767,7 +878,9 @@ export default function TransactionsPage() {
   const rangeEnd = pageIndex * PAGE_SIZE + visibleRows.length;
   const transactionNoun = kindFilter === "all"
     ? "transactions"
-    : kindFilter === "income" ? "income transactions" : "expense transactions";
+    : kindFilter === "income"
+      ? "income transactions"
+      : kindFilter === "transfer" ? "transfers" : "expense transactions";
   const rangeSummary = visibleCount === 0
     ? searchTerm ? `No matches` : `0 ${transactionNoun}`
     : visibleCount === null
@@ -930,20 +1043,18 @@ export default function TransactionsPage() {
     setError(null);
     try {
       const boundaryCount = (targetPage - 1) * PAGE_SIZE;
-      const cursorQuery = query(
-        expensesPath(uid),
-        ...transactionScopeConstraints(
+      const cursorQuery = transactionsQuery(
+        uid,
+        {
           dateScope,
           month,
           customStartDate,
           customEndDate,
-          routeFilter.accountId,
-          categoryFilter,
+          accountId: routeFilter.accountId,
+          categoryId: categoryFilter,
           kindFilter,
-        ),
-        orderBy("localDate", "desc"),
-        orderBy("date", "desc"),
-        limit(boundaryCount),
+        },
+        [...NEWEST_FIRST, limit(boundaryCount)],
       );
       const snapshot = await getDocs(cursorQuery);
       if (snapshot.docs.length < boundaryCount) return;
@@ -965,7 +1076,7 @@ export default function TransactionsPage() {
     : "All transactions";
   const pageDescription = routeFilter.accountId
     ? `Transactions for ${scopeLabel}.`
-    : `Income and expenses for ${scopeLabel}.`;
+    : `Income, expenses, and transfers for ${scopeLabel}.`;
 
   const toggleHideAmounts = () => {
     setHideAmounts((previous) => {
@@ -1072,6 +1183,7 @@ export default function TransactionsPage() {
           <option value="all">All types</option>
           <option value="expense">Expenses</option>
           <option value="income">Income</option>
+          <option value="transfer">Transfers</option>
         </select>
 
         <input
@@ -1290,49 +1402,68 @@ export default function TransactionsPage() {
                           <select
                             id={"edit-kind-" + row.id}
                             value={editKind}
-                            onChange={(inputEvent) => {
-                              const nextKind = inputEvent.target.value as "expense" | "income";
-                              setEditKind(nextKind);
-                              setEditCategory(nextKind === "income" ? DEFAULT_INCOME_CATEGORY : "food");
-                            }}
+                            onChange={(inputEvent) =>
+                              handleEditKindChange(row.data, inputEvent.target.value as ExpenseDoc["kind"])
+                            }
                             className="mt-1.5 h-10 w-full rounded-md border border-border bg-neutral-800 px-3 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
                           >
                             <option value="expense">Expense</option>
                             <option value="income">Income</option>
+                            <option value="transfer">Transfer</option>
                           </select>
                         </div>
-                        <div>
-                          <label htmlFor={"edit-category-" + row.id} className="text-xs font-medium text-neutral-300">Category</label>
-                          <select
-                            id={"edit-category-" + row.id}
-                            value={editCategory}
-                            onChange={(inputEvent) => setEditCategory(inputEvent.target.value)}
-                            className="mt-1.5 h-10 w-full rounded-md border border-border bg-neutral-800 px-3 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
-                          >
-                            {editCategoryOptions.map((categoryOption) => (
-                              <option key={categoryOption.id} value={categoryOption.id}>{categoryOption.label}</option>
-                            ))}
-                            {editCategory && !editCategoryOptions.some((categoryOption) => categoryOption.id === editCategory) ? (
-                              <option value={editCategory}>{displayCategory(editCategory)} (existing)</option>
-                            ) : null}
-                          </select>
-                        </div>
-                        <div>
-                          <label htmlFor={"edit-account-" + row.id} className="text-xs font-medium text-neutral-300">Account / cash balance</label>
-                          <select
-                            id={"edit-account-" + row.id}
-                            required
-                            value={editAccountId}
-                            onChange={(inputEvent) => setEditAccountId(inputEvent.target.value)}
-                            disabled={!accounts || Boolean(accountsError) || accounts.length === 0}
-                            className="mt-1.5 h-10 w-full rounded-md border border-border bg-neutral-800 px-3 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent disabled:opacity-60"
-                          >
-                            <option value="" disabled>{accounts ? "Choose an account" : "Loading accounts…"}</option>
-                            {accounts?.map((account) => (
-                              <option key={account.id} value={account.id}>{account.data.name} · {account.data.currency}</option>
-                            ))}
-                          </select>
-                        </div>
+                        {editKind === "transfer" ? (
+                          <div className="sm:col-span-2 lg:col-span-3">
+                            <TransferFields
+                              idPrefix={"edit-transfer-" + row.id}
+                              accounts={accounts}
+                              accountsUnavailable={Boolean(accountsError)}
+                              selection={editTransfer}
+                              onChange={setEditTransfer}
+                              amount={editAmount}
+                              currency={row.data.currency || currency}
+                              original={row.data}
+                              hideAmounts={hideAmounts}
+                              labelClassName="text-xs font-medium text-neutral-300"
+                              selectClassName="rounded-md border border-border bg-neutral-800 px-3 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
+                            />
+                          </div>
+                        ) : (
+                          <>
+                            <div>
+                              <label htmlFor={"edit-category-" + row.id} className="text-xs font-medium text-neutral-300">Category</label>
+                              <select
+                                id={"edit-category-" + row.id}
+                                value={editCategory}
+                                onChange={(inputEvent) => setEditCategory(inputEvent.target.value)}
+                                className="mt-1.5 h-10 w-full rounded-md border border-border bg-neutral-800 px-3 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
+                              >
+                                {editCategoryOptions.map((categoryOption) => (
+                                  <option key={categoryOption.id} value={categoryOption.id}>{categoryOption.label}</option>
+                                ))}
+                                {editCategory && !editCategoryOptions.some((categoryOption) => categoryOption.id === editCategory) ? (
+                                  <option value={editCategory}>{displayCategory(editCategory)} (existing)</option>
+                                ) : null}
+                              </select>
+                            </div>
+                            <div>
+                              <label htmlFor={"edit-account-" + row.id} className="text-xs font-medium text-neutral-300">Account / cash balance</label>
+                              <select
+                                id={"edit-account-" + row.id}
+                                required
+                                value={editAccountId}
+                                onChange={(inputEvent) => setEditAccountId(inputEvent.target.value)}
+                                disabled={!accounts || Boolean(accountsError) || accounts.length === 0}
+                                className="mt-1.5 h-10 w-full rounded-md border border-border bg-neutral-800 px-3 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent disabled:opacity-60"
+                              >
+                                <option value="" disabled>{accounts ? "Choose an account" : "Loading accounts…"}</option>
+                                {accounts?.map((account) => (
+                                  <option key={account.id} value={account.id}>{account.data.name} · {account.data.currency}</option>
+                                ))}
+                              </select>
+                            </div>
+                          </>
+                        )}
                         <div>
                           <label htmlFor={"edit-note-" + row.id} className="text-xs font-medium text-neutral-300">Note</label>
                           <input

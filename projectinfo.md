@@ -231,8 +231,16 @@ export interface TodoDoc {
 export interface ExpenseDoc {
   amountMinor: number;              // Amount in cents
   currency: string;
-  kind: "expense" | "income";
-  category: string;
+  kind: "expense" | "income" | "transfer"; // Transfers never count as spending or income
+  accountId?: string;               // Linked account; the source account for a transfer
+  accountName?: string;
+  accountBalanceDeltaMinor?: number; // Signed change to accountId (negative for a transfer)
+  accountBalanceCurrency?: string;
+  toAccountId?: string;             // Transfer only: destination account
+  toAccountName?: string;
+  toAccountBalanceDeltaMinor?: number; // Transfer only: positive change to toAccountId
+  toAccountBalanceCurrency?: string;
+  category: string;                 // "cash-withdrawal" or "transfer" for transfers
   localDate: LocalDate;
   note?: string;
   createdAt: Timestamp;

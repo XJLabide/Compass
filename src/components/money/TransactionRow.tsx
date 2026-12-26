@@ -1,9 +1,10 @@
 import { format, isValid, parseISO } from "date-fns";
-import { ArrowDownRight, ArrowUpRight, Pencil, Trash2 } from "lucide-react";
+import { ArrowDownRight, ArrowLeftRight, ArrowUpRight, Pencil, Trash2 } from "lucide-react";
 
 import type { ExpenseDoc } from "@/lib/db/types";
 import { displayCategory } from "@/lib/money/categories";
 import { formatCurrencyAmount } from "@/lib/money/currency";
+import { isTransfer, transferRoute } from "@/lib/money/transfers";
 
 export type TransactionRowData = { id: string; data: ExpenseDoc };
 
@@ -28,12 +29,24 @@ export default function TransactionRow({
   onDelete,
 }: TransactionRowProps) {
   const isIncome = row.data.kind === "income";
+  const isTransferRow = isTransfer(row.data);
+  const accountLine = isTransferRow
+    ? transferRoute(row.data)
+    : row.data.accountName
+      ? `${isIncome ? "Into" : "From"} ${row.data.accountName}`
+      : null;
 
   return (
     <div className="rounded-lg border border-border/60 bg-neutral-900/30 px-3 py-3 transition-colors hover:border-neutral-700 sm:flex sm:items-center sm:justify-between sm:gap-3">
       <div className="flex min-w-0 items-start gap-2.5 sm:flex-1">
         <span aria-hidden="true" className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center text-muted">
-          {isIncome ? <ArrowDownRight className="h-4 w-4" /> : <ArrowUpRight className="h-4 w-4" />}
+          {isTransferRow ? (
+            <ArrowLeftRight className="h-4 w-4" />
+          ) : isIncome ? (
+            <ArrowDownRight className="h-4 w-4" />
+          ) : (
+            <ArrowUpRight className="h-4 w-4" />
+          )}
         </span>
         <div className="min-w-0 flex-1">
           <p className="break-words text-sm font-semibold text-neutral-100 sm:truncate">
@@ -45,11 +58,11 @@ export default function TransactionRow({
             </p>
           ) : null}
           <p className="mt-1 text-xs text-muted">
-            {isIncome ? "Income" : "Expense"} · {formatTransactionDate(row.data.localDate)}
+            {isTransferRow ? null : isIncome ? "Income · " : "Expense · "}{formatTransactionDate(row.data.localDate)}
           </p>
-          {row.data.accountName ? (
-            <p className="mt-0.5 break-words text-xs text-muted sm:truncate" title={row.data.accountName}>
-              {isIncome ? "Into " : "From "}{row.data.accountName}
+          {accountLine ? (
+            <p className="mt-0.5 break-words text-xs text-muted sm:truncate" title={accountLine}>
+              {accountLine}
             </p>
           ) : null}
         </div>
@@ -61,7 +74,7 @@ export default function TransactionRow({
             isIncome ? "text-emerald-400" : "text-neutral-100"
           }`}
         >
-          {isIncome ? "+" : "-"}
+          {isTransferRow ? null : isIncome ? "+" : "-"}
           {formatCurrencyAmount(
             row.data.amountMinor / 100,
             row.data.currency || fallbackCurrency,

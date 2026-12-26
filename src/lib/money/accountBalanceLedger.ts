@@ -61,12 +61,25 @@ export async function convertMinorAmount(
   return Math.round((amountMinor / sourcePerUsd) * targetPerUsd);
 }
 
-function signedBalanceEffect(entry: ExpenseDoc | null): number {
-  if (!entry?.accountId) return 0;
-  if (typeof entry.accountBalanceDeltaMinor === "number") {
-    return entry.accountBalanceDeltaMinor;
+/**
+ * Signed amount a saved entry added to one account's balance, in that account's
+ * minor units. A transfer affects its source and its destination.
+ */
+export function accountBalanceEffect(
+  entry: ExpenseDoc | null | undefined,
+  accountId: string,
+): number {
+  if (!entry || !accountId) return 0;
+  let effect = 0;
+  if (entry.accountId === accountId) {
+    effect +=
+      entry.accountBalanceDeltaMinor ??
+      (entry.kind === "income" ? entry.amountMinor : -entry.amountMinor);
   }
-  return entry.kind === "income" ? entry.amountMinor : -entry.amountMinor;
+  if (entry.kind === "transfer" && entry.toAccountId === accountId) {
+    effect += entry.toAccountBalanceDeltaMinor ?? entry.amountMinor;
+  }
+  return effect;
 }
 
 export function stageAccountBalanceChange(
@@ -77,17 +90,15 @@ export function stageAccountBalanceChange(
   availableAccountIds: ReadonlySet<string>,
   db?: Firestore,
 ): void {
-  const deltas = new Map<string, number>();
-  const addEffect = (entry: ExpenseDoc | null, multiplier: -1 | 1) => {
-    if (!entry?.accountId || !availableAccountIds.has(entry.accountId)) return;
-    const delta = signedBalanceEffect(entry) * multiplier;
-    deltas.set(entry.accountId, (deltas.get(entry.accountId) ?? 0) + delta);
-  };
+  const accountIds = new Set<string>();
+  for (const entry of [previous, next]) {
+    if (entry?.accountId) accountIds.add(entry.accountId);
+    if (entry?.toAccountId) accountIds.add(entry.toAccountId);
+  }
 
-  addEffect(previous, -1);
-  addEffect(next, 1);
-
-  for (const [accountId, delta] of deltas) {
+  for (const accountId of accountIds) {
+    if (!availableAccountIds.has(accountId)) continue;
+    const delta = accountBalanceEffect(next, accountId) - accountBalanceEffect(previous, accountId);
     if (delta === 0) continue;
     batch.update(accountPath(uid, accountId, db), {
       balanceMinor: increment(delta),

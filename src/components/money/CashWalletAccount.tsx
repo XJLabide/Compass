@@ -1,7 +1,8 @@
 "use client";
 
-import { Edit2, Trash2, Wallet } from "lucide-react";
+import { Wallet } from "lucide-react";
 
+import AccountTransferActions, { type AccountTransferAction } from "@/components/money/AccountTransferActions";
 import type { AccountBalanceDoc } from "@/lib/db/types";
 import { formatCurrencyAmount } from "@/lib/money/currency";
 
@@ -13,6 +14,7 @@ export default function CashWalletAccount({
   onDelete,
   onSetDefault,
   onSelect,
+  transferActions = [],
   isDetail = false,
   isHidden = false,
 }: {
@@ -23,6 +25,7 @@ export default function CashWalletAccount({
   onDelete: () => void;
   onSetDefault?: () => void;
   onSelect: (originRect: DOMRect) => void;
+  transferActions?: AccountTransferAction[];
   isDetail?: boolean;
   isHidden?: boolean;
 }) {
@@ -111,39 +114,40 @@ export default function CashWalletAccount({
       )}
 
       {!isDetail ? (
-        <div className="mt-2 flex flex-wrap justify-end gap-1.5">
-          {!isDefaultWallet && onSetDefault ? (
+        <div className="mt-2 flex flex-wrap items-center justify-end gap-1.5">
+          <AccountTransferActions actions={transferActions} />
+          <div className="ml-auto flex flex-wrap justify-end gap-1.5">
+            {!isDefaultWallet && onSetDefault ? (
+              <button
+                type="button"
+                onClick={onSetDefault}
+                className="inline-flex h-11 items-center justify-center rounded-lg px-2 text-xs font-medium text-neutral-200 transition-colors hover:bg-neutral-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                aria-label={"Set " + account.name + " as default cash wallet"}
+              >
+                Set as default
+              </button>
+            ) : null}
             <button
               type="button"
-              onClick={onSetDefault}
-              className="inline-flex h-10 items-center justify-center rounded-lg px-3 text-xs font-medium text-neutral-200 transition-colors hover:bg-neutral-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-              aria-label={"Set " + account.name + " as default cash wallet"}
+              onClick={onEdit}
+              className="inline-flex h-11 items-center justify-center rounded-lg px-2 text-xs font-medium text-muted transition-colors hover:bg-neutral-900 hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              title="Edit cash balance"
+              aria-label={"Edit " + account.name + " balance"}
             >
-              Set as default
+              Edit
             </button>
-          ) : null}
-          <button
-            type="button"
-            onClick={onEdit}
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-lg px-3 text-xs font-medium text-muted transition-colors hover:bg-neutral-900 hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-            title="Edit cash balance"
-            aria-label={"Edit " + account.name + " balance"}
-          >
-            <Edit2 aria-hidden="true" className="h-4 w-4" />
-            Edit balance
-          </button>
-          {!isDefaultWallet ? (
-            <button
-              type="button"
-              onClick={onDelete}
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-lg px-3 text-xs font-medium text-muted transition-colors hover:bg-neutral-900 hover:text-rose-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-              title="Delete cash account"
-              aria-label={"Delete " + account.name + " account"}
-            >
-              <Trash2 aria-hidden="true" className="h-4 w-4" />
-              Delete
-            </button>
-          ) : null}
+            {!isDefaultWallet ? (
+              <button
+                type="button"
+                onClick={onDelete}
+                className="inline-flex h-11 items-center justify-center rounded-lg px-2 text-xs font-medium text-muted transition-colors hover:bg-neutral-900 hover:text-rose-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                title="Delete cash account"
+                aria-label={"Delete " + account.name + " account"}
+              >
+                Delete
+              </button>
+            ) : null}
+          </div>
         </div>
       ) : null}
     </article>

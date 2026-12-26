@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import {
   addDoc,
@@ -55,6 +55,7 @@ import {
   FINANCE_HERO_CARD_CLASS,
 } from "@/components/money/financeHeroStyles";
 import TransactionRow from "@/components/money/TransactionRow";
+import TransferFields from "@/components/money/TransferFields";
 import { formatCurrencyAmount, getCurrencySymbol } from "@/lib/money/currency";
 import {
   convertMinorAmount,
@@ -62,6 +63,15 @@ import {
 } from "@/lib/money/accountBalanceLedger";
 import { ensureDefaultCashWallet } from "@/lib/money/defaultCashWallet";
 import { isLegacySeededAccount } from "@/lib/money/legacyFinanceSeeds";
+import {
+  buildTransferFields,
+  fillTransferSelection,
+  isCashWithdrawal,
+  isTransfer,
+  removeTransferFields,
+  transferRoute,
+  type TransferSelection,
+} from "@/lib/money/transfers";
 
 const WRITE_ACK_GUARD_MS = 1200;
 const TRANSACTION_LOAD_TIMEOUT_MS = 10_000;
@@ -88,6 +98,23 @@ type BudgetRow = { id: string; data: BudgetDoc };
 type ExpenseRow = { id: string; data: ExpenseDoc };
 type FinanceAccountRow = { id: string; data: AccountBalanceDoc };
 type BudgetMode = "allowance" | "monthly";
+type EntryKind = ExpenseDoc["kind"];
+
+const NO_TRANSFER_SELECTION: TransferSelection = { fromId: "", toId: "" };
+
+const ENTRY_KINDS: Array<{ id: EntryKind; label: string; selectedClassName: string }> = [
+  { id: "expense", label: "Expense", selectedClassName: "border-accent/40 bg-accent/10 text-accent" },
+  { id: "income", label: "Income", selectedClassName: "border-emerald-500/40 bg-emerald-500/10 text-emerald-300" },
+  { id: "transfer", label: "Transfer", selectedClassName: "border-neutral-500/60 bg-neutral-700 text-neutral-100" },
+];
+
+/** "Cash withdrawal deleted: BPI to Cash Wallet." */
+function transferNotice(
+  entry: Pick<ExpenseDoc, "category" | "accountName" | "toAccountName">,
+  action: "saved" | "updated" | "deleted" | "restored",
+): string {
+  return `${displayCategory(entry.category)} ${action}: ${transferRoute(entry)}.`;
+}
 
 function monthStartFor(localDate: string): string {
   return `${localDate.slice(0, 7)}-01`;
@@ -160,7 +187,13 @@ export default function FinancePage() {
   const [amount, setAmount] = useState("");
   const [accountId, setAccountId] = useState("");
   const [category, setCategory] = useState<string>("food");
-  const [kind, setKind] = useState<"expense" | "income">("expense");
+  const [kind, setKind] = useState<EntryKind>("expense");
+  const [transferSelection, setTransferSelection] = useState(NO_TRANSFER_SELECTION);
+  const [focusEntryForm, setFocusEntryForm] = useState(false);
+  const amountInputRef = useRef<HTMLInputElement>(null);
+  // Entry ids being deleted or restored. A second click before React re-renders
+  // would otherwise apply the balance change twice.
+  const entryWritesInFlight = useRef(new Set<string>());
   const [note, setNote] = useState("");
   const [entryDate, setEntryDate] = useState(today);
   const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null);
@@ -242,6 +275,27 @@ export default function FinancePage() {
       setAccountId(defaultCashAccountId);
     }
   }, [accountId, defaultCashAccountId, editingExpenseId, financeAccounts]);
+
+  // Fill the sides of a transfer that have not been chosen.
+  const editingSavedTransfer = Boolean(editingExpense && isTransfer(editingExpense));
+  useEffect(() => {
+    if (kind !== "transfer" || !financeAccounts) return;
+    setTransferSelection((current) => {
+      const next = fillTransferSelection(financeAccounts, current);
+      return next.fromId === current.fromId && next.toId === current.toId ? current : next;
+    });
+  }, [kind, financeAccounts, transferSelection]);
+
+  // An account card opened the transfer form: bring it into view, ready for the amount.
+  useEffect(() => {
+    if (!focusEntryForm || activeTab !== "spending" || !hasActiveDay) return;
+    const frame = window.requestAnimationFrame(() => {
+      document.getElementById("cashflow-entry")?.scrollIntoView({ block: "start" });
+      amountInputRef.current?.focus({ preventScroll: true });
+      setFocusEntryForm(false);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [activeTab, focusEntryForm, hasActiveDay]);
 
   const expenseCategoryOptions = useMemo(() => listExpenseCategories(profile), [profile]);
   const categoryOptions = kind === "income" ? listIncomeCategories() : expenseCategoryOptions;
@@ -452,7 +506,17 @@ export default function FinancePage() {
         setEntryError("Accounts could not load. Reconnect and try again.");
         return;
       }
-      const selectedAccount = financeAccounts.find((account) => account.id === accountId);
+      const savingTransfer = kind === "transfer";
+      const selectedAccount = financeAccounts.find(
+        (account) => account.id === (savingTransfer ? transferSelection.fromId : accountId),
+      );
+      const destinationAccount = savingTransfer
+        ? financeAccounts.find((account) => account.id === transferSelection.toId)
+        : undefined;
+      if (savingTransfer && (!selectedAccount || !destinationAccount)) {
+        setEntryError("Choose the accounts to transfer from and to.");
+        return;
+      }
       if (!selectedAccount) {
         setEntryError("Choose the account or cash balance for this entry.");
         return;
@@ -479,24 +543,35 @@ export default function FinancePage() {
       try {
         const trimmedNote = note.trim();
         const localDate = entryDate || today;
-        const accountCurrency = selectedAccount.data.currency || userCurrency;
-        const accountAmountMinor = await convertMinorAmount(
-          amountMinor,
-          entryCurrency,
-          accountCurrency,
-        );
-        const accountBalanceDeltaMinor =
-          kind === "income" ? accountAmountMinor : -accountAmountMinor;
+        const buildAccountFields = async () => {
+          const accountCurrency = selectedAccount.data.currency || userCurrency;
+          const accountAmountMinor = await convertMinorAmount(
+            amountMinor,
+            entryCurrency,
+            accountCurrency,
+          );
+          return {
+            kind,
+            category: category.trim() || (kind === "income" ? DEFAULT_INCOME_CATEGORY : "other"),
+            accountId: selectedAccount.id,
+            accountName: selectedAccount.data.name,
+            accountBalanceDeltaMinor: kind === "income" ? accountAmountMinor : -accountAmountMinor,
+            accountBalanceCurrency: accountCurrency,
+          };
+        };
+        const entryFields = destinationAccount
+          ? await buildTransferFields({
+              amountMinor,
+              currency: entryCurrency,
+              from: selectedAccount,
+              to: destinationAccount,
+            })
+          : await buildAccountFields();
         const payload: ExpenseDoc = {
           amountMinor,
           currency: entryCurrency,
-          kind,
-          category: category.trim() || (kind === "income" ? DEFAULT_INCOME_CATEGORY : "other"),
           localDate,
-          accountId: selectedAccount.id,
-          accountName: selectedAccount.data.name,
-          accountBalanceDeltaMinor,
-          accountBalanceCurrency: accountCurrency,
+          ...entryFields,
           date: serverTimestamp() as any,
           createdAt: originalEntry?.createdAt ?? (serverTimestamp() as any),
           ...(trimmedNote ? { note: trimmedNote } : {}),
@@ -515,6 +590,7 @@ export default function FinancePage() {
         );
         if (editingExpenseId) {
           batch.update(expensePath(uid, editingExpenseId), {
+            ...(savingTransfer ? {} : removeTransferFields()),
             ...payload,
             note: trimmedNote || deleteField(),
           });
@@ -526,11 +602,13 @@ export default function FinancePage() {
 
         setAmount("");
         setAccountId(defaultCashAccountId ?? "");
+        setTransferSelection(NO_TRANSFER_SELECTION);
         setNote("");
         setEditingExpenseId(null);
         setDeletedExpense(null);
-        const successNotice =
-          localDate < periodStart || localDate > periodEnd
+        const successNotice = savingTransfer
+          ? transferNotice(payload, editingExpenseId ? "updated" : "saved")
+          : localDate < periodStart || localDate > periodEnd
             ? "Saved to " + selectedAccount.data.name + " for " + localDate + ". It is outside the current budget period and will not affect this budget."
             : editingExpenseId
               ? "Entry updated in " + selectedAccount.data.name + "."
@@ -571,6 +649,7 @@ export default function FinancePage() {
       today,
       note,
       accountId,
+      transferSelection,
       financeAccounts,
       financeAccountsError,
       defaultCashAccountId,
@@ -586,7 +665,12 @@ export default function FinancePage() {
     setAmount(String(row.data.amountMinor / 100));
     setAccountId(row.data.accountId ?? "");
     setKind(row.data.kind);
-    setCategory(row.data.category || "other");
+    setTransferSelection(
+      isTransfer(row.data)
+        ? { fromId: row.data.accountId ?? "", toId: row.data.toAccountId ?? "" }
+        : NO_TRANSFER_SELECTION,
+    );
+    setCategory(isTransfer(row.data) ? "food" : row.data.category || "other");
     setEntryDate(row.data.localDate || today);
     setNote(row.data.note ?? "");
     setEntryError(null);
@@ -597,10 +681,45 @@ export default function FinancePage() {
     setEditingExpenseId(null);
     setAmount("");
     setAccountId("");
+    setTransferSelection(NO_TRANSFER_SELECTION);
     setNote("");
     setEntryDate(today);
     setEntryError(null);
   }, [today]);
+
+  const handleKindChange = (nextKind: EntryKind) => {
+    if (nextKind === kind) return;
+    // While editing, carry the entry's account to the matching side: money
+    // leaves an expense's account and arrives in an income's account.
+    if (nextKind === "transfer") {
+      if (editingExpenseId && !editingSavedTransfer) {
+        setTransferSelection(
+          kind === "income" ? { fromId: "", toId: accountId } : { fromId: accountId, toId: "" },
+        );
+      }
+    } else {
+      if (editingSavedTransfer) {
+        setAccountId(nextKind === "income" ? transferSelection.toId : transferSelection.fromId);
+      }
+      setCategory(nextKind === "income" ? DEFAULT_INCOME_CATEGORY : "food");
+    }
+    setKind(nextKind);
+  };
+
+  const handleStartTransfer = (selection: TransferSelection) => {
+    if (editingExpenseId) setAccountId("");
+    setEditingExpenseId(null);
+    setKind("transfer");
+    setTransferSelection(selection);
+    setAmount("");
+    setNote("");
+    setEntryDate(today);
+    setEntryError(null);
+    setEntryNotice(null);
+    setDeletedExpense(null);
+    setActiveTab("spending");
+    setFocusEntryForm(true);
+  };
 
   const handleDeleteExpense = useCallback(
     async (row: ExpenseRow) => {
@@ -613,6 +732,8 @@ export default function FinancePage() {
         setEntryError("Accounts could not load. Reconnect before deleting this entry.");
         return;
       }
+      if (entryWritesInFlight.current.has(row.id)) return;
+      entryWritesInFlight.current.add(row.id);
       try {
         setEntryError(null);
         setEntryNotice(null);
@@ -630,7 +751,9 @@ export default function FinancePage() {
         batch.delete(expensePath(uid, row.id));
         const write = batch.commit();
         const writeStatus = await waitForWriteAcknowledgement(write);
-        const successNotice = "Entry deleted from " + (row.data.accountName || "its account") + ".";
+        const successNotice = isTransfer(row.data)
+          ? transferNotice(row.data, "deleted")
+          : "Entry deleted from " + (row.data.accountName || "its account") + ".";
         if (writeStatus === "pending") {
           const pendingNotice = successNotice + " Saved locally; syncing to Firestore.";
           setEntryNotice(pendingNotice);
@@ -653,6 +776,8 @@ export default function FinancePage() {
       } catch (err) {
         setDeletedExpense(null);
         setEntryError(err instanceof Error ? err.message : "Failed to delete entry.");
+      } finally {
+        entryWritesInFlight.current.delete(row.id);
       }
     },
     [uid, financeAccounts, financeAccountsError],
@@ -668,29 +793,67 @@ export default function FinancePage() {
       setEntryError("Accounts could not load. Reconnect before restoring this entry.");
       return;
     }
+    const restored = deletedExpense;
+    if (entryWritesInFlight.current.has(restored.id)) return;
+    entryWritesInFlight.current.add(restored.id);
     try {
+      setEntryError(null);
       const expenseCollection = expensesPath(uid);
       const batch = writeBatch(expenseCollection.firestore);
       stageAccountBalanceChange(
         batch,
         uid,
         null,
-        deletedExpense.data,
+        restored.data,
         new Set((financeAccounts ?? []).map((account) => account.id)),
         expenseCollection.firestore,
       );
-      batch.set(expensePath(uid, deletedExpense.id), deletedExpense.data);
-      await batch.commit();
-      setDeletedExpense(null);
-      setEntryNotice(
-        "Entry restored to " + (deletedExpense.data.accountName || "its account") + ".",
-      );
+      batch.set(expensePath(uid, restored.id), restored.data);
+      const write = batch.commit();
+      // The write is queued, even offline, so Undo must not be offered again.
+      setDeletedExpense((current) => (current?.id === restored.id ? null : current));
+      const writeStatus = await waitForWriteAcknowledgement(write);
+      const successNotice = isTransfer(restored.data)
+        ? transferNotice(restored.data, "restored")
+        : "Entry restored to " + (restored.data.accountName || "its account") + ".";
+      if (writeStatus === "pending") {
+        const pendingNotice = successNotice + " Saved locally; syncing to Firestore.";
+        setEntryNotice(pendingNotice);
+        void write
+          .then(() => {
+            setEntryNotice((current) => (current === pendingNotice ? successNotice : current));
+          })
+          .catch((err) => {
+            setEntryError(err instanceof Error ? err.message : "Failed to restore entry.");
+            setEntryNotice((current) => (current === pendingNotice ? null : current));
+          });
+      } else {
+        setEntryNotice(successNotice);
+      }
     } catch (err) {
+      // Nothing was restored, so offer Undo again unless another entry was deleted since.
+      setDeletedExpense((current) => current ?? restored);
       setEntryError(err instanceof Error ? err.message : "Failed to restore entry.");
+    } finally {
+      entryWritesInFlight.current.delete(restored.id);
     }
   }, [deletedExpense, uid, financeAccounts, financeAccountsError]);
 
   if (!uid) return null;
+
+  const transferMode = kind === "transfer";
+  const needsSecondAccount =
+    transferMode && financeAccounts !== null && !financeAccountsError && financeAccounts.length < 2;
+  const transferFrom = financeAccounts?.find((account) => account.id === transferSelection.fromId);
+  const transferTo = financeAccounts?.find((account) => account.id === transferSelection.toId);
+  const entryAccountsChosen = transferMode ? Boolean(transferFrom && transferTo) : Boolean(accountId);
+  const submitLabel = editingExpenseId
+    ? "Update"
+    : !transferMode
+      ? "Log Entry"
+      : isCashWithdrawal(transferFrom?.data, transferTo?.data)
+        ? "Withdraw cash"
+        : "Transfer money";
 
   return (
     <section className="space-y-6 pb-12">
@@ -828,6 +991,7 @@ export default function FinancePage() {
           defaultCashSetupError={defaultCashSetupError}
           transactionsError={transactionsError}
           onRetryTransactions={() => setTransactionReloadKey((key) => key + 1)}
+          onStartTransfer={handleStartTransfer}
         />
       )}
 
@@ -1113,7 +1277,7 @@ export default function FinancePage() {
             </div>
 
             {entryError ? (
-              <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-300">
+              <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-300">
                 {entryError}
               </div>
             ) : null}
@@ -1134,7 +1298,7 @@ export default function FinancePage() {
               </div>
             ) : null}
 
-            {entryOutsidePeriod && dismissedOutsidePeriodKey !== outsidePeriodNoticeKey ? (
+            {!transferMode && entryOutsidePeriod && dismissedOutsidePeriodKey !== outsidePeriodNoticeKey ? (
               <div role="status" className="flex items-start justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
                 <span>This date is outside the active budget period. The entry will appear in transactions but will not count toward this budget.</span>
                 <button
@@ -1149,7 +1313,7 @@ export default function FinancePage() {
             ) : null}
 
             <form onSubmit={handleAddExpense} className="space-y-3">
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-[220px_minmax(0,1fr)]">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-[300px_minmax(0,1fr)]">
                 <div className="min-w-0">
                   <span id="cashflow-kind-label" className="block text-sm font-medium text-neutral-300">
                     Type
@@ -1157,44 +1321,24 @@ export default function FinancePage() {
                   <div
                     role="group"
                     aria-labelledby="cashflow-kind-label"
-                    className="mt-1.5 grid h-12 grid-cols-2 gap-1 rounded-lg border border-border bg-neutral-800 p-1"
+                    className="mt-1.5 grid h-12 grid-cols-3 gap-1 rounded-lg border border-border bg-neutral-800 p-1"
                   >
-                    <button
-                      type="button"
-                      aria-pressed={kind === "expense"}
-                      onClick={() => {
-                        if (kind !== "expense") {
-                          setKind("expense");
-                          setCategory("food");
-                        }
-                      }}
-                      className={clsx(
-                        "inline-flex min-w-0 items-center justify-center rounded-md border px-1.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
-                        kind === "expense"
-                          ? "border-accent/40 bg-accent/10 text-accent"
-                          : "border-transparent text-muted hover:bg-neutral-700/50 hover:text-neutral-100",
-                      )}
-                    >
-                      Expense
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={kind === "income"}
-                      onClick={() => {
-                        if (kind !== "income") {
-                          setKind("income");
-                          setCategory(DEFAULT_INCOME_CATEGORY);
-                        }
-                      }}
-                      className={clsx(
-                        "inline-flex min-w-0 items-center justify-center rounded-md border px-1.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
-                        kind === "income"
-                          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
-                          : "border-transparent text-muted hover:bg-neutral-700/50 hover:text-neutral-100",
-                      )}
-                    >
-                      Income
-                    </button>
+                    {ENTRY_KINDS.map((option) => (
+                      <button
+                        key={option.id}
+                        type="button"
+                        aria-pressed={kind === option.id}
+                        onClick={() => handleKindChange(option.id)}
+                        className={clsx(
+                          "inline-flex min-w-0 items-center justify-center rounded-md border px-1.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                          kind === option.id
+                            ? option.selectedClassName
+                            : "border-transparent text-muted hover:bg-neutral-700/50 hover:text-neutral-100",
+                        )}
+                      >
+                        {option.label}
+                      </button>
+                    ))}
                   </div>
                 </div>
 
@@ -1207,6 +1351,7 @@ export default function FinancePage() {
                       {getCurrencySymbol(entryCurrency)}
                     </span>
                     <input
+                      ref={amountInputRef}
                       id="cashflow-amount"
                       type="number"
                       step="any"
@@ -1220,99 +1365,143 @@ export default function FinancePage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
-                <div className="min-w-0">
-                  <label htmlFor="cashflow-date" className="block text-sm font-medium text-neutral-300">
-                    Date
-                  </label>
-                  <input
-                    id="cashflow-date"
-                    type="date"
-                    required
-                    value={entryDate}
-                    onChange={(e) => setEntryDate(e.target.value)}
-                    className="cashflow-date-input mt-1.5 h-11 w-full min-w-0 max-w-full rounded-lg border border-border bg-neutral-800 px-2 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent sm:px-3 sm:text-base"
-                  />
-                </div>
-
-                <div className="min-w-0">
-                  <label htmlFor="cashflow-category" className="block text-sm font-medium text-neutral-300">
-                    Category
-                  </label>
-                  <select
-                    id="cashflow-category"
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
-                    className="mt-1.5 h-11 w-full rounded-lg border border-border bg-neutral-800 px-3 text-base text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
-                  >
-                    {categoryOptions.map((cat) => (
-                      <option key={cat.id} value={cat.id}>
-                        {cat.label}
-                      </option>
-                    ))}
-                    {category && !categoryOptions.some((cat) => cat.id === category) ? (
-                      <option value={category}>{displayCategory(category)} (existing)</option>
-                    ) : null}
-                  </select>
-                </div>
-
-                <div className="col-span-2 min-w-0 md:col-span-1">
-                  <label htmlFor="cashflow-account" className="block text-sm font-medium text-neutral-300">
-                    {kind === "expense" ? "Paid from account / cash" : "Deposit to account / cash"}
-                  </label>
-                  <select
-                    id="cashflow-account"
-                    required
-                    value={accountId}
-                    onChange={(e) => setAccountId(e.target.value)}
-                    disabled={!financeAccounts || financeAccounts.length === 0 || Boolean(financeAccountsError)}
-                    aria-describedby="cashflow-account-help"
-                    className="mt-1.5 h-11 w-full rounded-lg border border-border bg-neutral-800 px-3 text-base text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    <option value="" disabled>
-                      {!financeAccounts
-                        ? "Loading accounts..."
-                        : financeAccounts.length === 0
-                          ? "Add an account first"
-                          : "Choose an account"}
-                    </option>
-                    {financeAccounts?.map((account) => (
-                      <option key={account.id} value={account.id}>
-                        {account.data.name}
-                        {account.data.isDefaultCashWallet ? " · Default" : ""}
-                        {" · " + (account.data.type === "cash" ? "Cash" : account.data.type)}
-                      </option>
-                    ))}
-                  </select>
-                  <p id="cashflow-account-help" className="mt-1 text-[11px] text-muted">
-                    Cash Wallet is selected by default; choose another account when needed.
+              {needsSecondAccount ? (
+                <div className="flex flex-col gap-3 rounded-lg border border-border p-4 sm:flex-row sm:items-center sm:justify-between">
+                  <p className="text-sm text-neutral-300">
+                    You need at least two accounts to make a transfer. Add a bank, e-wallet, or cash account first.
                   </p>
-                </div>
-
-                <div className="col-span-2 min-w-0 md:col-span-2 xl:col-span-1">
-                  <label htmlFor="cashflow-note" className="block text-sm font-medium text-neutral-300">
-                    Note
-                  </label>
-                  <input
-                    id="cashflow-note"
-                    type="text"
-                    placeholder="Optional note"
-                    value={note}
-                    onChange={(e) => setNote(e.target.value)}
-                    className="mt-1.5 h-11 w-full rounded-lg border border-border bg-neutral-800 px-3 text-base text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
-                  />
-                </div>
-
-                <div className="col-span-2 flex min-w-0 items-end md:col-span-1">
                   <button
-                    type="submit"
-                    disabled={adding || !accountId || !financeAccounts?.length || Boolean(financeAccountsError)}
-                    className="h-11 w-full rounded-lg bg-accent px-3 text-sm font-semibold text-accent-foreground transition-colors hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-neutral-950 disabled:cursor-not-allowed disabled:opacity-60"
+                    type="button"
+                    onClick={() => setActiveTab("accounts")}
+                    className="h-11 shrink-0 rounded-lg border border-border px-4 text-sm font-semibold text-neutral-100 transition-colors hover:bg-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   >
-                    {adding ? "Saving..." : editingExpenseId ? "Update" : "Log Entry"}
+                    Open Accounts
                   </button>
                 </div>
-              </div>
+              ) : null}
+
+              {transferMode && !needsSecondAccount ? (
+                <TransferFields
+                  idPrefix="cashflow"
+                  accounts={financeAccounts}
+                  accountsUnavailable={Boolean(financeAccountsError)}
+                  selection={transferSelection}
+                  onChange={setTransferSelection}
+                  amount={amount}
+                  currency={entryCurrency}
+                  original={editingExpense}
+                  hideAmounts={hideAmounts}
+                  labelClassName="text-sm font-medium text-neutral-300"
+                  selectClassName="rounded-lg border border-border bg-neutral-800 px-3 text-base text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
+                />
+              ) : null}
+
+              {!needsSecondAccount ? (
+                <div
+                  className={clsx(
+                    "grid grid-cols-2 gap-4",
+                    transferMode
+                      ? "md:grid-cols-[180px_minmax(0,1fr)_180px]"
+                      : "md:grid-cols-3 xl:grid-cols-5",
+                  )}
+                >
+                  <div className={clsx("min-w-0", transferMode && "col-span-2 md:col-span-1")}>
+                    <label htmlFor="cashflow-date" className="block text-sm font-medium text-neutral-300">
+                      Date
+                    </label>
+                    <input
+                      id="cashflow-date"
+                      type="date"
+                      required
+                      value={entryDate}
+                      onChange={(e) => setEntryDate(e.target.value)}
+                      className="cashflow-date-input mt-1.5 h-11 w-full min-w-0 max-w-full rounded-lg border border-border bg-neutral-800 px-2 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent sm:px-3 sm:text-base"
+                    />
+                  </div>
+
+                  {!transferMode ? (
+                    <>
+                      <div className="min-w-0">
+                        <label htmlFor="cashflow-category" className="block text-sm font-medium text-neutral-300">
+                          Category
+                        </label>
+                        <select
+                          id="cashflow-category"
+                          value={category}
+                          onChange={(e) => setCategory(e.target.value)}
+                          className="mt-1.5 h-11 w-full rounded-lg border border-border bg-neutral-800 px-3 text-base text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
+                        >
+                          {categoryOptions.map((cat) => (
+                            <option key={cat.id} value={cat.id}>
+                              {cat.label}
+                            </option>
+                          ))}
+                          {category && !categoryOptions.some((cat) => cat.id === category) ? (
+                            <option value={category}>{displayCategory(category)} (existing)</option>
+                          ) : null}
+                        </select>
+                      </div>
+
+                      <div className="col-span-2 min-w-0 md:col-span-1">
+                        <label htmlFor="cashflow-account" className="block text-sm font-medium text-neutral-300">
+                          {kind === "expense" ? "Paid from account / cash" : "Deposit to account / cash"}
+                        </label>
+                        <select
+                          id="cashflow-account"
+                          required
+                          value={accountId}
+                          onChange={(e) => setAccountId(e.target.value)}
+                          disabled={!financeAccounts || financeAccounts.length === 0 || Boolean(financeAccountsError)}
+                          aria-describedby="cashflow-account-help"
+                          className="mt-1.5 h-11 w-full rounded-lg border border-border bg-neutral-800 px-3 text-base text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          <option value="" disabled>
+                            {!financeAccounts
+                              ? "Loading accounts..."
+                              : financeAccounts.length === 0
+                                ? "Add an account first"
+                                : "Choose an account"}
+                          </option>
+                          {financeAccounts?.map((account) => (
+                            <option key={account.id} value={account.id}>
+                              {account.data.name}
+                              {account.data.isDefaultCashWallet ? " · Default" : ""}
+                              {" · " + (account.data.type === "cash" ? "Cash" : account.data.type)}
+                            </option>
+                          ))}
+                        </select>
+                        <p id="cashflow-account-help" className="mt-1 text-[11px] text-muted">
+                          Cash Wallet is selected by default; choose another account when needed.
+                        </p>
+                      </div>
+                    </>
+                  ) : null}
+
+                  <div className={clsx("col-span-2 min-w-0 xl:col-span-1", transferMode ? "md:col-span-1" : "md:col-span-2")}>
+                    <label htmlFor="cashflow-note" className="block text-sm font-medium text-neutral-300">
+                      Note
+                    </label>
+                    <input
+                      id="cashflow-note"
+                      type="text"
+                      placeholder="Optional note"
+                      value={note}
+                      onChange={(e) => setNote(e.target.value)}
+                      className="mt-1.5 h-11 w-full rounded-lg border border-border bg-neutral-800 px-3 text-base text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
+                    />
+                  </div>
+
+                  <div className="col-span-2 flex min-w-0 items-end md:col-span-1">
+                    <button
+                      type="submit"
+                      disabled={adding || !entryAccountsChosen || !financeAccounts?.length || Boolean(financeAccountsError)}
+                      className="h-11 w-full rounded-lg bg-accent px-3 text-sm font-semibold text-accent-foreground transition-colors hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-neutral-950 disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {adding ? "Saving..." : submitLabel}
+                    </button>
+                  </div>
+                </div>
+              ) : null}
             </form>
           </div>
 

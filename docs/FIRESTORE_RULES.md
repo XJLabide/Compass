@@ -26,7 +26,7 @@ Source of truth: [`firestore.rules`](../firestore.rules).
 | `users/{uid}/prs/{prId}`             | `prValid`         | `weightKg >= 0`, `reps >= 0`, `e1RMKg >= 0`.                 |
 | `users/{uid}/todos/{todoId}`          | `todoValid`       | Validates title, completion state, and optional project metadata. |
 | `users/{uid}/projects/{projectId}`    | `projectValid`    | Requires an ordered column list and bounded metadata.        |
-| `users/{uid}/expenses/{expenseId}`    | `expenseValid`    | Income/expense values, category, and local date.             |
+| `users/{uid}/expenses/{expenseId}`    | `expenseValid`    | Income, expense, and transfer values, category, and local date. A transfer needs two different accounts, a negative source change, and a positive destination change; other kinds cannot have `toAccountId`. |
 | `users/{uid}/budgets/{budgetId}`      | `budgetValid`     | Mode, amount, date range, and active state.                   |
 | `users/{uid}/recurringFees/{feeId}`   | `recurringFeeValid` | Amount, currency, cadence, and billing fields.             |
 | `users/{uid}/goals/{goalId}`          | `goalValid`       | Goal fields and nested metric shapes.                         |

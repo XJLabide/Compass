@@ -53,6 +53,12 @@ const INCOME_CATEGORY_LABELS: Record<string, string> = {
   "other-income": "Other income",
 };
 
+/** Assigned by the app to transfers; users never pick these for an expense or income. */
+const TRANSFER_CATEGORY_LABELS: Record<string, string> = {
+  "cash-withdrawal": "Cash withdrawal",
+  transfer: "Transfer",
+};
+
 export const DEFAULT_INCOME_CATEGORY = "other-income";
 
 /** Lowercase + trim a free-form category label to its canonical id. */
@@ -63,6 +69,7 @@ export function normalizeCategory(input: string): string {
 /** Title-case fallback for displaying a custom category that has no label override. */
 export function displayCategory(id: string): string {
   if (INCOME_CATEGORY_LABELS[id]) return INCOME_CATEGORY_LABELS[id];
+  if (TRANSFER_CATEGORY_LABELS[id]) return TRANSFER_CATEGORY_LABELS[id];
   if ((SEEDED_CATEGORY_LABELS as Record<string, string>)[id]) {
     return SEEDED_CATEGORY_LABELS[id as ExpenseCategory];
   }
@@ -81,6 +88,10 @@ export interface CategoryEntry {
 
 export function listIncomeCategories(): CategoryEntry[] {
   return Object.entries(INCOME_CATEGORY_LABELS).map(([id, label]) => ({ id, label, custom: false }));
+}
+
+export function listTransferCategories(): CategoryEntry[] {
+  return Object.entries(TRANSFER_CATEGORY_LABELS).map(([id, label]) => ({ id, label, custom: false }));
 }
 
 /** Combined seeded + custom list, deduped, with income filtered out for expense pickers. */

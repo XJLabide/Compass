@@ -65,7 +65,7 @@ export const NORI_TOOLS: ToolDef[] = [
   {
     name: "list_expenses",
     description:
-      "List expenses or income for a month. Returns amount, kind, category, note, date.",
+      "List expenses, income, and transfers for a month. Returns amount, kind, category, note, date, accountName, toAccountName. kind 'transfer' is money moved from accountName to toAccountName, including cash withdrawals; it is not spending or income, so never add it to either total.",
     parameters: {
       type: "object",
       properties: {
@@ -76,7 +76,7 @@ export const NORI_TOOLS: ToolDef[] = [
         },
         kind: {
           type: "string",
-          enum: ["expense", "income", "all"],
+          enum: ["expense", "income", "transfer", "all"],
           description: "Default 'all'.",
         },
       },
@@ -162,7 +162,7 @@ export const NORI_TOOLS: ToolDef[] = [
   {
     name: "add_expense",
     description:
-      "Log an expense or income for the user's local date and link it to a saved account or cash account. Amount is in MAJOR units (e.g. 12.50 = $12.50). Always call list_accounts first. If the user did not name an account, use the account marked isDefaultCashWallet; only ask if no default wallet is available.",
+      "Log an expense or income for the user's local date and link it to a saved account or cash account. Amount is in MAJOR units (e.g. 12.50 = $12.50). Always call list_accounts first. If the user did not name an account, use the account marked isDefaultCashWallet; only ask if no default wallet is available. Never use this for a cash withdrawal or for moving money between the user's own accounts, because that would count as spending or income. Tell the user to record those in Finances > Spending > Transfer.",
     parameters: {
       type: "object",
       properties: {

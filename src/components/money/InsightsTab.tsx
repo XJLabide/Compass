@@ -12,6 +12,7 @@ import type { AccountBalanceDoc, BudgetDoc, ExpenseDoc, PortfolioHoldingDoc, Rec
 import { displayCategory } from "@/lib/money/categories";
 import { formatCurrencyAmount } from "@/lib/money/currency";
 import { isLegacySeededAccount, isLegacySeededPortfolioHolding } from "@/lib/money/legacyFinanceSeeds";
+import { isTransfer, transferRoute } from "@/lib/money/transfers";
 import MonthPicker from "@/components/money/MonthPicker";
 
 type Row<T> = { id: string; data: T };
@@ -135,7 +136,9 @@ function IncomeExpenseChart({ data, currency, hideAmounts }: { data: IncomeExpen
 }
 
 export default function InsightsTab({ uid, today, currency, hideAmounts }: { uid: string; today: string; currency: string; hideAmounts: boolean }) {
-  const expenses = useFinanceRows<ExpenseDoc>(uid, expensesPath);
+  const entries = useFinanceRows<ExpenseDoc>(uid, expensesPath);
+  // Transfers stay in the recent list below; every figure uses this transfer-free list.
+  const expenses = useMemo(() => entries?.filter((row) => !isTransfer(row.data)) ?? null, [entries]);
   const budgets = useFinanceRows<BudgetDoc>(uid, budgetsPath);
   const recurring = useFinanceRows<RecurringFeeDoc>(uid, recurringFeesPath);
   const rawAccounts = useFinanceRows<AccountBalanceDoc>(uid, accountsPath);
@@ -305,7 +308,7 @@ export default function InsightsTab({ uid, today, currency, hideAmounts }: { uid
   }, [expenses, yearStart, yearEnd, priorYear, currency, rates]);
   const annualComparisonAvailable = Boolean(expenses?.some(({ data }) => data.localDate >= priorYear + "-01-01" && data.localDate <= priorYear + "-" + yearEnd.slice(5)));
 
-  const recentTransactions = [...(expenses ?? [])]
+  const recentTransactions = [...(entries ?? [])]
     .filter(({ data }) => data.localDate >= monthStart && data.localDate <= monthEnd)
     .sort((a, b) => b.data.localDate.localeCompare(a.data.localDate))
     .slice(0, 4);
@@ -470,7 +473,7 @@ export default function InsightsTab({ uid, today, currency, hideAmounts }: { uid
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel title="Recent transactions" description="Latest entries in this month">
-          {recentTransactions.length ? <div className="divide-y divide-border">{recentTransactions.map((row) => <Link key={row.id} href={linkToTransactions(row.data.localDate, row.data.localDate)} className="flex items-center justify-between gap-3 py-2.5 text-sm hover:text-accent"><span><span className="block text-neutral-100">{row.data.note || displayCategory(row.data.category)}</span><span className="text-xs text-muted">{format(new Date(`${row.data.localDate}T12:00:00`), "MMM d")} · {row.data.kind}</span></span><span className="tabular-nums text-neutral-100">{row.data.kind === "income" ? "+" : "−"}{formatCurrencyAmount(row.data.amountMinor / 100, row.data.currency || currency, 2, hideAmounts)}</span></Link>)}</div> : <p className="text-sm text-muted">No transactions recorded this month.</p>}
+          {recentTransactions.length ? <div className="divide-y divide-border">{recentTransactions.map((row) => <Link key={row.id} href={linkToTransactions(row.data.localDate, row.data.localDate)} className="flex items-center justify-between gap-3 py-2.5 text-sm hover:text-accent"><span><span className="block text-neutral-100">{row.data.note || displayCategory(row.data.category)}</span><span className="text-xs text-muted">{format(new Date(`${row.data.localDate}T12:00:00`), "MMM d")} · {isTransfer(row.data) ? transferRoute(row.data) : row.data.kind}</span></span><span className="tabular-nums text-neutral-100">{isTransfer(row.data) ? "" : row.data.kind === "income" ? "+" : "−"}{formatCurrencyAmount(row.data.amountMinor / 100, row.data.currency || currency, 2, hideAmounts)}</span></Link>)}</div> : <p className="text-sm text-muted">No transactions recorded this month.</p>}
           <Link href={linkToTransactionsForMonth(month)} className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-accent">View all transactions <ChevronRight className="h-4 w-4" /></Link>
         </Panel>
         <Panel title="Upcoming fees" description={`Recurring commitments: ${money(monthlyFeeTotal)}/month`}>

@@ -91,6 +91,14 @@ _Avoid_: Cash balance
 **Upcoming fee**:
 A scheduled payment to expect, either a recurring charge or a one-time credit or Pay Later payment. A scheduled fee is not itself a recorded transaction.
 
+**Transfer**:
+Money moved between two of the user's own accounts. It changes both balances and is never spending or income.
+_Avoid_: Expense, income, payment
+
+**Cash withdrawal**:
+A transfer from a bank, card, or e-wallet account into a cash wallet. Spending that cash later is recorded as its own expense.
+_Avoid_: Cash expense, ATM expense
+
 **Nori**:
 Compass's optional, user-initiated assistant for understanding and acting on the user's app data.
 _Avoid_: Autonomous agent

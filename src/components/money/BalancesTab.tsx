@@ -11,6 +11,7 @@ import type { AccountBalanceDoc, AccountCardBrand, AccountType } from "@/lib/db/
 import CompassLoader from "@/components/ui/CompassLoader";
 import Skeleton from "@/components/ui/Skeleton";
 import BankAccountCard, { guessAccountCardBrand } from "@/components/money/BankAccountCard";
+import type { AccountTransferAction } from "@/components/money/AccountTransferActions";
 import CashWalletAccount from "@/components/money/CashWalletAccount";
 import type { TransactionRowData } from "@/components/money/TransactionRow";
 import {
@@ -27,6 +28,7 @@ import {
 import { displayCategory } from "@/lib/money/categories";
 import { formatCurrencyAmount, getCurrencySymbol } from "@/lib/money/currency";
 import { isLegacySeededAccount } from "@/lib/money/legacyFinanceSeeds";
+import { involvesAccount, isTransfer, type TransferSelection } from "@/lib/money/transfers";
 
 export interface AccountRow {
   id: string;
@@ -58,17 +60,31 @@ function formatTransactionDate(localDate: string): string {
 
 function AccountTransactionRow({
   row,
+  accountId,
   fallbackCurrency,
   hideAmounts,
 }: {
   row: TransactionRowData;
+  accountId: string;
   fallbackCurrency: string;
   hideAmounts: boolean;
 }) {
-  const isIncome = row.data.kind === "income";
+  const { data } = row;
+  const isTransferRow = isTransfer(data);
+  // For a transfer, show this account's side: its direction, amount, and currency.
+  const isIncoming = isTransferRow ? data.toAccountId === accountId : data.kind === "income";
+  const transferDeltaMinor = isIncoming ? data.toAccountBalanceDeltaMinor : data.accountBalanceDeltaMinor;
+  const transferCurrency = isIncoming ? data.toAccountBalanceCurrency : data.accountBalanceCurrency;
+  const amountMinor = isTransferRow ? Math.abs(transferDeltaMinor ?? data.amountMinor) : data.amountMinor;
+  const amountCurrency = (isTransferRow ? transferCurrency : null) || data.currency || fallbackCurrency;
+  const otherAccount = !isTransferRow
+    ? null
+    : isIncoming
+      ? `From ${data.accountName || "unknown account"}`
+      : `To ${data.toAccountName || "unknown account"}`;
   const category = displayCategory(row.data.category);
   const title = row.data.note?.trim() || category;
-  const details = [row.data.note?.trim() ? category : null, formatTransactionDate(row.data.localDate)]
+  const details = [row.data.note?.trim() ? category : null, otherAccount, formatTransactionDate(row.data.localDate)]
     .filter(Boolean)
     .join(" · ");
 
@@ -78,13 +94,13 @@ function AccountTransactionRow({
         <p className="truncate text-base font-semibold text-neutral-100" title={title}>
           {title}
         </p>
-        <p className="mt-1 truncate text-sm text-neutral-400">{details}</p>
+        <p className={`mt-1 text-sm text-neutral-400 ${isTransferRow ? "break-words" : "truncate"}`}>{details}</p>
       </div>
       <span className="shrink-0 text-right text-base font-medium tabular-nums text-neutral-100">
-        {isIncome ? "+" : "−"}
+        {isIncoming ? "+" : "−"}
         {formatCurrencyAmount(
-          row.data.amountMinor / 100,
-          row.data.currency || fallbackCurrency,
+          amountMinor / 100,
+          amountCurrency,
           2,
           hideAmounts,
         )}
@@ -101,6 +117,7 @@ export default function BalancesTab({
   defaultCashSetupError,
   transactionsError,
   onRetryTransactions,
+  onStartTransfer,
 }: {
   uid: string;
   userCurrency?: string;
@@ -109,6 +126,8 @@ export default function BalancesTab({
   defaultCashSetupError: string | null;
   transactionsError: string | null;
   onRetryTransactions: () => void;
+  /** Opens the transfer form; a side left empty gets its default account. */
+  onStartTransfer: (selection: TransferSelection) => void;
 }) {
   const [accounts, setAccounts] = useState<AccountRow[] | null>(null);
   const [accountsError, setAccountsError] = useState<string | null>(null);
@@ -166,7 +185,7 @@ export default function BalancesTab({
   const detailTransactions = useMemo(() => {
     if (!transactions || !detailAccountId) return [];
     return transactions
-      .filter((row) => row.data.accountId === detailAccountId)
+      .filter((row) => involvesAccount(row.data, detailAccountId))
       .sort((left, right) => {
         const dateDifference = right.data.localDate.localeCompare(left.data.localDate);
         return dateDifference || transactionTimestamp(right) - transactionTimestamp(left);
@@ -314,7 +333,7 @@ export default function BalancesTab({
     }
   };
 
-  const handleEditAccount = (account: AccountRow) => {
+  const resetAccountDetails = () => {
     cardAnimationRef.current?.cancel();
     cardAnimationRef.current = null;
     if (detailCardRef.current) {
@@ -325,6 +344,10 @@ export default function BalancesTab({
     setDetailPhase("idle");
     setOriginRect(null);
     originTransformRef.current = null;
+  };
+
+  const handleEditAccount = (account: AccountRow) => {
+    resetAccountDetails();
     setEditAccount(account);
     setName(account.data.name);
     setType(account.data.type);
@@ -334,6 +357,22 @@ export default function BalancesTab({
     );
     setBalance((account.data.balanceMinor / 100).toString());
     setModalOpen(true);
+  };
+
+  const transferActionsFor = (account: AccountRow): AccountTransferAction[] => {
+    if (!accounts || accounts.length < 2) return [];
+    const start = (selection: TransferSelection) => () => {
+      resetAccountDetails();
+      onStartTransfer(selection);
+    };
+    const { name } = account.data;
+    if (account.data.type === "cash") {
+      return [{ label: "Add cash", ariaLabel: `Add cash to ${name}`, onClick: start({ fromId: "", toId: account.id }) }];
+    }
+    return [
+      { label: "Withdraw", ariaLabel: `Withdraw from ${name}`, onClick: start({ fromId: account.id, toId: "" }) },
+      { label: "Transfer in", ariaLabel: `Transfer in to ${name}`, onClick: start({ fromId: "", toId: account.id }) },
+    ];
   };
 
   const closeAccountDetails = () => {
@@ -471,6 +510,7 @@ export default function BalancesTab({
                 onDelete={onDelete}
                 onSetDefault={() => void handleSetDefaultCashWallet(acc.id)}
                 onSelect={onSelect}
+                transferActions={transferActionsFor(acc)}
                 isHidden={detailAccountId === acc.id}
               />
             ) : (
@@ -482,6 +522,7 @@ export default function BalancesTab({
                 onEdit={onEdit}
                 onDelete={onDelete}
                 onSelect={onSelect}
+                transferActions={transferActionsFor(acc)}
                 isHidden={detailAccountId === acc.id}
               />
             );
@@ -553,6 +594,22 @@ export default function BalancesTab({
                   </div>
                 )}
 
+                {transferActionsFor(detailAccount).length > 0 ? (
+                  <div className="flex flex-wrap gap-3">
+                    {transferActionsFor(detailAccount).map((action) => (
+                      <button
+                        key={action.label}
+                        type="button"
+                        onClick={action.onClick}
+                        aria-label={action.ariaLabel}
+                        className="inline-flex h-11 min-w-32 flex-1 items-center justify-center rounded-full bg-neutral-900 px-4 text-sm font-medium text-neutral-200 transition-colors hover:bg-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                      >
+                        {action.label}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+
                 <section aria-labelledby="account-transactions-title" className="space-y-3">
                   <div className="flex flex-wrap items-end justify-between gap-3">
                     <div>
@@ -602,6 +659,7 @@ export default function BalancesTab({
                         <AccountTransactionRow
                           key={row.id}
                           row={row}
+                          accountId={detailAccount.id}
                           fallbackCurrency={userCurrency}
                           hideAmounts={hideAmounts}
                         />

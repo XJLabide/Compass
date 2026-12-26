@@ -69,6 +69,7 @@ import type {
   TodoDoc,
 } from "@/lib/db/types";
 import { getFirebaseDb } from "@/lib/firebase";
+import { isTransfer } from "@/lib/money/transfers";
 import {
   getTodayScheduled,
 } from "@/lib/workout/scheduling";
@@ -329,6 +330,7 @@ export default function TodayPage() {
     let income = 0;
     let expense = 0;
     for (const e of todayExpenses ?? []) {
+      if (isTransfer(e)) continue;
       if (e.kind === "income") income += e.amountMinor;
       else expense += e.amountMinor;
     }
@@ -363,7 +365,7 @@ export default function TodayPage() {
         `${routinesLeft} habit${routinesLeft === 1 ? "" : "s"} still open`,
       );
     }
-    if (todayExpenses !== null && todayExpenses.length === 0) {
+    if (todayExpenses !== null && todayExpenses.every(isTransfer)) {
       reminders.push("no spending or income logged");
     }
     if (dailyLoaded && !mealsLogged) {
