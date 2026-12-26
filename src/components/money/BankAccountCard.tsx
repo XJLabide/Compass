@@ -1,9 +1,10 @@
 "use client";
 
-import { Edit2, Trash2, Wifi } from "lucide-react";
+import { Wifi } from "lucide-react";
 import type { CSSProperties } from "react";
 
 import SpotlightCard from "@/components/SpotlightCard";
+import AccountTransferActions, { type AccountTransferAction } from "@/components/money/AccountTransferActions";
 import type { AccountBalanceDoc, AccountCardBrand, AccountType } from "@/lib/db/types";
 import { formatCurrencyAmount } from "@/lib/money/currency";
 
@@ -206,6 +207,7 @@ export default function BankAccountCard({
   onEdit,
   onDelete,
   onSelect,
+  transferActions = [],
   isDetail = false,
   isHidden = false,
 }: {
@@ -215,6 +217,7 @@ export default function BankAccountCard({
   onEdit: () => void;
   onDelete: () => void;
   onSelect: (originRect: DOMRect) => void;
+  transferActions?: AccountTransferAction[];
   isDetail?: boolean;
   isHidden?: boolean;
 }) {
@@ -304,33 +307,34 @@ export default function BankAccountCard({
       )}
 
       {!isDetail ? (
-        <div className="mt-2 flex justify-end gap-1.5">
-          <button
-            type="button"
-            onClick={onEdit}
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-lg px-3 text-xs font-medium text-muted transition-colors hover:bg-neutral-900 hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-            title="Edit account balance"
-            aria-label={"Edit " + account.name + " balance"}
-          >
-            <Edit2 aria-hidden="true" className="h-4 w-4" />
-            Edit
-          </button>
-          {account.isDefaultCashWallet ? (
-            <span className="inline-flex h-10 items-center rounded-lg px-3 text-xs font-medium text-[#a1e4b8]">
-              Default wallet
-            </span>
-          ) : (
+        <div className="mt-2 flex flex-wrap items-center justify-end gap-1.5">
+          <AccountTransferActions actions={transferActions} />
+          <div className="ml-auto flex gap-1.5">
             <button
               type="button"
-              onClick={onDelete}
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-lg px-3 text-xs font-medium text-muted transition-colors hover:bg-neutral-900 hover:text-rose-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-              title="Delete account"
-              aria-label={"Delete " + account.name + " account"}
+              onClick={onEdit}
+              className="inline-flex h-11 items-center justify-center rounded-lg px-2 text-xs font-medium text-muted transition-colors hover:bg-neutral-900 hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              title="Edit account balance"
+              aria-label={"Edit " + account.name + " balance"}
             >
-              <Trash2 aria-hidden="true" className="h-4 w-4" />
-              Delete
+              Edit
             </button>
-          )}
+            {account.isDefaultCashWallet ? (
+              <span className="inline-flex h-11 items-center rounded-lg px-2 text-xs font-medium text-[#a1e4b8]">
+                Default wallet
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={onDelete}
+                className="inline-flex h-11 items-center justify-center rounded-lg px-2 text-xs font-medium text-muted transition-colors hover:bg-neutral-900 hover:text-rose-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                title="Delete account"
+                aria-label={"Delete " + account.name + " account"}
+              >
+                Delete
+              </button>
+            )}
+          </div>
         </div>
       ) : null}
     </article>

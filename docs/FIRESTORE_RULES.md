@@ -26,7 +26,7 @@ Source of truth: [`firestore.rules`](../firestore.rules).
 | `users/{uid}/prs/{prId}`             | `prValid`         | `weightKg >= 0`, `reps >= 0`, `e1RMKg >= 0`.                 |
 | `users/{uid}/todos/{todoId}`          | `todoValid`       | Validates title, completion state, and optional project metadata. |
 | `users/{uid}/projects/{projectId}`    | `projectValid`    | Requires an ordered column list and bounded metadata.        |
-| `users/{uid}/expenses/{expenseId}`    | `expenseValid`    | Income/expense values, category, and local date.             |
+| `users/{uid}/expenses/{expenseId}`    | `expenseValid`    | Income, expense, and transfer values, category, and local date. A transfer needs two different accounts, a negative source change, and a positive destination change; other kinds cannot have `toAccountId`. |
 | `users/{uid}/budgets/{budgetId}`      | `budgetValid`     | Mode, amount, date range, and active state.                   |
 | `users/{uid}/recurringFees/{feeId}`   | `recurringFeeValid` | Amount, currency, cadence, and billing fields.             |
 | `users/{uid}/goals/{goalId}`          | `goalValid`       | Goal fields and nested metric shapes.                         |
@@ -79,6 +79,8 @@ firebase deploy --only firestore:rules
 `npm run dev` starts Auth and Firestore emulators under the demo project
 `demo-compass-local`. It connects to database `p-tracker`, which loads the
 checked-in `firestore.rules` file. Local reads and writes stay in the emulator.
+Each start loads that file into the emulator, including one that is already
+running. After editing the rules, run `npm run dev` again to apply them locally.
 
 ```bash
 npm run dev

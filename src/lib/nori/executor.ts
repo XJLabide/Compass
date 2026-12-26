@@ -49,6 +49,7 @@ import { lbToKg } from "@/lib/workout/units";
 import { findTool } from "@/lib/nori/tools";
 import { convertMinorAmount, stageAccountBalanceChange } from "@/lib/money/accountBalanceLedger";
 import { isLegacySeededAccount } from "@/lib/money/legacyFinanceSeeds";
+import { isTransfer } from "@/lib/money/transfers";
 
 /**
  * Executes a tool call from Nori. Returns a string suitable for posting back
@@ -263,6 +264,7 @@ async function listExpenses(
       note: e.note ?? null,
       date: e.localDate,
       accountName: e.accountName ?? null,
+      toAccountName: e.toAccountName ?? null,
     })),
   });
 }
@@ -401,6 +403,7 @@ async function summary(ctx: ToolContext, args: ParsedArgs): Promise<string> {
   let expense = 0;
   for (const doc of expensesSnap.docs) {
     const e = doc.data() as ExpenseDoc;
+    if (isTransfer(e)) continue;
     if (e.kind === "income") income += e.amountMinor;
     else expense += e.amountMinor;
   }

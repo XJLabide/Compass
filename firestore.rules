@@ -186,10 +186,20 @@ service cloud.firestore {
         && data.archived is bool;
     }
 
+    function transferSidesValid(data) {
+      return data.amountMinor > 0
+        && data.accountId is string && data.accountId.size() > 0
+        && data.toAccountId is string && data.toAccountId.size() > 0
+        && data.accountId != data.toAccountId
+        && data.accountBalanceDeltaMinor is int && data.accountBalanceDeltaMinor < 0
+        && data.toAccountBalanceDeltaMinor is int && data.toAccountBalanceDeltaMinor > 0;
+    }
+
     function expenseValid(data) {
       return data.amountMinor is int && data.amountMinor >= 0 && data.amountMinor <= 100000000
         && data.currency is string && data.currency.size() == 3
-        && data.kind in ['expense', 'income']
+        && data.kind in ['expense', 'income', 'transfer']
+        && (data.kind == 'transfer' ? transferSidesValid(data) : !('toAccountId' in data))
         && data.category is string
         && data.localDate is string
         && (!('note' in data) || (data.note is string && data.note.size() <= 1000));

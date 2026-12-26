@@ -9,6 +9,7 @@ import { useUserData } from "@/lib/data/UserDataProvider";
 import { useActiveDay } from "@/lib/day/ActiveDayProvider";
 import { expensesPath } from "@/lib/db/paths";
 import type { ExpenseDoc } from "@/lib/db/types";
+import { isTransfer } from "@/lib/money/transfers";
 import Skeleton from "@/components/ui/Skeleton";
 
 export interface MoneySummaryProps {
@@ -64,6 +65,7 @@ export default function MoneySummary({ uid, timezone }: MoneySummaryProps) {
     let cur = profile?.currency ?? DEFAULT_CURRENCY;
     const cats = new Map<string, number>();
     for (const r of rows ?? []) {
+      if (isTransfer(r)) continue;
       cur = r.currency || cur;
       if (r.kind === "income") {
         inc += r.amountMinor;
@@ -129,7 +131,7 @@ export default function MoneySummary({ uid, timezone }: MoneySummaryProps) {
     );
   }
 
-  const empty = rows.length === 0;
+  const empty = rows.every(isTransfer);
 
   return (
     <section

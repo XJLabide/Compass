@@ -7,12 +7,14 @@ import {
   getAuth,
 } from "firebase/auth";
 import {
+  and,
   collection,
   connectFirestoreEmulator,
   deleteDoc,
   doc,
   getDocs,
   getFirestore,
+  or,
   orderBy,
   query,
   serverTimestamp,
@@ -50,6 +52,7 @@ const db = getFirestore(app, "p-tracker");
 connectFirestoreEmulator(db, "127.0.0.1", 8281);
 
 let expenseRef;
+let transferRef;
 let testUser;
 const timeoutId = setTimeout(() => {
   process.stderr.write(
@@ -133,12 +136,75 @@ try {
     "Negative transaction amount write",
   );
 
+  const transfer = {
+    amountMinor: 50000,
+    currency: "PHP",
+    kind: "transfer",
+    category: "cash-withdrawal",
+    localDate: today,
+    accountId: "rules-check-bank",
+    accountName: "Bank",
+    accountBalanceDeltaMinor: -50000,
+    accountBalanceCurrency: "PHP",
+    toAccountId: "rules-check-wallet",
+    toAccountName: "Cash Wallet",
+    toAccountBalanceDeltaMinor: 50000,
+    toAccountBalanceCurrency: "PHP",
+    date: serverTimestamp(),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  transferRef = doc(
+    db,
+    "users",
+    testUser.uid,
+    "expenses",
+    `rules-check-transfer-${randomUUID()}`,
+  );
+  await setDoc(transferRef, transfer);
+
+  await expectPermissionDenied(
+    setDoc(doc(db, "users", testUser.uid, "expenses", "same-account-transfer"), {
+      ...transfer,
+      toAccountId: transfer.accountId,
+    }),
+    "Same-account transfer write",
+  );
+
+  await expectPermissionDenied(
+    setDoc(doc(db, "users", testUser.uid, "expenses", "expense-with-destination"), {
+      ...transfer,
+      kind: "expense",
+      category: "food",
+    }),
+    "Expense write with toAccountId",
+  );
+
+  for (const accountId of [transfer.accountId, transfer.toAccountId]) {
+    const accountResults = await getDocs(
+      query(
+        collection(db, "users", testUser.uid, "expenses"),
+        and(
+          or(where("accountId", "==", accountId), where("toAccountId", "==", accountId)),
+          where("localDate", ">=", monthStart),
+          where("localDate", "<=", monthEnd),
+        ),
+        orderBy("localDate", "desc"),
+        orderBy("date", "desc"),
+      ),
+    );
+    if (accountResults.docs.length !== 1 || accountResults.docs[0].id !== transferRef.id) {
+      throw new Error(`Account query for ${accountId} did not return only the transfer`);
+    }
+  }
+
   process.stdout.write(
-    "PASS: budget-period and all-history owner queries, cross-user denial, and invalid-write denial.\n",
+    "PASS: budget-period, all-history, and either-side account owner queries, transfer write, cross-user denial, and invalid-write denials.\n",
   );
 } finally {
   clearTimeout(timeoutId);
   if (expenseRef) await deleteDoc(expenseRef).catch(() => {});
+  if (transferRef) await deleteDoc(transferRef).catch(() => {});
   if (testUser) await deleteUser(testUser).catch(() => {});
   await deleteApp(app);
 }

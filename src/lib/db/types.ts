@@ -714,9 +714,12 @@ export interface ExpenseDoc {
   amountMinor: number;
   /** ISO 4217 currency code, e.g. "USD", "PHP". Stored as-entered. */
   currency: string;
-  /** "expense" subtracts from totals, "income" adds. */
-  kind: "expense" | "income";
-  /** Linked account/cash balance. Optional only for entries saved before account linking. */
+  /**
+   * "expense" subtracts from totals, "income" adds. "transfer" moves money
+   * between two of the user's accounts and never counts toward either total.
+   */
+  kind: "expense" | "income" | "transfer";
+  /** Linked account/cash balance; the source account for a transfer. Optional only for entries saved before account linking. */
   accountId?: string;
   /** Account name at the time of entry, retained for transaction history. */
   accountName?: string;
@@ -724,6 +727,14 @@ export interface ExpenseDoc {
   accountBalanceDeltaMinor?: number;
   /** Currency used for accountBalanceDeltaMinor. */
   accountBalanceCurrency?: string;
+  /** Destination account. Present only when `kind` is "transfer". */
+  toAccountId?: string;
+  /** Destination account name at the time of entry. */
+  toAccountName?: string;
+  /** Positive adjustment applied to the destination, in that account's minor units. */
+  toAccountBalanceDeltaMinor?: number;
+  /** Currency used for toAccountBalanceDeltaMinor. */
+  toAccountBalanceCurrency?: string;
   /** Category — built-in (`ExpenseCategory`) OR a user-defined custom string. */
   category: string;
   /** Optional short note ("lunch w/ john"). */
