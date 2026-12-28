@@ -141,14 +141,25 @@ export default function NutritionPage() {
     );
   }
 
-  if (!hasActiveDay) {
+  // Earlier days stay open for viewing and logging after the day has ended.
+  if (!hasActiveDay && activeDate === today) {
     return (
       <section className="space-y-6 pb-12">
         <header className="flex items-center justify-between gap-3">
           <h1 className="text-[28px] font-semibold tracking-tight text-white">Nutrition</h1>
-          <Link href="/nutrition/history" className="text-sm text-neutral-300 hover:text-white">History</Link>
+          <div className="flex items-center gap-4">
+            <Link href="/nutrition/history" className="text-sm text-neutral-300 hover:text-white">History</Link>
+            <DatePicker
+              compact
+              id="nutrition-date"
+              value={activeDate}
+              today={today}
+              min={minBackfill}
+              onPick={handleDateChange}
+            />
+          </div>
         </header>
-        <StartDayPrompt scope="meals and nutrition" />
+        <StartDayPrompt action="log meals" />
       </section>
     );
   }

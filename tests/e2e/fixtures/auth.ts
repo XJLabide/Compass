@@ -201,6 +201,20 @@ export async function signInAs(
   return uid;
 }
 
+/** End the day that `signIn` starts, for tests that need no day in progress. */
+export async function clearActiveDay(uid: string): Promise<void> {
+  const url = `http://127.0.0.1:8281/v1/projects/${PROJECT_ID}/databases/p-tracker/documents/users/${uid}/profile/profile?updateMask.fieldPaths=activeDayDate`;
+  const res = await fetch(url, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: "Bearer owner",
+    },
+    body: JSON.stringify({ fields: {} }),
+  });
+  if (!res.ok) throw new Error(`clearActiveDay failed (${res.status}): ${await res.text()}`);
+}
+
 /** Sign in without seeding a profile — for tests that exercise the wizard itself. */
 export async function signInWithoutOnboarding(
   page: Page,

@@ -182,8 +182,13 @@ export default function CheckInForm(props: CheckInFormProps) {
       ? initialLocalDate
       : today;
 
-  if (!hasActiveDay) {
-    return <StartDayPrompt scope="daily logs" />;
+  // Earlier days can still be filled in after the day has ended.
+  if (!hasActiveDay && localDate === today) {
+    return (
+      <div className="mt-4">
+        <StartDayPrompt action="fill in your daily log" />
+      </div>
+    );
   }
 
   return (

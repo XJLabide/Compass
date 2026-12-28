@@ -264,7 +264,7 @@ export default function TodosTab() {
         </div>
       </form>
 
-      {!hasActiveDay ? <StartDayPrompt scope="today's todo tracking" /> : null}
+      {!hasActiveDay ? <StartDayPrompt action="check off todos" /> : null}
 
       {projectsFailed ? (
         <p role="alert" className="text-sm text-rose-300">

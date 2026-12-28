@@ -174,7 +174,7 @@ export default function RoutinesTab() {
         </button>
       </div>
 
-      {!hasActiveDay ? <StartDayPrompt scope="routine tracking" /> : null}
+      {!hasActiveDay ? <StartDayPrompt action="check off routines" /> : null}
 
       {/* Add form */}
       <form

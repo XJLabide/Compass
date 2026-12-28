@@ -274,14 +274,14 @@ export default function FinancePage() {
 
   // An account card opened the transfer form: bring it into view, ready for the amount.
   useEffect(() => {
-    if (!focusEntryForm || activeTab !== "spending" || !hasActiveDay) return;
+    if (!focusEntryForm || activeTab !== "spending") return;
     const frame = window.requestAnimationFrame(() => {
       document.getElementById("cashflow-entry")?.scrollIntoView({ block: "start" });
       amountInputRef.current?.focus({ preventScroll: true });
       setFocusEntryForm(false);
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [activeTab, focusEntryForm, hasActiveDay]);
+  }, [activeTab, focusEntryForm]);
 
   const expenseCategoryOptions = useMemo(() => listExpenseCategories(profile), [profile]);
   const categoryOptions = kind === "income" ? listIncomeCategories() : expenseCategoryOptions;
@@ -833,6 +833,8 @@ export default function FinancePage() {
   const transferFrom = financeAccounts?.find((account) => account.id === transferSelection.fromId);
   const transferTo = financeAccounts?.find((account) => account.id === transferSelection.toId);
   const entryAccountsChosen = transferMode ? Boolean(transferFrom && transferTo) : Boolean(accountId);
+  // New entries need a day in progress. Saved ones can always be corrected.
+  const showEntryForm = hasActiveDay || editingExpenseId !== null;
   const submitLabel = editingExpenseId
     ? "Update"
     : !transferMode
@@ -988,10 +990,6 @@ export default function FinancePage() {
       {activeTab === "insights" && (
         <InsightsTab uid={uid} today={today} currency={userCurrency} hideAmounts={hideAmounts} />
       )}
-
-      {activeTab === "spending" && !hasActiveDay ? (
-        <StartDayPrompt scope="spending entries" />
-      ) : null}
 
       {activeTab === "budget" && (
         <div className="space-y-6">
@@ -1154,7 +1152,7 @@ export default function FinancePage() {
         </div>
       )}
 
-      {activeTab === "spending" && hasActiveDay && (
+      {activeTab === "spending" && (
         <div className="space-y-6">
           <section
             style={activeBudget ? FINANCE_HERO_BACKGROUND_STYLE : undefined}
@@ -1245,11 +1243,14 @@ export default function FinancePage() {
             )}
           </section>
 
-          {/* Quick Expense/Income Entry Form */}
+          {showEntryForm ? null : <StartDayPrompt action="log spending" />}
+
+          {/* Quick Expense/Income Entry Form. Its messages, such as Undo, show even without the form. */}
+          {showEntryForm || entryNotice || entryError ? (
           <div id="cashflow-entry" className="scroll-mt-4 rounded-xl border border-border bg-neutral-900/40 p-4 space-y-4">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <h3 className="text-sm font-semibold text-neutral-100">
-                {editingExpenseId ? "Edit Cash Flow Entry" : "Log Cash Flow Entry"}
+                {editingExpenseId ? "Edit Cash Flow Entry" : showEntryForm ? "Log Cash Flow Entry" : "Cash Flow"}
               </h3>
               {editingExpenseId ? (
                 <button
@@ -1284,7 +1285,7 @@ export default function FinancePage() {
               </div>
             ) : null}
 
-            {!transferMode && entryOutsidePeriod && dismissedOutsidePeriodKey !== outsidePeriodNoticeKey ? (
+            {showEntryForm && !transferMode && entryOutsidePeriod && dismissedOutsidePeriodKey !== outsidePeriodNoticeKey ? (
               <div role="status" className="flex items-start justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
                 <span>This date is outside the active budget period. The entry will appear in transactions but will not count toward this budget.</span>
                 <button
@@ -1298,6 +1299,7 @@ export default function FinancePage() {
               </div>
             ) : null}
 
+            {showEntryForm ? (
             <form onSubmit={handleAddExpense} className="space-y-3">
               <div className="grid grid-cols-1 gap-4 md:grid-cols-[300px_minmax(0,1fr)]">
                 <div className="min-w-0">
@@ -1489,7 +1491,9 @@ export default function FinancePage() {
                 </div>
               ) : null}
             </form>
+            ) : null}
           </div>
+          ) : null}
 
           {/* Transactions History */}
           <div className="space-y-3">

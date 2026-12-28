@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { usePathname } from "next/navigation";
 
+import StartDayPrompt from "@/components/day/StartDayPrompt";
 import { useUserData } from "@/lib/data/UserDataProvider";
 import { useActiveDay } from "@/lib/day/ActiveDayProvider";
 import { useBodyScrollLock } from "@/lib/ui/useBodyScrollLock";
@@ -79,9 +80,6 @@ export default function QuickCaptureFab() {
     activeDate: today,
     hasActiveDay,
     isCarriedOver,
-    startDay,
-    saving: daySaving,
-    error: dayError,
   } = useActiveDay();
 
   const [open, setOpen] = useState(false);
@@ -132,13 +130,11 @@ export default function QuickCaptureFab() {
                 <span className="text-sm font-semibold text-neutral-200">
                   {kind ? `Log ${kind}` : "Quick capture"}
                 </span>
-                <p className="text-[11px] text-muted">
-                  {hasActiveDay
-                    ? isCarriedOver
-                      ? `Still logging ${today}`
-                      : `Logging ${today}`
-                    : "Start your day before logging"}
-                </p>
+                {hasActiveDay ? (
+                  <p className="text-[11px] text-muted">
+                    {isCarriedOver ? `Still logging ${today}` : `Logging ${today}`}
+                  </p>
+                ) : null}
               </div>
               <button
                 type="button"
@@ -152,20 +148,7 @@ export default function QuickCaptureFab() {
 
             <div className="mt-3">
               {!hasActiveDay ? (
-                <div className="space-y-3">
-                  <p className="text-sm text-muted">
-                    Start your day first so quick captures attach to the right date.
-                  </p>
-                  {dayError ? <ErrMsg msg={dayError} /> : null}
-                  <button
-                    type="button"
-                    onClick={() => void startDay()}
-                    disabled={daySaving}
-                    className="ui-pressable h-11 w-full rounded-md bg-accent text-sm font-semibold text-neutral-900 hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {daySaving ? "Starting..." : "Start My Day"}
-                  </button>
-                </div>
+                <StartDayPrompt action="use quick capture" onNavigate={close} />
               ) : kind === null ? (
                 <KindGrid onPick={setKind} />
               ) : kind === "weight" ? (

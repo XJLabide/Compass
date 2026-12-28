@@ -57,7 +57,8 @@ The menu should group its destinations under headings:
 ### End Day behavior
 
 - Provide an **End Day** button for ending the active daily tracking day.
-- Ending the day pauses new daily logs until the user explicitly taps **Start My Day**.
+- Ending the day pauses new daily logs until the user explicitly taps **Start my day** on Today.
+- Today is the only place a day starts. Where logging needs a day, other pages show a notice that links there. It never covers the page, and saved records and earlier dates stay open.
 - Ending the day does not lock the user out of the web app, redirect them away, or prevent navigation to other sections.
 - Saved records remain intact and accessible. Earlier dates can still be viewed or backfilled.
 - Before confirming End Day, the app may show reminders for unfinished daily items; the existing implementation does this.
