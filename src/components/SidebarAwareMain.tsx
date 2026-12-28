@@ -19,6 +19,8 @@ import type { ReactNode } from "react";
 export default function SidebarAwareMain({ children }: { children: ReactNode }) {
   const { collapsed } = useSidebar();
   const pathname = usePathname() ?? "/";
+  // Today sets its cards side by side, so it can use more of a wide screen.
+  const isWidePage = pathname === "/today";
   const fullWidth = pathname === "/projects" || pathname.startsWith("/projects/");
 
   return (
@@ -42,7 +44,11 @@ export default function SidebarAwareMain({ children }: { children: ReactNode }) 
       <div
         className={clsx(
           "mx-auto w-full min-w-0",
-          fullWidth ? "max-w-none md:h-full md:min-h-0" : "max-w-7xl",
+          fullWidth
+            ? "max-w-none md:h-full md:min-h-0"
+            : isWidePage
+              ? "max-w-screen-2xl"
+              : "max-w-7xl",
         )}
       >
         {children}

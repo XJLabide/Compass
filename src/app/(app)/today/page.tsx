@@ -20,7 +20,7 @@ import MorningStep, {
 } from "@/components/today/MorningStep";
 import OfflinePlanNote from "@/components/today/OfflinePlanNote";
 import PriorityBlock from "@/components/today/PriorityBlock";
-import RoutinesCard from "@/components/today/RoutinesCard";
+import RoutinesCard, { ManageRoutinesDialog } from "@/components/today/RoutinesCard";
 import ScheduleCard from "@/components/today/ScheduleCard";
 import { CardSkeleton } from "@/components/today/SectionCard";
 import TodayHeader from "@/components/today/TodayHeader";
@@ -59,6 +59,9 @@ const CARD_ORDER: Record<DayBlock, CardName[]> = {
   evening: ["routines", "due", "schedule"],
   night: ["routines", "due", "schedule"],
 };
+
+/** On wide screens, a routine list longer than this spans the page in columns. */
+const SIDE_ROUTINES = 5;
 
 const NO_PRIORITIES: DailyPriority[] = [];
 
@@ -126,6 +129,7 @@ export default function TodayPage() {
   // the one in progress, the dialog closes and its draft is dropped.
   const [editingDate, setEditingDate] = useState<string | null>(null);
   const [reviewingDate, setReviewingDate] = useState<string | null>(null);
+  const [isManagingRoutines, setIsManagingRoutines] = useState(false);
   const [isEnding, setIsEnding] = useState(false);
   const isEditing = mode === "active" && editingDate === date;
   // Ending the day makes it inactive before the write is confirmed.
@@ -336,6 +340,8 @@ export default function TodayPage() {
     );
   };
 
+  const spansRoutines = isWide && (dayRoutines?.length ?? 0) > SIDE_ROUTINES;
+
   const cards: Record<CardName, () => JSX.Element> = {
     due: () =>
       isReady ? (
@@ -380,6 +386,8 @@ export default function TodayPage() {
           busyIds={actions.routineAction.busy}
           error={actions.routineAction.error}
           onToggle={actions.toggleRoutine}
+          onManage={() => setIsManagingRoutines(true)}
+          inColumns={spansRoutines}
         />
       ) : (
         <CardSkeleton key="routines" />
@@ -436,20 +444,29 @@ export default function TodayPage() {
     );
   };
 
-  const renderWide = () => (
-    <div className="grid grid-cols-[minmax(0,1.18fr)_minmax(0,1fr)] items-start gap-3">
+  /** Due today and Schedule grow, so both columns end at the same height. */
+  const renderWide = () => {
+    const routinesCard = shownCards.includes("routines") ? cards.routines() : null;
+    return (
       <div className="space-y-3">
-        {renderBlock()}
-        {nudge}
-        {shownCards.includes("due") ? cards.due() : null}
+        <div className="grid grid-cols-[minmax(0,1.18fr)_minmax(0,1fr)] gap-3">
+          <div className="flex min-w-0 flex-col gap-3">
+            {renderBlock()}
+            {nudge}
+            {shownCards.includes("due") ? (
+              <div className="grid flex-1">{cards.due()}</div>
+            ) : null}
+          </div>
+          <div className="flex min-w-0 flex-col gap-3">
+            <div className="grid flex-1">{cards.schedule()}</div>
+            {spansRoutines ? null : routinesCard}
+            {tiles}
+          </div>
+        </div>
+        {spansRoutines ? routinesCard : null}
       </div>
-      <div className="space-y-3">
-        {cards.schedule()}
-        {shownCards.includes("routines") ? cards.routines() : null}
-        {tiles}
-      </div>
-    </div>
-  );
+    );
+  };
 
   return (
     <section className="space-y-6 pb-12">
@@ -494,6 +511,10 @@ export default function TodayPage() {
 
       {isWide ? renderWide() : renderPhone()}
 
+      <ManageRoutinesDialog
+        open={isManagingRoutines}
+        onOpenChange={setIsManagingRoutines}
+      />
       <EditPrioritiesDialog
         open={isEditing}
         onOpenChange={(open) => setEditingDate(open ? date : null)}

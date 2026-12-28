@@ -556,6 +556,44 @@ test.describe("Today", () => {
     await expect(reminder).toHaveCount(0);
   });
 
+  test("on a wide screen a long routine list spans the page", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await seedProfile(uid, { activeDay: today });
+    const seedRoutine = (index: number) =>
+      seedDocument(`users/${uid}/routines/r${index}`, {
+        name: `Routine ${index}`,
+        weekdays: [weekdayOf(today)],
+        active: true,
+        timeBlock: index % 2 ? "morning" : "evening",
+        order: index,
+        done: {},
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+    for (let index = 0; index < 4; index++) await seedRoutine(index);
+    await page.goto("/today");
+
+    const routines = page.getByRole("region", { name: "Routines" });
+    const due = dueCard(page);
+    await expect(routines.getByRole("checkbox")).toHaveCount(4);
+    // A short list sits beside the todos.
+    expect((await routines.boundingBox())!.x).toBeGreaterThan((await due.boundingBox())!.x);
+
+    // The open editor stays open while the card moves.
+    await page.getByRole("button", { name: "Manage routines" }).click();
+    const editor = page.getByRole("dialog", { name: "Manage routines" });
+    await editor.getByPlaceholder(/new routine/i).fill("Half typed");
+    for (let index = 4; index < 10; index++) await seedRoutine(index);
+    await expect(editor.getByText("Routine 9")).toBeVisible();
+    await expect(editor.getByPlaceholder(/new routine/i)).toHaveValue("Half typed");
+    await editor.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(routines.getByRole("checkbox")).toHaveCount(10);
+    const routinesBox = (await routines.boundingBox())!;
+    const dueBox = (await due.boundingBox())!;
+    expect(routinesBox.x).toBe(dueBox.x);
+    expect(routinesBox.y).toBeGreaterThan(dueBox.y);
+  });
+
   test("the header fits a 360px phone", async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 740 });
     await seedProfile(uid, { activeDay: today });

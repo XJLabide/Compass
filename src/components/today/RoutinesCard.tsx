@@ -1,8 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
+import clsx from "clsx";
 
 import RoutinesTab from "@/components/todos/RoutinesTab";
 import type { RoutineDoc, RoutineTimeBlock } from "@/lib/db/types";
@@ -13,6 +14,9 @@ import CheckRow from "./CheckRow";
 import SectionCard, { InlineError } from "./SectionCard";
 
 type RoutineRow = { id: string; data: RoutineDoc };
+
+/** Groups up to this long stay in one column. */
+const MAX_UNSPLIT_ROWS = 6;
 
 /** Matches the default time blocks and most names people give their own. */
 const BLOCK_NAMES: Record<DayBlock, RegExp> = {
@@ -31,6 +35,8 @@ export default function RoutinesCard({
   busyIds,
   error,
   onToggle,
+  onManage,
+  inColumns = false,
 }: {
   /** Active routines planned for the day on screen. */
   routines: RoutineRow[];
@@ -42,8 +48,10 @@ export default function RoutinesCard({
   busyIds: ReadonlySet<string>;
   error: string | null;
   onToggle: (row: RoutineRow) => void;
+  onManage: () => void;
+  /** Set the groups side by side, for a card that spans the page. */
+  inColumns?: boolean;
 }) {
-  const [managing, setManaging] = useState(false);
   const doneCount = routines.filter(({ data }) => data.done?.[date]).length;
 
   const groups = useMemo(() => {
@@ -65,7 +73,7 @@ export default function RoutinesCard({
           <button
             type="button"
             aria-label="Manage routines"
-            onClick={() => setManaging(true)}
+            onClick={onManage}
             className={CARD_BUTTON_CLASS}
           >
             Manage
@@ -82,13 +90,20 @@ export default function RoutinesCard({
           <p className="text-sm tabular-nums text-neutral-400">
             {doneCount} of {routines.length} done
           </p>
-          <div className="mt-3 space-y-4">
+          <div className={clsx("mt-3", inColumns ? "-mb-4 columns-2 gap-x-10 xl:columns-3" : "space-y-4")}>
             {groups.map(({ block, routines: rows }) => (
-              <div key={block.id}>
+              <div
+                key={block.id}
+                className={clsx(
+                  inColumns && "pb-4",
+                  // A long group may continue in the next column.
+                  inColumns && rows.length <= MAX_UNSPLIT_ROWS && "break-inside-avoid",
+                )}
+              >
                 <h3 className="text-sm font-medium text-neutral-400">{block.label}</h3>
                 <ul>
                   {rows.map((row) => (
-                    <li key={row.id}>
+                    <li key={row.id} className="break-inside-avoid">
                       <CheckRow
                         label={row.data.name}
                         checked={Boolean(row.data.done?.[date])}
@@ -104,16 +119,16 @@ export default function RoutinesCard({
         </>
       )}
       <InlineError>{error}</InlineError>
-      <ManageRoutinesDialog open={managing} onOpenChange={setManaging} />
     </SectionCard>
   );
 }
 
 /**
+ * Rendered by the page, so it stays open when the card moves to fit a longer list.
  * Centred by the overlay rather than by a transform: the routine editor opens
  * its own fixed confirmation dialog, which a transformed parent would trap.
  */
-function ManageRoutinesDialog({
+export function ManageRoutinesDialog({
   open,
   onOpenChange,
 }: {

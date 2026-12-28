@@ -102,7 +102,7 @@ Text needs a contrast of at least 4.5:1 against its background.
 - Phone first. Design at 390px wide and check 360px.
 - 24px between sections, 12px between cards in a group.
 - The next thing to do must be visible on a phone without scrolling.
-- On desktop, use the width: put the block and its supporting card side by side, and keep reading columns under about 720px.
+- On desktop, use the width: put the block and its supporting card side by side, and keep reading columns under about 720px. A long checklist spans the page in columns instead of running down one side.
 - Leave room at the bottom for the tab bar and the quick capture button.
 
 ## States
