@@ -155,10 +155,9 @@ Use these instead of drawing a page's own version. All are in `src/components/ui
 
 ## Known differences
 
-Finances sets the direction, but still carries older details. Do not copy these, and fix them when you next work on that screen:
+Calendar, Projects, Goals and Settings have not been rebuilt yet. Do not copy their details.
 
-- Bordered cards (`border-border bg-neutral-900/40`), a 20px to 24px screen title, and `#c0d8cd` supporting text, which is slightly too faint on the lightest part of the green block.
-- Some 40px buttons, uppercase labels, and text under 12px. Artwork on the bank cards is exempt.
+Bank card artwork in Finances is drawn like the real cards, so it is exempt from the 12px rule and its shapes may run past the card's edge. Mark it with `data-artwork`.
 
 ## Before a screen ships
 

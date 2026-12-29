@@ -30,6 +30,7 @@ test.describe("Home", () => {
   });
 
   test("with data every part shows its numbers", async ({ page }) => {
+    test.slow(); // Saves many entries first.
     await seedBusyHome(uid);
     await page.goto("/");
 

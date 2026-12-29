@@ -13,8 +13,7 @@ import {
   setDoc,
   writeBatch,
 } from "firebase/firestore";
-import { CalendarDays, Pencil, X } from "lucide-react";
-import clsx from "clsx";
+import { X } from "lucide-react";
 
 import { useUserData } from "@/lib/data/UserDataProvider";
 import { useActiveDay } from "@/lib/day/ActiveDayProvider";
@@ -26,6 +25,7 @@ import {
   expensesPath,
 } from "@/lib/db/paths";
 import type { AccountBalanceDoc, BudgetDoc, ExpenseDoc } from "@/lib/db/types";
+import BudgetDialog from "@/components/money/BudgetDialog";
 import EntryFields from "@/components/money/EntryFields";
 import EntryMessages from "@/components/money/EntryMessages";
 import HideAmountsButton from "@/components/money/HideAmountsButton";
@@ -43,12 +43,7 @@ import PortfolioTab from "@/components/money/PortfolioTab";
 import BalancesTab from "@/components/money/BalancesTab";
 import NetWorthTab from "@/components/money/NetWorthTab";
 import InsightsTab from "@/components/money/InsightsTab";
-import {
-  FINANCE_HERO_BACKGROUND_STYLE,
-  FINANCE_HERO_CARD_CLASS,
-} from "@/components/money/financeHeroStyles";
 import TransactionRow from "@/components/money/TransactionRow";
-import { formatCurrencyAmount, getCurrencySymbol } from "@/lib/money/currency";
 import {
   convertMinorAmount,
   stageAccountBalanceChange,
@@ -69,10 +64,6 @@ import {
 } from "@/lib/money/transfers";
 
 const TRANSACTION_LOAD_TIMEOUT_MS = 10_000;
-
-function formatMoney(minor: number, currency: string, hideAmounts: boolean = false): string {
-  return formatCurrencyAmount(minor / 100, currency, 2, hideAmounts);
-}
 
 type BudgetRow = { id: string; data: BudgetDoc };
 type ExpenseRow = { id: string; data: ExpenseDoc };
@@ -391,12 +382,6 @@ export default function FinancePage() {
     }
     return map;
   }, [rows]);
-
-  const budgetAmountMinor = activeBudget?.data.amountMinor ?? 0;
-  const budgetRemainingMinor = Math.max(0, budgetAmountMinor - periodExpenseMinor);
-  const budgetOverMinor = Math.max(0, periodExpenseMinor - budgetAmountMinor);
-  const spentPercent =
-    budgetAmountMinor > 0 ? Math.min(100, Math.round((periodExpenseMinor / budgetAmountMinor) * 100)) : 0;
 
   const handleSaveBudget = useCallback(
     async (e: FormEvent) => {
@@ -835,6 +820,30 @@ export default function FinancePage() {
         ? "Withdraw cash"
         : "Transfer money";
 
+  // The same block leads Spending and Budget.
+  const budgetBlock =
+    budgets === null ? (
+      <CardSkeleton />
+    ) : activeBudget ? (
+      <SpendingBlock
+        budget={activeBudget.data}
+        spentMinor={periodExpenseMinor}
+        currency={userCurrency}
+        hideAmounts={hideAmounts}
+        notice={freshStartNotice}
+        canStartFresh={budgets !== null}
+        onEditBudget={() => setBudgetFormOpen(true)}
+        onStartFresh={() => {
+          setFreshStartNotice(null);
+          setFreshStartOpen(true);
+        }}
+      />
+    ) : (
+      <NoBudgetBlock
+        onCreate={() => setBudgetFormOpen(true)}
+      />
+    );
+
   return (
     <section className="space-y-6">
       <div className="space-y-3">
@@ -884,155 +893,8 @@ export default function FinancePage() {
       )}
 
       {activeTab === "budget" && (
-        <div className="space-y-6">
-          <div
-            style={FINANCE_HERO_BACKGROUND_STYLE}
-            className={FINANCE_HERO_CARD_CLASS}
-          >
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-              {activeBudget ? (
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2 text-sm text-[#c0d8cd]">
-                    <CalendarDays aria-hidden="true" className="h-4 w-4 text-[#78d9a8]" />
-                    <span>{activeBudget.data.mode === "monthly" ? "Monthly" : "Allowance cycle"}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>{formatShortDate(activeBudget.data.startDate)} to {formatShortDate(activeBudget.data.endDate)}</span>
-                  </div>
-                  <p className="mt-3 text-sm text-[#c0d8cd]">Left to spend</p>
-                  <h2 className={clsx("mt-0.5 text-3xl font-extrabold tracking-tight sm:text-4xl", budgetOverMinor > 0 ? "text-rose-300" : "text-white")}>
-                    {budgetOverMinor > 0
-                      ? `Over by ${formatMoney(budgetOverMinor, userCurrency, hideAmounts)}`
-                      : `${formatMoney(budgetRemainingMinor, userCurrency, hideAmounts)} left`}
-                  </h2>
-                  <p className="mt-1 text-sm text-[#c0d8cd]">
-                    {formatMoney(periodExpenseMinor, userCurrency, hideAmounts)} spent of {formatMoney(budgetAmountMinor, userCurrency, hideAmounts)}
-                    <span className="mx-1.5" aria-hidden="true">·</span>
-                    Resets {formatShortDate(activeBudget.data.endDate)}
-                  </p>
-                </div>
-              ) : (
-                <div>
-                  <h3 className="text-lg font-semibold text-white">Budget period</h3>
-                  <p className="mt-1 text-sm text-neutral-300">
-                    Set a monthly budget or an allowance cycle, then assign limits to categories.
-                  </p>
-                </div>
-              )}
-              <div className="flex flex-wrap gap-2">
-                {activeBudget ? (
-                  <button
-                    type="button"
-                    onClick={() => setBudgetFormOpen((prev) => !prev)}
-                    className="inline-flex h-10 items-center justify-center gap-2 rounded-full border border-[#78d9a8]/25 bg-[#164736] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#1a5540]"
-                  >
-                    <Pencil className="h-4 w-4" />
-                    {budgetFormOpen ? "Close editor" : "Edit budget"}
-                  </button>
-                ) : null}
-              </div>
-            </div>
-
-            {activeBudget ? (
-              <div
-                role="progressbar"
-                aria-label="Budget spent"
-                aria-valuemin={0}
-                aria-valuemax={budgetAmountMinor}
-                aria-valuenow={Math.min(periodExpenseMinor, budgetAmountMinor)}
-                className="mt-5 h-2 overflow-hidden rounded-full bg-[#164736]"
-              >
-                <div
-                  className={`h-full rounded-full transition-[width] ${budgetOverMinor > 0 ? "bg-rose-400" : "bg-[#78d9a8]"}`}
-                  style={{ width: `${spentPercent}%` }}
-                />
-              </div>
-            ) : null}
-
-            {freshStartNotice ? (
-              <p role="status" className="mt-4 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
-                {freshStartNotice}
-              </p>
-            ) : null}
-
-            {budgetError ? (
-              <div className="mt-4 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-300">
-                {budgetError}
-              </div>
-            ) : null}
-
-            {(budgetFormOpen || !activeBudget) && (
-              <form onSubmit={handleSaveBudget} className={clsx(
-                "mt-5 grid grid-cols-1 gap-4 border-t pt-5 sm:grid-cols-5",
-                "border-white/15",
-              )}>
-                <div>
-                  <label htmlFor="budget-mode" className="text-sm text-neutral-300">Mode</label>
-                  <select
-                    id="budget-mode"
-                    value={budgetMode}
-                    onChange={(e) => setBudgetMode(e.target.value as BudgetMode)}
-                    className="mt-1.5 h-11 w-full rounded-lg border border-border bg-neutral-800 px-3 py-2 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-white/40"
-                  >
-                    <option value="allowance">Allowance cycle</option>
-                    <option value="monthly">Monthly</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label htmlFor="budget-amount" className="text-sm text-neutral-300">Budget ({getCurrencySymbol(userCurrency)})</label>
-                  <input
-                    id="budget-amount"
-                    type="number"
-                    step="any"
-                    min="0"
-                    required
-                    placeholder="0.00"
-                    value={budgetAmount}
-                    onChange={(e) => setBudgetAmount(e.target.value)}
-                    className="mt-1.5 h-11 w-full rounded-lg border border-border bg-neutral-800 px-3 py-2 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-white/40"
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="budget-start" className="text-sm text-neutral-300">Start</label>
-                  <input
-                    id="budget-start"
-                    type="date"
-                    value={budgetStartDate}
-                    disabled={budgetMode === "monthly"}
-                    onChange={(e) => setBudgetStartDate(e.target.value)}
-                    className="mt-1.5 h-11 w-full rounded-lg border border-border bg-neutral-800 px-3 py-2 text-sm text-neutral-100 disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-white/40"
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="budget-end" className="text-sm text-neutral-300">End</label>
-                  <input
-                    id="budget-end"
-                    type="date"
-                    value={budgetEndDate}
-                    disabled={budgetMode === "monthly"}
-                    onChange={(e) => setBudgetEndDate(e.target.value)}
-                    className="mt-1.5 h-11 w-full rounded-lg border border-border bg-neutral-800 px-3 py-2 text-sm text-neutral-100 disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-white/40"
-                  />
-                </div>
-
-                <div className="flex items-end">
-                  <button
-                    type="submit"
-                    disabled={savingBudget}
-                    className={clsx(
-                      "h-11 w-full rounded-full text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60",
-                      "bg-[#78d9a8] text-[#0b3328] hover:bg-[#64c892]",
-                    )}
-                  >
-                    {savingBudget ? "Saving..." : "Save Budget"}
-                  </button>
-                </div>
-              </form>
-            )}
-          </div>
-
+        <div className={activeBudget ? "grid items-start gap-3 lg:grid-cols-2" : undefined}>
+          {budgetBlock}
           <CategoryBudgetSection
             uid={uid}
             activeBudget={activeBudget}
@@ -1049,30 +911,7 @@ export default function FinancePage() {
         <div className="grid gap-3 lg:grid-cols-[minmax(0,1.18fr)_minmax(0,1fr)] lg:items-start">
           <div className="contents lg:block lg:space-y-3">
             <div className="order-1 min-w-0">
-              {budgets === null ? (
-                <CardSkeleton />
-              ) : activeBudget ? (
-                <SpendingBlock
-                  budget={activeBudget.data}
-                  spentMinor={periodExpenseMinor}
-                  currency={userCurrency}
-                  hideAmounts={hideAmounts}
-                  notice={freshStartNotice}
-                  canStartFresh={budgets !== null}
-                  onEditBudget={() => setActiveTab("budget")}
-                  onStartFresh={() => {
-                    setFreshStartNotice(null);
-                    setFreshStartOpen(true);
-                  }}
-                />
-              ) : (
-                <NoBudgetBlock
-                  onCreate={() => {
-                    setActiveTab("budget");
-                    setBudgetFormOpen(true);
-                  }}
-                />
-              )}
+              {budgetBlock}
             </div>
             <div className="order-3 min-w-0">
               <Card
@@ -1239,6 +1078,31 @@ export default function FinancePage() {
           </div>
         </div>
       )}
+
+      <BudgetDialog
+        open={budgetFormOpen}
+        onOpenChange={(open) => {
+          setBudgetError(null);
+          setBudgetFormOpen(open);
+        }}
+        isNew={!activeBudget}
+        draft={{
+          mode: budgetMode,
+          amount: budgetAmount,
+          startDate: budgetStartDate,
+          endDate: budgetEndDate,
+        }}
+        onChange={(change) => {
+          if (change.mode !== undefined) setBudgetMode(change.mode);
+          if (change.amount !== undefined) setBudgetAmount(change.amount);
+          if (change.startDate !== undefined) setBudgetStartDate(change.startDate);
+          if (change.endDate !== undefined) setBudgetEndDate(change.endDate);
+        }}
+        currency={userCurrency}
+        saving={savingBudget}
+        error={budgetError}
+        onSubmit={handleSaveBudget}
+      />
 
       {freshStartOpen && budgets ? (
         <FreshStartDialog

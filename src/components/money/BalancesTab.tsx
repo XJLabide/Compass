@@ -3,15 +3,20 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { addDoc, deleteDoc, onSnapshot, serverTimestamp, setDoc, writeBatch } from "firebase/firestore";
-import { Edit2, Plus, Wallet, X } from "lucide-react";
+import { Pencil, Plus, X } from "lucide-react";
 import { format, isValid, parseISO } from "date-fns";
 
 import { accountPath, accountsPath } from "@/lib/db/paths";
 import type { AccountBalanceDoc, AccountCardBrand, AccountType } from "@/lib/db/types";
-import CompassLoader from "@/components/ui/CompassLoader";
+import Block, { BLOCK_STATEMENT_CLASS } from "@/components/ui/Block";
+import Card, { CARD_LINK_CLASS, CardSkeleton, InlineError } from "@/components/ui/Card";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import { SelectField, TextField } from "@/components/ui/Field";
+import PageDialog, { PageDialogBody, PageDialogFooter } from "@/components/ui/PageDialog";
 import Skeleton from "@/components/ui/Skeleton";
 import BankAccountCard, { guessAccountCardBrand } from "@/components/money/BankAccountCard";
-import type { AccountTransferAction } from "@/components/money/AccountTransferActions";
+import type { AccountTransferAction } from "@/components/money/AccountActions";
+import AmountBlock, { BlockNote } from "@/components/money/AmountBlock";
 import CashWalletAccount from "@/components/money/CashWalletAccount";
 import type { TransactionRowData } from "@/components/money/TransactionRow";
 import {
@@ -21,12 +26,11 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  FINANCE_HERO_BACKGROUND_STYLE,
-  FINANCE_HERO_CARD_CLASS,
-} from "@/components/money/financeHeroStyles";
+import { GREEN_PRIMARY_BUTTON_CLASS } from "@/components/money/financeHeroStyles";
 import { displayCategory } from "@/lib/money/categories";
-import { formatCurrencyAmount, getCurrencySymbol } from "@/lib/money/currency";
+import { countLabel } from "@/lib/fitness/format";
+import { formatCurrencyAmount } from "@/lib/money/currency";
+import { CARD_BUTTON_CLASS, SUBMIT_BUTTON_CLASS } from "@/lib/ui/heroStyles";
 import { isLegacySeededAccount } from "@/lib/money/legacyFinanceSeeds";
 import { involvesAccount, isTransfer, type TransferSelection } from "@/lib/money/transfers";
 
@@ -89,23 +93,18 @@ function AccountTransactionRow({
     .join(" · ");
 
   return (
-    <div className="flex min-h-[76px] items-center justify-between gap-4 border-b border-white/10 py-4 last:border-b-0">
+    <li className="flex items-center justify-between gap-3 py-3 text-sm">
       <div className="min-w-0">
-        <p className="truncate text-base font-semibold text-neutral-100" title={title}>
-          {title}
-        </p>
-        <p className={`mt-1 text-sm text-neutral-400 ${isTransferRow ? "break-words" : "truncate"}`}>{details}</p>
+        <p className="line-clamp-2 break-words text-neutral-100">{title}</p>
+        <p className="break-words text-neutral-400">{details}</p>
       </div>
-      <span className="shrink-0 text-right text-base font-medium tabular-nums text-neutral-100">
+      <span
+        className={`shrink-0 tabular-nums ${isIncoming ? "text-emerald-300" : "text-neutral-100"}`}
+      >
         {isIncoming ? "+" : "−"}
-        {formatCurrencyAmount(
-          amountMinor / 100,
-          amountCurrency,
-          2,
-          hideAmounts,
-        )}
+        {formatCurrencyAmount(amountMinor / 100, amountCurrency, 2, hideAmounts)}
       </span>
-    </div>
+    </li>
   );
 }
 
@@ -147,6 +146,8 @@ export default function BalancesTab({
   const [balance, setBalance] = useState("");
   const [saving, setSaving] = useState(false);
   const [defaultError, setDefaultError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<AccountRow | null>(null);
 
   // Subscribe to user accounts
   useEffect(() => {
@@ -260,6 +261,7 @@ export default function BalancesTab({
     e.preventDefault();
     if (!uid || !name || (!cardBrand && type !== "cash")) return;
     setSaving(true);
+    setSaveError(null);
 
     try {
       const num = parseFloat(balance);
@@ -295,8 +297,8 @@ export default function BalancesTab({
       setEditAccount(null);
       setCardBrand("other");
     } catch (err) {
-      // eslint-disable-next-line no-console
       console.error("Failed to save account:", err);
+      setSaveError("Couldn't save that account. Try again.");
     } finally {
       setSaving(false);
     }
@@ -308,8 +310,8 @@ export default function BalancesTab({
     try {
       await deleteDoc(accountPath(uid, id));
     } catch (err) {
-      // eslint-disable-next-line no-console
       console.error("Failed to delete account:", err);
+      setDefaultError("Couldn't delete that account. Try again.");
     }
   };
 
@@ -329,7 +331,8 @@ export default function BalancesTab({
       }
       await batch.commit();
     } catch (err) {
-      setDefaultError(err instanceof Error ? err.message : "Could not set the default cash wallet.");
+      console.error("Failed to set the default wallet:", err);
+      setDefaultError("Couldn't change the default wallet. Try again.");
     }
   };
 
@@ -356,6 +359,7 @@ export default function BalancesTab({
         (account.data.type === "cash" ? "wallet" : guessAccountCardBrand(account.data.name)),
     );
     setBalance((account.data.balanceMinor / 100).toString());
+    setSaveError(null);
     setModalOpen(true);
   };
 
@@ -425,66 +429,67 @@ export default function BalancesTab({
   };
 
   if (!accounts) {
-    return <CompassLoader mode="card" size="lg" label="Loading Accounts..." />;
+    return (
+      <div role="status">
+        <span className="sr-only">Loading accounts</span>
+        <CardSkeleton />
+      </div>
+    );
   }
 
   const totalLiquid = accounts.reduce((acc, a) => acc + a.data.balanceMinor / 100, 0);
 
-  return (
-    <div className="space-y-6">
-      {/* Liquid Cash Summary Card */}
-      <div
-        style={FINANCE_HERO_BACKGROUND_STYLE}
-        className={FINANCE_HERO_CARD_CLASS + " flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between"}
-      >
-        <div className="min-w-0">
-          <h2 className="text-lg font-semibold text-white">Total Liquid Cash &amp; Balances</h2>
-          <p className="mt-2 text-4xl font-semibold tracking-tight tabular-nums sm:text-5xl">
-            {formatCurrencyAmount(totalLiquid, userCurrency, 2, hideAmounts)}
-          </p>
-          <p className="mt-2 text-sm text-[#c0d8cd]">
-            {accounts.length} {accounts.length === 1 ? "account" : "accounts"}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => {
-            setEditAccount(null);
-            setName("");
-            setType("checking");
-            setCardBrand("");
-            setBalance("");
-            setModalOpen(true);
-          }}
-          className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-full bg-[#78d9a8] px-5 text-sm font-semibold text-[#0b3328] transition-colors hover:bg-[#64c892] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-        >
-          <Plus aria-hidden="true" className="h-4 w-4" />
-          Add account
-        </button>
-      </div>
+  const addAccount = () => {
+    setEditAccount(null);
+    setName("");
+    setType("checking");
+    setCardBrand("");
+    setBalance("");
+    setSaveError(null);
+    setModalOpen(true);
+  };
+  const addButton = (
+    <button type="button" onClick={addAccount} className={`${GREEN_PRIMARY_BUTTON_CLASS} mt-5`}>
+      <Plus aria-hidden="true" className="h-4 w-4" />
+      Add account
+    </button>
+  );
 
-      {/* Account Cards Grid */}
-      {defaultCashSetupError ? (
-        <p role="alert" className="mb-4 text-sm text-red-300">{defaultCashSetupError}</p>
-      ) : null}
+  return (
+    <div className="space-y-3">
       {accountsError ? (
-        <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
-          Could not load accounts: {accountsError}
-        </div>
+        <InlineError>Couldn&apos;t load your accounts. Reload the page to try again.</InlineError>
       ) : accounts.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-border/70 bg-neutral-900/25 px-5 py-9 text-center">
-          <Wallet aria-hidden="true" className="mx-auto h-6 w-6 text-accent" />
-          <h3 className="mt-3 text-sm font-semibold text-neutral-100">No accounts yet</h3>
-          <p className="mt-1 text-sm text-muted">Add bank, wallet, or cash balances to build your overview.</p>
-        </div>
+        <Block labelledBy="accounts-heading" tone="green">
+          <h2 id="accounts-heading" className={BLOCK_STATEMENT_CLASS}>
+            Add where your money is
+          </h2>
+          <BlockNote>Banks, e-wallets, cash and cards, each with its balance.</BlockNote>
+          {addButton}
+        </Block>
       ) : (
-        <div>
+        <AmountBlock
+          id="accounts"
+          title="In your accounts"
+          amount={formatCurrencyAmount(totalLiquid, userCurrency, 2, hideAmounts)}
+          isNegative={totalLiquid < 0}
+        >
+          <BlockNote>{countLabel(accounts.length, "account")}</BlockNote>
+          {addButton}
+        </AmountBlock>
+      )}
+      <InlineError>{defaultCashSetupError}</InlineError>
+      <InlineError>{defaultError}</InlineError>
+
+      {accounts.length > 0 ? (
+        <div className="pt-3">
           {accounts.filter((account) => account.data.type === "cash").length > 1 &&
           !accounts.some((account) => account.data.isDefaultCashWallet) ? (
-            <p className="mb-4 text-sm text-neutral-300">Choose a default cash wallet for new transactions.</p>
+            <p className="mb-4 text-sm text-neutral-300">
+              Choose a default cash wallet for new entries, from the menu of a cash account.
+            </p>
           ) : null}
-          {defaultError ? <p role="alert" className="mb-4 text-sm text-red-300">{defaultError}</p> : null}
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2 xl:grid-cols-3">
+          <div className="grid grid-cols-1 gap-x-3 gap-y-6 md:grid-cols-2 xl:grid-cols-3">
           {accounts.map((acc) => {
             const onEdit = () => handleEditAccount(acc);
             const onSelect = (clickedCard: DOMRect) => {
@@ -498,7 +503,7 @@ export default function BalancesTab({
               setDetailPhase("opening");
               setDetailAccountId(acc.id);
             };
-            const onDelete = () => handleDelete(acc.id);
+            const onDelete = () => setDeleting(acc);
 
             return acc.data.type === "cash" ? (
               <CashWalletAccount
@@ -529,7 +534,7 @@ export default function BalancesTab({
           })}
           </div>
         </div>
-      )}
+      ) : null}
 
       <Dialog
         open={Boolean(detailAccount)}
@@ -544,30 +549,34 @@ export default function BalancesTab({
         >
           {detailAccount ? (
             <div className="mx-auto w-full max-w-xl px-5 pb-10 pt-[max(1.5rem,env(safe-area-inset-top))] sm:px-8">
-              <header className="mb-8 flex min-h-12 items-center gap-3">
-                <DialogClose className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-white/10 bg-[#19191d] text-neutral-100 transition hover:bg-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
-                  <X aria-hidden="true" className="h-6 w-6" />
-                  <span className="sr-only">Close account details</span>
+              <header className="mb-6 flex min-h-11 items-center gap-3">
+                <DialogClose
+                  aria-label="Close account details"
+                  className="-ml-2 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-neutral-400 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+                >
+                  <X aria-hidden="true" className="h-5 w-5" />
                 </DialogClose>
                 <div className="min-w-0 flex-1">
-                  <DialogTitle className="truncate text-base font-semibold text-neutral-100">
+                  <DialogTitle className="line-clamp-2 break-words text-base font-semibold leading-tight tracking-normal text-white">
                     {detailAccount.data.name}
                   </DialogTitle>
-                  <DialogDescription className="mt-1 truncate text-xs text-neutral-400">
-                    {detailAccount.data.type === "cash" ? "Cash wallet" : `${detailAccount.data.type} account`}
+                  <DialogDescription className="text-sm text-neutral-400 first-letter:uppercase">
+                    {detailAccount.data.type === "cash"
+                      ? "Cash wallet"
+                      : `${detailAccount.data.type} account`}
                   </DialogDescription>
                 </div>
                 <button
                   type="button"
                   onClick={() => handleEditAccount(detailAccount)}
-                  className="inline-flex h-10 shrink-0 items-center gap-2 rounded-full bg-neutral-900 px-4 text-sm font-medium text-neutral-200 transition hover:bg-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  className={CARD_BUTTON_CLASS}
                 >
-                  <Edit2 aria-hidden="true" className="h-4 w-4" />
-                  Edit balance
+                  <Pencil aria-hidden="true" className="h-4 w-4" />
+                  Edit
                 </button>
               </header>
 
-              <main className="mx-auto max-w-[520px] space-y-8">
+              <div className="mx-auto max-w-[520px] space-y-6">
                 {detailAccount.data.type === "cash" ? (
                   <div ref={detailCardRef}>
                     <CashWalletAccount
@@ -575,7 +584,7 @@ export default function BalancesTab({
                     userCurrency={userCurrency}
                     hideAmounts={hideAmounts}
                     onEdit={() => handleEditAccount(detailAccount)}
-                    onDelete={() => handleDelete(detailAccount.id)}
+                    onDelete={() => setDeleting(detailAccount)}
                     onSelect={() => undefined}
                     isDetail
                     />
@@ -587,7 +596,7 @@ export default function BalancesTab({
                     userCurrency={userCurrency}
                     hideAmounts={hideAmounts}
                     onEdit={() => handleEditAccount(detailAccount)}
-                    onDelete={() => handleDelete(detailAccount.id)}
+                    onDelete={() => setDeleting(detailAccount)}
                     onSelect={() => undefined}
                     isDetail
                     />
@@ -595,14 +604,14 @@ export default function BalancesTab({
                 )}
 
                 {transferActionsFor(detailAccount).length > 0 ? (
-                  <div className="flex flex-wrap gap-3">
+                  <div className="flex flex-wrap gap-2">
                     {transferActionsFor(detailAccount).map((action) => (
                       <button
                         key={action.label}
                         type="button"
                         onClick={action.onClick}
                         aria-label={action.ariaLabel}
-                        className="inline-flex h-11 min-w-32 flex-1 items-center justify-center rounded-full bg-neutral-900 px-4 text-sm font-medium text-neutral-200 transition-colors hover:bg-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        className={`${CARD_BUTTON_CLASS} flex-1`}
                       >
                         {action.label}
                       </button>
@@ -610,51 +619,39 @@ export default function BalancesTab({
                   </div>
                 ) : null}
 
-                <section aria-labelledby="account-transactions-title" className="space-y-3">
-                  <div className="flex flex-wrap items-end justify-between gap-3">
-                    <div>
-                      <h2 id="account-transactions-title" className="text-xl font-semibold tracking-tight text-white">
-                        Latest Transactions
-                      </h2>
-                      <p className="mt-1 text-xs text-neutral-400">Across all dates</p>
-                    </div>
+                <Card
+                  id="account-transactions"
+                  title="Latest transactions"
+                  action={
                     <Link
-                      href={`/money/transactions?accountId=${encodeURIComponent(detailAccount.id)}&accountName=${encodeURIComponent(detailAccount.data.name)}`}
+                      href={`/money/transactions?dateScope=all&accountId=${encodeURIComponent(detailAccount.id)}&accountName=${encodeURIComponent(detailAccount.data.name)}`}
                       onClick={() => setDetailAccountId(null)}
-                      className="text-xs font-semibold text-[#a1e4b8] transition hover:text-white"
+                      className={CARD_LINK_CLASS}
                     >
                       View all
                     </Link>
-                  </div>
-
+                  }
+                >
                   {transactionsError ? (
-                    <div className="flex flex-col gap-3 rounded-3xl bg-[#19191d] p-5 sm:flex-row sm:items-center sm:justify-between">
-                      <p role="alert" className="text-sm text-rose-300">
-                        Could not load transactions: {transactionsError}
-                      </p>
+                    <>
+                      <InlineError>Couldn&apos;t load its transactions.</InlineError>
                       <button
                         type="button"
                         onClick={onRetryTransactions}
-                        className="shrink-0 self-start text-sm font-semibold text-neutral-200 underline underline-offset-4 hover:text-white sm:self-auto"
+                        className={`${CARD_BUTTON_CLASS} mt-3`}
                       >
-                        Retry
+                        Try again
                       </button>
-                    </div>
+                    </>
                   ) : transactions === null ? (
-                    <div className="rounded-3xl bg-[#19191d] p-5" aria-label="Loading account transactions">
-                      <Skeleton className="h-16 w-full" />
-                      <Skeleton className="mt-4 h-16 w-full" />
-                      <Skeleton className="mt-4 h-16 w-full" />
-                    </div>
+                    <Skeleton className="h-32 w-full" />
                   ) : detailTransactions.length === 0 ? (
-                    <div className="rounded-3xl bg-[#19191d] px-5 py-6 text-sm text-neutral-300">
-                      <p>No transactions linked to {detailAccount.data.name} yet.</p>
-                      <p className="mt-1 text-xs text-neutral-400">
-                        Older entries without an account assignment can’t be matched to a card or cash wallet.
-                      </p>
-                    </div>
+                    <p className="text-sm text-neutral-400">
+                      Nothing logged with this account yet. Older entries without an account
+                      don&apos;t show here.
+                    </p>
                   ) : (
-                    <div className="rounded-3xl bg-[#19191d] px-5 sm:px-6">
+                    <ul className="divide-y divide-white/10">
                       {detailTransactions.map((row) => (
                         <AccountTransactionRow
                           key={row.id}
@@ -664,119 +661,117 @@ export default function BalancesTab({
                           hideAmounts={hideAmounts}
                         />
                       ))}
-                    </div>
+                    </ul>
                   )}
-                </section>
-              </main>
+                </Card>
+              </div>
             </div>
           ) : null}
         </DialogContent>
       </Dialog>
 
-      {/* Account Modal */}
-      {modalOpen && (
-        <div className="ui-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-          <div className="ui-centered-panel w-full max-w-md rounded-lg border border-border bg-neutral-900 p-6 space-y-4 shadow-2xl">
-            <h3 className="text-lg font-semibold text-neutral-100">
-              {editAccount ? "Update Account Balance" : "Add Account"}
-            </h3>
-
-            <form onSubmit={handleSaveAccount} className="space-y-4">
-                <div>
-                  <label htmlFor="account-name" className="text-xs font-medium text-muted">Account Name</label>
-                <input
-                    id="account-name"
-                  type="text"
+      <PageDialog
+        open={modalOpen}
+        onOpenChange={setModalOpen}
+        title={editAccount ? "Edit account" : "Add account"}
+        description={
+          editAccount
+            ? "Set the balance to what it really is. No entry is logged."
+            : "Start with the balance it has today."
+        }
+      >
+        <form onSubmit={handleSaveAccount} className="flex min-h-0 flex-1 flex-col">
+          <PageDialogBody>
+            <div className="space-y-4 pt-1">
+              <TextField
+                id="account-name"
+                label="Name"
+                required
+                placeholder="e.g. BPI savings"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+              <TextField
+                id="account-balance"
+                label="Balance"
+                unit={userCurrency}
+                type="number"
+                // A decimal pad has no minus, which a debt needs.
+                inputMode={type === "credit" ? "text" : "decimal"}
+                step="any"
+                required
+                placeholder="0.00"
+                className="tabular-nums"
+                value={balance}
+                onChange={(e) => setBalance(e.target.value)}
+              />
+              {type === "credit" ? (
+                <p className="-mt-2 text-sm text-neutral-400">
+                  Use a minus for what you owe, such as -5000.
+                </p>
+              ) : null}
+              <SelectField
+                id="account-type"
+                label="Type"
+                value={type}
+                disabled={Boolean(editAccount?.data.isDefaultCashWallet)}
+                onChange={(e) => {
+                  const nextType = e.target.value as AccountType;
+                  setType(nextType);
+                  if (nextType === "cash") setCardBrand("wallet");
+                  else if (cardBrand === "wallet") setCardBrand("");
+                }}
+              >
+                <option value="checking">Checking</option>
+                <option value="savings">Savings</option>
+                <option value="emergency">Emergency fund</option>
+                <option value="cash">Physical cash</option>
+                <option value="credit">Credit or debt</option>
+              </SelectField>
+              {type === "cash" ? null : (
+                <SelectField
+                  id="account-card-brand"
+                  label="Card design"
                   required
-                  placeholder="Account name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-border bg-neutral-800 px-3 py-2 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div>
-                  <label htmlFor="account-type" className="text-xs font-medium text-muted">Account Type</label>
-                  <select
-                    id="account-type"
-                    value={type}
-                    disabled={Boolean(editAccount?.data.isDefaultCashWallet)}
-                    onChange={(e) => {
-                      const nextType = e.target.value as AccountType;
-                      setType(nextType);
-                      if (nextType === "cash") setCardBrand("wallet");
-                      else if (cardBrand === "wallet") setCardBrand("");
-                    }}
-                    className="mt-1 w-full rounded-lg border border-border bg-neutral-800 px-3 py-2 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
-                  >
-                    <option value="checking">Checking</option>
-                    <option value="savings">Savings</option>
-                    <option value="emergency">Emergency Fund</option>
-                    <option value="cash">Physical Cash</option>
-                    <option value="credit">Credit / Debt</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label htmlFor="account-card-brand" className="text-xs font-medium text-muted">{type === "cash" ? "Cash view" : "Card design"}</label>
-                  <select
-                    id="account-card-brand"
-                    required={type !== "cash"}
-                    value={cardBrand}
-                    onChange={(e) => setCardBrand(e.target.value as AccountCardBrand | "")}
-                    disabled={type === "cash" || Boolean(editAccount?.data.isDefaultCashWallet)}
-                    className="mt-1 w-full rounded-lg border border-border bg-neutral-800 px-3 py-2 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
-                  >
-                    <option value="" disabled>Select a card</option>
-                    {type === "cash" ? <option value="wallet">Physical cash wallet</option> : null}
-                    <option value="other">Other / generic card</option>
-                    <option value="gotyme">GoTyme Visa debit</option>
-                    <option value="bpi">BPI Debit Mastercard</option>
-                    <option value="gcash">GCash Visa card</option>
-                    <option value="unionbank">UnionBank Classic Visa</option>
-                    <option value="bdo">BDO debit card</option>
-                    <option value="maya">Maya physical card</option>
-                    <option value="maribank">MariBank debit card</option>
-                  </select>
-                  <p className="mt-1 text-[11px] text-muted">{type === "cash" ? "Cash accounts use the wallet view." : "Choose the artwork shown for this account."}</p>
-                </div>
-
-                <div>
-                  <label htmlFor="account-balance" className="text-xs font-medium text-muted">Balance ({getCurrencySymbol(userCurrency)})</label>
-                  <input
-                    id="account-balance"
-                    type="number"
-                    step="any"
-                    required
-                    placeholder="0.00"
-                    value={balance}
-                    onChange={(e) => setBalance(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-border bg-neutral-800 px-3 py-2 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
-                  />
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setModalOpen(false)}
-                  className="rounded-lg border border-border px-4 py-2 text-xs font-medium text-neutral-300 hover:bg-neutral-800"
+                  value={cardBrand}
+                  onChange={(e) => setCardBrand(e.target.value as AccountCardBrand | "")}
                 >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-accent-foreground hover:opacity-90"
-                >
-                  {saving ? "Saving..." : editAccount ? "Update Balance" : "Add Account"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+                  <option value="" disabled>
+                    Choose a card
+                  </option>
+                  <option value="other">Other or plain card</option>
+                  <option value="gotyme">GoTyme Visa debit</option>
+                  <option value="bpi">BPI Debit Mastercard</option>
+                  <option value="gcash">GCash Visa card</option>
+                  <option value="unionbank">UnionBank Classic Visa</option>
+                  <option value="bdo">BDO debit card</option>
+                  <option value="maya">Maya physical card</option>
+                  <option value="maribank">MariBank debit card</option>
+                </SelectField>
+              )}
+            </div>
+          </PageDialogBody>
+          <PageDialogFooter>
+            <button type="submit" disabled={saving} className={`${SUBMIT_BUTTON_CLASS} w-full`}>
+              {saving ? "Saving..." : editAccount ? "Save account" : "Add account"}
+            </button>
+            <InlineError>{saveError}</InlineError>
+          </PageDialogFooter>
+        </form>
+      </PageDialog>
+
+      <ConfirmDialog
+        open={deleting !== null}
+        tone="danger"
+        title={`Delete "${deleting?.data.name ?? ""}"?`}
+        description="Its balance leaves your totals. Transactions logged with it stay in your history. This can't be undone."
+        confirmLabel="Delete"
+        onConfirm={() => {
+          if (deleting) void handleDelete(deleting.id);
+          setDeleting(null);
+        }}
+        onCancel={() => setDeleting(null)}
+      />
     </div>
   );
 }

@@ -56,3 +56,25 @@ export async function seedMoney(uid: string, name = "Lunch"): Promise<void> {
     ].map(([path, seed]) => seedUserDocument(uid, path, seed)),
   );
 }
+
+/** A cash wallet, a debt and an investment, beside the account in `seedMoney`. */
+export async function seedWealth(uid: string, name = "Vanguard S&P 500"): Promise<void> {
+  await Promise.all([
+    seedUserDocument(uid, "accounts/default-cash-wallet", {
+      name: "Cash Wallet",
+      type: "cash",
+      cardBrand: "wallet",
+      isDefaultCashWallet: true,
+      balanceMinor: 20_000,
+      currency: "USD",
+    }),
+    seedUserDocument(uid, "accounts/card", {
+      name: "Credit card",
+      type: "credit",
+      cardBrand: "other",
+      balanceMinor: -15_000,
+      currency: "USD",
+    }),
+    seedUserDocument(uid, "portfolio/voo", { ticker: "VOO", name, category: "etf", shares: 2 }),
+  ]);
+}

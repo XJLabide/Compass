@@ -1,22 +1,18 @@
 "use client";
 
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { onSnapshot } from "firebase/firestore";
-import {
-  CheckCircle2,
-  ChevronRight,
-  CreditCard,
-  Layers,
-  List,
-  PieChart,
-  Scale,
-  TrendingUp,
-  Wallet,
-} from "lucide-react";
+import { ChevronRight } from "lucide-react";
 
-import SpotlightCard from "@/components/SpotlightCard";
-import CompassLoader from "@/components/ui/CompassLoader";
-import { FINANCE_HERO_BACKGROUND_STYLE } from "@/components/money/financeHeroStyles";
+import AmountBlock, { BlockNote } from "@/components/money/AmountBlock";
+import {
+  GREEN_PRIMARY_BUTTON_CLASS,
+  GREEN_QUIET_BUTTON_CLASS,
+} from "@/components/money/financeHeroStyles";
+import Block, { BLOCK_STATEMENT_CLASS } from "@/components/ui/Block";
+import Card, { CardSkeleton, InlineError } from "@/components/ui/Card";
+import MeterRow from "@/components/ui/MeterRow";
+import { countLabel } from "@/lib/fitness/format";
 import { accountsPath, portfolioPath } from "@/lib/db/paths";
 import type { AccountBalanceDoc, PortfolioHoldingDoc } from "@/lib/db/types";
 import { formatCurrencyAmount } from "@/lib/money/currency";
@@ -44,6 +40,9 @@ type PositionValue = {
   currency: string;
 };
 
+const PART_CLASS =
+  "-mx-2 flex min-h-14 w-[calc(100%+1rem)] items-center gap-3 rounded-lg px-2 py-3 text-left transition-colors hover:bg-[#242427] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent";
+
 interface NetWorthSummary {
   accountAssets: number | null;
   debts: number | null;
@@ -53,56 +52,6 @@ interface NetWorthSummary {
   unpricedPositions: number;
   missingExchangeRates: number;
   hasData: boolean;
-}
-
-const SPOTLIGHT_CARD_STYLE = {
-  "--spotlight-card-surface": "#111113",
-  "--spotlight-card-border": "rgba(42, 42, 49, 0.92)",
-  "--spotlight-card-shadow": "none",
-} as CSSProperties;
-
-const NET_WORTH_HERO_STYLE = {
-  "--spotlight-card-surface": "#0b3328",
-  "--spotlight-card-border": "transparent",
-  "--spotlight-card-shadow": "none",
-  ...FINANCE_HERO_BACKGROUND_STYLE,
-} as CSSProperties;
-
-function FinanceCard({
-  children,
-  className = "",
-  contentClassName = "",
-  ambient = false,
-  style = SPOTLIGHT_CARD_STYLE,
-  variant = "standard",
-}: {
-  children: ReactNode;
-  className?: string;
-  contentClassName?: string;
-  ambient?: boolean;
-  style?: CSSProperties;
-  variant?: "standard" | "hero";
-}) {
-  return (
-    <SpotlightCard
-      theme="dark"
-      spotlightColor="#00ff4e"
-      intensity={variant === "hero" ? 0 : 0.15}
-      spotlightSize={240}
-      softness={0.55}
-      shape="circle"
-      borderGlow={variant === "hero" ? 0 : 0.4}
-      proximity={0}
-      smoothing={0.3}
-      grain={0}
-      ambient={ambient}
-      flare={false}
-      className={(variant === "hero" ? "!rounded-2xl " : "!rounded-xl ") + "!p-0 !shadow-none " + className}
-      style={style}
-    >
-      <div className={"relative z-[2] h-full " + contentClassName}>{children}</div>
-    </SpotlightCard>
-  );
 }
 
 function roundMoney(amount: number): number {
@@ -411,12 +360,17 @@ export default function NetWorthTab({
   ]);
 
   if (!summary) {
-    return <CompassLoader mode="card" size="lg" label="Calculating net worth..." />;
+    return (
+      <div role="status">
+        <span className="sr-only">Working out your net worth</span>
+        <CardSkeleton />
+      </div>
+    );
   }
 
   const formatAmount = (amount: number | null, negative = false) =>
     amount === null
-      ? "—"
+      ? "Unavailable"
       : formatCurrencyAmount(
           negative ? -amount : amount,
           userCurrency,
@@ -425,414 +379,153 @@ export default function NetWorthTab({
         );
   const missingNotes = [
     summary.unpricedPositions > 0
-      ? summary.unpricedPositions +
-        " investment position" +
-        (summary.unpricedPositions === 1 ? " needs" : "s need") +
-        " a price"
+      ? `${countLabel(summary.unpricedPositions, "investment")} without a price`
       : null,
     summary.missingExchangeRates > 0
-      ? "exchange rates are missing for " +
-        summary.missingExchangeRates +
-        " amount" +
-        (summary.missingExchangeRates === 1 ? "" : "s")
+      ? `${countLabel(summary.missingExchangeRates, "amount")} without an exchange rate`
       : null,
-  ].filter((note): note is string => note !== null);
-  const checkedTime = lastCheckedAt ? formatCheckedTime(lastCheckedAt) : null;
-  const grossBalance =
-    summary.assets !== null && summary.debts !== null
-      ? summary.assets + summary.debts
-      : 0;
-  const canShowBalanceMix =
-    summary.assets !== null && summary.debts !== null && grossBalance > 0;
-  const assetsShare = canShowBalanceMix
-    ? (summary.assets! / grossBalance) * 100
-    : 0;
-  const debtsShare = canShowBalanceMix
-    ? (summary.debts! / grossBalance) * 100
-    : 0;
-  const allocationAvailable =
-    summary.accountAssets !== null &&
-    summary.investments !== null &&
-    summary.assets !== null;
-  const balanceImageLabel =
-    "Balance sheet: assets " +
-    formatAmount(summary.assets) +
-    ", debts " +
-    formatAmount(summary.debts, true);
-  const allocationTotal =
-    summary.accountAssets !== null && summary.investments !== null
-      ? summary.accountAssets + summary.investments
-      : null;
-  const accountAllocationShare =
-    allocationTotal !== null && allocationTotal > 0
-      ? (summary.accountAssets ?? 0) / allocationTotal
-      : 0;
-  const investmentAllocationShare =
-    allocationTotal !== null && allocationTotal > 0
-      ? (summary.investments ?? 0) / allocationTotal
-      : 0;
-  const accountAllocationPercent =
-    allocationTotal !== null && allocationTotal > 0
-      ? (accountAllocationShare * 100).toFixed(1) + "%"
-      : "—";
-  const investmentAllocationPercent =
-    allocationTotal !== null && allocationTotal > 0
-      ? (investmentAllocationShare * 100).toFixed(1) + "%"
-      : "—";
-  const donutCircumference = 2 * Math.PI * 52;
-  const accountArcLength = donutCircumference * accountAllocationShare;
-  const investmentArcLength = donutCircumference * investmentAllocationShare;
+  ].filter(Boolean);
+  const { accountAssets, investments, assets, debts, netWorth } = summary;
+  const shareOf = (amount: number | null, total: number | null) =>
+    amount !== null && total !== null && total > 0 ? amount / total : 0;
+  // Assets and debts share one scale, so the bars compare.
+  const largest = Math.max(assets ?? 0, debts ?? 0);
+
+  // The cash wallet Compass adds for everyone is empty until it is used.
+  const hasNothingYet = !summary.hasData || (assets === 0 && debts === 0);
+  if (hasNothingYet && !accountsError && !holdingsError) {
+    return (
+      <Block labelledBy="net-worth-heading" tone="green">
+        <h2 id="net-worth-heading" className={BLOCK_STATEMENT_CLASS}>
+          Add an account or investment to see your net worth
+        </h2>
+        <BlockNote>It is everything you have, less what you owe.</BlockNote>
+        <div className="mt-5 flex flex-wrap gap-2">
+          <button type="button" onClick={onOpenAccounts} className={GREEN_PRIMARY_BUTTON_CLASS}>
+            Open Accounts
+          </button>
+          <button type="button" onClick={onOpenInvestments} className={GREEN_QUIET_BUTTON_CLASS}>
+            Open Investments
+          </button>
+        </div>
+      </Block>
+    );
+  }
+
+  const parts = [
+    {
+      label: "Accounts",
+      ariaLabel: "View account assets",
+      amount: accountAssets,
+      onOpen: onOpenAccounts,
+      barClass: "bg-cyan-400",
+    },
+    {
+      label: "Investments",
+      ariaLabel: "View investments",
+      amount: investments,
+      onOpen: onOpenInvestments,
+      barClass: "bg-[#78d9a8]",
+    },
+  ];
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {accountsError || holdingsError ? (
-        <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
-          Could not load all balances. Net worth is unavailable until the data reconnects.
-        </div>
+        <InlineError>
+          Couldn&apos;t load all your balances, so the total is not available. Reload the page to
+          try again.
+        </InlineError>
       ) : null}
 
-      <FinanceCard variant="hero" style={NET_WORTH_HERO_STYLE} contentClassName="grid gap-5 p-5 sm:p-7 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] lg:items-center">
-        <div className="min-w-0">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex min-w-0 items-start gap-3">
-              <Scale aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-accent" />
-              <div className="min-w-0">
-                <h2 className="text-lg font-semibold text-white">Net worth</h2>
-                <p className="mt-1 text-sm text-[#c0d8cd]">Account assets and investments, less debts.</p>
-              </div>
-            </div>
-          </div>
-          <p className={"mt-5 text-4xl font-semibold tracking-tight tabular-nums sm:text-5xl " + (summary.netWorth !== null && summary.netWorth < 0 ? "text-rose-200" : "text-white")}>
-            {formatAmount(summary.netWorth)}
-          </p>
-          <p className="mt-2 text-sm text-[#c0d8cd]">Reporting in {userCurrency}</p>
-          {checkedTime ? (
-            <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-[#c0d8cd]">
-              <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5 text-[#78d9a8]" />
-              Market data checked {checkedTime}
+      <div className="grid gap-3 lg:grid-cols-2">
+        <AmountBlock
+          id="net-worth"
+          title="Net worth"
+          amount={formatAmount(netWorth)}
+          isNegative={netWorth !== null && netWorth < 0}
+        >
+          <BlockNote>Everything you have, less what you owe, in {userCurrency}</BlockNote>
+          {missingNotes.length > 0 ? (
+            <p role="status" className="mt-2 text-sm text-amber-200">
+              Can&apos;t be worked out yet: {missingNotes.join(" and ")}.
             </p>
           ) : null}
-        </div>
-
-        <div className="min-w-0 border-t border-white/15 pt-4 lg:border-l lg:border-t-0 lg:border-white/15 lg:pl-6 lg:pt-0">
-          <div className="flex items-baseline justify-between gap-3">
-            <h3 className="text-sm font-semibold text-white">Assets vs debt</h3>
-            <span className="text-xs text-[#c0d8cd]">{userCurrency}</span>
-          </div>
-          {canShowBalanceMix ? (
-            <>
-              <div className="mt-4 grid grid-cols-2 gap-4">
-                <div className="min-w-0">
-                  <p className="text-xs text-[#c0d8cd]">Assets</p>
-                  <p className="mt-1 truncate text-base font-semibold tabular-nums text-[#78d9a8]">
-                    {formatAmount(summary.assets)}
-                  </p>
-                </div>
-                <div className="min-w-0 text-right">
-                  <p className="text-xs text-[#c0d8cd]">Debts</p>
-                  <p className="mt-1 truncate text-base font-semibold tabular-nums text-rose-200">
-                    {formatAmount(summary.debts, true)}
-                  </p>
-                </div>
-              </div>
-              <div
-                role="img"
-                aria-label={balanceImageLabel}
-                className="mt-3 flex h-2.5 overflow-hidden rounded-full bg-[#164736]"
-              >
-                <div
-                  aria-hidden="true"
-                  className="h-full bg-[#78d9a8]"
-                  style={{ width: assetsShare + "%" }}
-                />
-                <div
-                  aria-hidden="true"
-                  className="h-full bg-rose-400"
-                  style={{ width: debtsShare + "%" }}
-                />
-              </div>
-              <div className="mt-2 flex justify-between text-xs text-[#c0d8cd]">
-                <span>Assets {assetsShare.toFixed(0)}%</span>
-                <span>Debt {debtsShare.toFixed(0)}%</span>
-              </div>
-            </>
-          ) : (
-            <p className="mt-4 text-sm text-[#c0d8cd]">
-              {summary.netWorth === null
-                ? "Balance mix is unavailable while prices or exchange rates are missing."
-                : "Add accounts or investments to see your current balance mix."}
+          {marketDataError ? (
+            <p role="status" className="mt-2 text-sm text-amber-200">
+              Prices and rates couldn&apos;t update. Saved values are used where there are any.
             </p>
-          )}
-        </div>
-      </FinanceCard>
-
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,0.95fr)_minmax(0,1.65fr)]">
-        <FinanceCard contentClassName="flex h-full flex-col p-4 sm:p-5">
-          <div className="flex items-start gap-2.5">
-            <PieChart aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-accent" />
-            <div className="min-w-0">
-              <h3 className="text-base font-semibold text-neutral-100">Asset allocation</h3>
-              <p className="mt-1 text-sm text-muted">Share of total assets by category.</p>
-            </div>
-          </div>
-
-          <div className="mt-5 grid grid-cols-[128px_minmax(0,1fr)] items-center gap-3 sm:grid-cols-[144px_minmax(0,1fr)] sm:gap-4 xl:flex xl:flex-1 xl:flex-col xl:justify-between">
-            <svg
-              role="img"
-              aria-label={"Asset allocation for " + formatAmount(summary.assets)}
-              viewBox="0 0 144 144"
-              className="h-32 w-32 shrink-0 text-neutral-100 sm:h-36 sm:w-36 xl:mx-auto xl:h-56 xl:w-56"
-            >
-              <circle cx="72" cy="72" r="52" fill="none" stroke="#27272a" strokeWidth="16" />
-              {allocationTotal !== null && allocationTotal > 0 ? (
-                <>
-                  <circle
-                    cx="72"
-                    cy="72"
-                    r="52"
-                    fill="none"
-                    stroke="#22d3ee"
-                    strokeWidth="16"
-                    strokeDasharray={accountArcLength + " " + (donutCircumference - accountArcLength)}
-                    transform="rotate(-90 72 72)"
-                  />
-                  <circle
-                    cx="72"
-                    cy="72"
-                    r="52"
-                    fill="none"
-                    stroke="#78d9a8"
-                    strokeWidth="16"
-                    strokeDasharray={investmentArcLength + " " + (donutCircumference - investmentArcLength)}
-                    strokeDashoffset={-accountArcLength}
-                    transform="rotate(-90 72 72)"
-                  />
-                </>
-              ) : null}
-              <text x="72" y="67" textAnchor="middle" className="fill-neutral-100 text-[11px] font-semibold">
-                {formatAmount(summary.assets)}
-              </text>
-              <text x="72" y="88" textAnchor="middle" className="fill-muted text-[11px]">
-                Total assets
-              </text>
-            </svg>
-
-            <div className="min-w-0 divide-y divide-border xl:mt-auto xl:w-full">
-              <div className="py-2 first:pt-0">
-                <div className="flex min-w-0 items-center gap-2">
-                  <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-sm bg-cyan-400" />
-                  <span className="min-w-0 flex-1 truncate text-sm text-neutral-200">Account assets</span>
-                  <span className="shrink-0 text-xs tabular-nums text-muted">{accountAllocationPercent}</span>
-                </div>
-                <p className="mt-1 pl-[18px] text-sm font-semibold tabular-nums text-neutral-100">
-                  {formatAmount(summary.accountAssets)}
-                </p>
-              </div>
-              <div className="py-2 last:pb-0">
-                <div className="flex min-w-0 items-center gap-2">
-                  <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-sm bg-[#78d9a8]" />
-                  <span className="min-w-0 flex-1 truncate text-sm text-neutral-200">Investments</span>
-                  <span className="shrink-0 text-xs tabular-nums text-muted">{investmentAllocationPercent}</span>
-                </div>
-                <p className="mt-1 pl-[18px] text-sm font-semibold tabular-nums text-neutral-100">
-                  {formatAmount(summary.investments)}
-                </p>
-              </div>
-            </div>
-          </div>
-          {!allocationAvailable ? (
-            <p role="status" className="mt-4 text-sm text-muted">
-              Allocation is incomplete while values or exchange rates are missing.
-            </p>
+          ) : lastCheckedAt ? (
+            <BlockNote>Prices checked at {formatCheckedTime(lastCheckedAt)}</BlockNote>
           ) : null}
-        </FinanceCard>
+        </AmountBlock>
 
-        <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-3 min-[480px]:grid-cols-3">
-            <FinanceCard contentClassName="p-3 sm:p-4">
-              <div className="flex items-center gap-2 text-xs text-muted">
-                <Layers aria-hidden="true" className="h-4 w-4 shrink-0 text-cyan-300" />
-                <span>Assets</span>
-              </div>
-              <p className="mt-2 truncate text-sm font-semibold tabular-nums text-neutral-100">
-                {formatAmount(summary.assets)}
-              </p>
-            </FinanceCard>
-            <FinanceCard contentClassName="p-3 sm:p-4">
-              <div className="flex items-center gap-2 text-xs text-muted">
-                <TrendingUp aria-hidden="true" className="h-4 w-4 shrink-0 text-[#78d9a8]" />
-                <span>Investments</span>
-              </div>
-              <p className="mt-2 truncate text-sm font-semibold tabular-nums text-neutral-100">
-                {formatAmount(summary.investments)}
-              </p>
-            </FinanceCard>
-            <FinanceCard className="col-span-2 min-[480px]:col-span-1" contentClassName="p-3 sm:p-4">
-              <div className="flex items-center gap-2 text-xs text-muted">
-                <CreditCard aria-hidden="true" className="h-4 w-4 shrink-0 text-rose-300" />
-                <span>Debt</span>
-              </div>
-              <p className="mt-2 truncate text-sm font-semibold tabular-nums text-neutral-100">
-                {formatAmount(summary.debts, true)}
-              </p>
-            </FinanceCard>
+        <Card id="have-and-owe" title="Have and owe">
+          <div className="mt-2 space-y-4">
+            <MeterRow
+              label="You have"
+              value={formatAmount(assets)}
+              share={shareOf(assets, largest)}
+              barClass="bg-[#78d9a8]"
+            />
+            <MeterRow
+              label="You owe"
+              value={formatAmount(debts)}
+              share={shareOf(debts, largest)}
+              barClass="bg-rose-400"
+            />
           </div>
-
-          <FinanceCard contentClassName="p-4 sm:p-5">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <List aria-hidden="true" className="h-4 w-4 text-accent" />
-                <h3 id="net-worth-breakdown-title" className="text-base font-semibold text-neutral-100">
-                  Breakdown
-                </h3>
-              </div>
-              <span className="text-xs font-medium tabular-nums text-muted">
-                Values in {userCurrency}
-              </span>
-            </div>
-
-            <section aria-label="Assets" className="mt-5">
-              <div className="flex items-center justify-between gap-3 pb-2">
-                <h4 className="text-sm font-semibold text-neutral-200">Assets</h4>
-                <span className="text-sm font-semibold tabular-nums text-neutral-100">
-                  {formatAmount(summary.assets)}
-                </span>
-              </div>
-
-              <div className="divide-y divide-border">
-                <button
-                  type="button"
-                  onClick={onOpenAccounts}
-                  aria-label="View account assets"
-                  className="grid min-h-16 w-full grid-cols-[minmax(0,1fr)_auto_16px] items-center gap-3 px-2 py-3 text-left transition-colors hover:bg-neutral-800/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
-                >
-                  <span className="flex min-w-0 items-center gap-3">
-                    <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-cyan-400/10 text-cyan-300">
-                      <Wallet className="h-4 w-4" />
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block truncate text-sm font-medium text-neutral-100">
-                        Account assets
-                      </span>
-                      <span className="mt-0.5 block truncate text-xs text-muted">
-                        Liquid balances
-                      </span>
-                    </span>
-                  </span>
-                  <span className="text-right">
-                    <span className="block whitespace-nowrap text-sm font-semibold tabular-nums text-neutral-100">
-                      {formatAmount(summary.accountAssets)}
-                    </span>
-                    {allocationTotal !== null && allocationTotal > 0 ? (
-                      <span className="mt-1 block whitespace-nowrap text-xs text-muted">
-                        {accountAllocationPercent} of assets
-                      </span>
-                    ) : null}
-                  </span>
-                  <ChevronRight aria-hidden="true" className="h-4 w-4 text-muted" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={onOpenInvestments}
-                  aria-label="View investments"
-                  className="grid min-h-16 w-full grid-cols-[minmax(0,1fr)_auto_16px] items-center gap-3 px-2 py-3 text-left transition-colors hover:bg-neutral-800/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
-                >
-                  <span className="flex min-w-0 items-center gap-3">
-                    <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#78d9a8]/10 text-[#78d9a8]">
-                      <TrendingUp className="h-4 w-4" />
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block truncate text-sm font-medium text-neutral-100">
-                        Investments
-                      </span>
-                      <span className="mt-0.5 block truncate text-xs text-muted">
-                        Portfolio holdings
-                      </span>
-                    </span>
-                  </span>
-                  <span className="text-right">
-                    <span className="block whitespace-nowrap text-sm font-semibold tabular-nums text-neutral-100">
-                      {formatAmount(summary.investments)}
-                    </span>
-                    {allocationTotal !== null && allocationTotal > 0 ? (
-                      <span className="mt-1 block whitespace-nowrap text-xs text-muted">
-                        {investmentAllocationPercent} of assets
-                      </span>
-                    ) : null}
-                  </span>
-                  <ChevronRight aria-hidden="true" className="h-4 w-4 text-muted" />
-                </button>
-              </div>
-            </section>
-
-            <section aria-label="Liabilities" className="mt-4 border-t border-border pt-4">
-              <h4 className="mb-1 text-sm font-semibold text-neutral-200">Liabilities</h4>
-              <button
-                type="button"
-                onClick={onOpenAccounts}
-                aria-label="View credit and debt accounts"
-                className="grid min-h-16 w-full grid-cols-[minmax(0,1fr)_auto_16px] items-center gap-3 px-2 py-3 text-left transition-colors hover:bg-neutral-800/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
-              >
-                <span className="flex min-w-0 items-center gap-3">
-                  <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-rose-400/10 text-rose-300">
-                    <CreditCard className="h-4 w-4" />
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block truncate text-sm font-medium text-neutral-100">
-                      Credit and debt
-                    </span>
-                    <span className="mt-0.5 block truncate text-xs text-muted">
-                      Credit and loans
-                    </span>
-                  </span>
-                </span>
-                <span className="whitespace-nowrap text-right text-sm font-semibold tabular-nums text-neutral-100">
-                  {formatAmount(summary.debts, true)}
-                </span>
-                <ChevronRight aria-hidden="true" className="h-4 w-4 text-muted" />
-              </button>
-            </section>
-
-            <div className="mt-4 flex items-center justify-between gap-4 border-t border-border pt-4">
-              <div className="flex min-w-0 items-center gap-3">
-                <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent">
-                  <Scale className="h-4 w-4" />
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-sm font-semibold text-neutral-100">Net worth</span>
-                  <span className="mt-0.5 block text-xs text-muted">Assets less liabilities</span>
-                </span>
-              </div>
-              <span className={"whitespace-nowrap text-lg font-bold tabular-nums " + (summary.netWorth !== null && summary.netWorth < 0 ? "text-rose-300" : "text-neutral-100")}>
-                {formatAmount(summary.netWorth)}
-              </span>
-            </div>
-
-            {!summary.hasData ? (
-              <p className="mt-3 text-sm text-muted">
-                Add an account or investment to see your balance sheet here.
-              </p>
-            ) : null}
-          </FinanceCard>
-        </div>
+        </Card>
       </div>
 
-      {accountsError || holdingsError ? (
-        <p role="alert" className="text-sm text-rose-300">
-          Could not load all balances. The net-worth total is incomplete.
-        </p>
-      ) : null}
-      {missingNotes.length > 0 ? (
-        <p role="status" className="text-sm text-amber-300">
-          Net worth is incomplete: {missingNotes.join("; ")}.
-        </p>
-      ) : null}
-      {marketDataError ? (
-        <p role="status" className="text-sm text-muted">
-          Market prices or exchange rates could not refresh. Saved values are used where available.
-        </p>
-      ) : null}
+      <Card id="made-of" title="What it is made of">
+        <ul className="divide-y divide-white/10">
+          {parts.map(({ label, ariaLabel, amount, onOpen, barClass }) => {
+            const share = shareOf(amount, assets);
+            return (
+              <li key={label}>
+                <button
+                  type="button"
+                  onClick={onOpen}
+                  aria-label={ariaLabel}
+                  className={PART_CLASS}
+                >
+                  <span className="block min-w-0 flex-1">
+                    <MeterRow
+                      label={label}
+                      value={formatAmount(amount)}
+                      share={share}
+                      barClass={barClass}
+                    />
+                    {share > 0 ? (
+                      <span className="mt-1.5 block text-sm tabular-nums text-neutral-400">
+                        {(share * 100).toFixed(1)}% of what you have
+                      </span>
+                    ) : null}
+                  </span>
+                  <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-neutral-400" />
+                </button>
+              </li>
+            );
+          })}
+          <li>
+            <button
+              type="button"
+              onClick={onOpenAccounts}
+              aria-label="View credit and debt accounts"
+              className={PART_CLASS}
+            >
+              <span className="flex min-w-0 flex-1 justify-between gap-3 text-sm">
+                <span className="text-neutral-100">Credit and debt</span>
+                <span className="tabular-nums text-neutral-400">
+                  {debts === 0 ? "Nothing owed" : formatAmount(debts, true)}
+                </span>
+              </span>
+              <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-neutral-400" />
+            </button>
+          </li>
+        </ul>
+      </Card>
     </div>
   );
 }

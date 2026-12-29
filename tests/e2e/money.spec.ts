@@ -6,7 +6,7 @@ import {
   signIn,
   signInAs,
 } from "./fixtures/auth";
-import { seedMoney } from "./fixtures/money";
+import { seedMoney, seedWealth } from "./fixtures/money";
 
 async function signOut(page: Page) {
   await page.goto("/settings");
@@ -157,6 +157,130 @@ test.describe("budget, fees and hidden amounts", () => {
   });
 });
 
+test("Net worth asks for an account while there is nothing to add up", async ({ page }) => {
+  await clearEmulators();
+  await signIn(page);
+  await page.goto("/money");
+  await page.getByRole("tab", { name: "Net worth" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Add an account or investment to see your net worth" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Open Accounts" }).click();
+  await expect(page.getByRole("region", { name: "In your accounts" })).toBeVisible();
+});
+
+test("a budget can be created, limited by category and edited", async ({ page }) => {
+  await clearEmulators();
+  await signIn(page);
+  await page.goto("/money");
+  await page.getByRole("button", { name: "Create budget" }).click();
+  await page.getByRole("dialog").getByLabel("Budget").fill("1000");
+  await page.getByRole("button", { name: "Save budget" }).click();
+  await expect(page.getByRole("region", { name: "Left to spend" })).toContainText("$1,000.00");
+
+  await page.getByRole("tab", { name: "Budget" }).click();
+  const limits = page.getByRole("region", { name: "Category limits" });
+  await expect(limits).toContainText("$0.00 of $1,000.00 assigned");
+  await limits.getByRole("button", { name: "Edit limits" }).click();
+  await page.getByRole("dialog").getByLabel("Food").fill("300");
+  await page.getByRole("button", { name: "Save limits" }).click();
+  await expect(limits).toContainText("$300.00 of $1,000.00 assigned, $700.00 unassigned");
+  await expect(limits).toContainText("$0.00 of $300.00");
+
+  await page.getByRole("button", { name: "Edit budget" }).click();
+  await page.getByRole("dialog").getByLabel("Budget").fill("250");
+  await page.getByRole("button", { name: "Save budget" }).click();
+  await expect(limits).toContainText("$50.00 over the total");
+});
+
+test.describe("accounts, insights and net worth", () => {
+  let uid: string;
+
+  test.beforeEach(async ({ page }) => {
+    await clearEmulators();
+    uid = await signIn(page);
+    await seedMoney(uid);
+    await seedWealth(uid);
+    await page.goto("/money");
+  });
+
+  test("an account can be added, corrected and deleted", async ({ page }) => {
+    await page.getByRole("tab", { name: "Accounts" }).click();
+    const total = page.getByRole("region", { name: "In your accounts" });
+    // 500.00 checking, 200.00 cash and a debt of 150.00.
+    await expect(total).toContainText("$550.00");
+    await page.getByRole("button", { name: "Add account" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Name").fill("Savings");
+    await dialog.getByLabel("Balance").fill("100");
+    await dialog.getByLabel("Card design").selectOption("other");
+    await dialog.getByRole("button", { name: "Add account" }).click();
+    await expect(total).toContainText("$650.00");
+
+    const choose = async (action: string) => {
+      await page.getByRole("button", { name: "More for Savings" }).click();
+      await page.getByRole("menuitem", { name: action }).click();
+    };
+    await choose("Edit");
+    await dialog.getByLabel("Balance").fill("40");
+    await dialog.getByRole("button", { name: "Save account" }).click();
+    await expect(total).toContainText("$590.00");
+    await choose("Delete");
+    await dialog.getByRole("button", { name: "Delete" }).click();
+    await expect(total).toContainText("$550.00");
+  });
+
+  test("Insights adds up the month and opens what is behind it", async ({ page }) => {
+    await page.getByRole("tab", { name: "Insights" }).click();
+    await page.getByRole("tab", { name: "Year" }).click();
+    const year = page.getByRole("region", { name: /^Net, / });
+    await expect(year).toBeVisible();
+    await page.getByRole("tab", { name: "Month", exact: true }).click();
+    const weeks = page.getByRole("region", { name: "Spending by week" });
+    await expect(weeks.getByRole("link").first()).toBeVisible();
+    await page
+      .getByRole("region", { name: "Spending by category" })
+      .getByRole("link", { name: /^Food/ })
+      .click();
+    await expect(page).toHaveURL(/\/money\/transactions\?.*search=Food/);
+    await expect(page.getByRole("button", { name: "More for Lunch" })).toBeVisible();
+  });
+
+  test("Net worth takes debts off accounts and investments", async ({ page }) => {
+    await page.route("**/api/finance/quote**", (route) =>
+      route.fulfill({
+        json: {
+          quotes: { VOO: { symbol: "VOO", price: 500, change: 5, changePercent: 1, isFallback: false, currency: "USD", updatedAt: Date.now() } },
+          usdRates: { USD: 1, PHP: 58 },
+        },
+      }),
+    );
+    await page.getByRole("tab", { name: "Net worth" }).click();
+    // 700.00 in accounts and 2 shares at 500.00, less 150.00 owed.
+    await expect(page.getByRole("region", { name: "Net worth" })).toContainText("$1,550.00");
+    const summary = page.getByRole("region", { name: "Have and owe" });
+    await expect(summary).toContainText("$1,700.00");
+    await expect(summary).toContainText("$150.00");
+
+    await page.getByRole("button", { name: "View investments" }).click();
+    await expect(page.getByRole("region", { name: "Portfolio value" })).toContainText("$1,000.00");
+    await expect(page.getByRole("region", { name: "Portfolio value" })).toContainText("+$10.00 (+1.01%)");
+    await page.getByRole("button", { name: "More for VOO" }).click();
+    await page.getByRole("menuitem", { name: "Remove" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
+    await expect(page.getByRole("heading", { name: "Add your first stock or ETF" })).toBeVisible();
+  });
+
+  test("Hide amounts masks the other tabs too", async ({ page }) => {
+    await page.getByRole("button", { name: "Hide amounts" }).click();
+    for (const name of ["Insights", "Budget", "Accounts", "Net worth"]) {
+      await page.getByRole("tab", { name }).click();
+      await expect(page.getByRole("main")).toContainText("••••••");
+      await expect(page.getByRole("main")).not.toContainText(/\$\s?\d/);
+    }
+  });
+});
+
 test("portfolio holdings stay scoped to the signed-in account", async ({ page }) => {
   // Signs in twice, and the login page is slow to start on a busy machine.
   test.slow();
@@ -165,21 +289,20 @@ test("portfolio holdings stay scoped to the signed-in account", async ({ page })
   await signInAs(page, "finance-a@compass.test");
   await page.goto("/money");
   await page.getByRole("tab", { name: "Investments" }).click();
-  await expect(page.getByText("No stock or ETF positions yet.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Add your first stock or ETF" })).toBeVisible();
 
-  await page.getByRole("button", { name: /^add (stock|position|stock or etf)/i }).first().click();
-  await page.getByPlaceholder("Ticker symbol").fill("AAPL");
-  await page.getByPlaceholder("0.00", { exact: true }).fill("1234.56");
+  await page.getByRole("button", { name: /^add stock or etf/i }).first().click();
+  await page.getByLabel("Ticker").fill("AAPL");
+  await page.getByLabel("Position value").fill("1234.56");
   await page.locator("form").getByRole("button", { name: /^add position$/i }).click();
   await expect(page.getByText("AAPL").filter({ visible: true }).first()).toBeVisible();
-  await expect(page.getByText("1 stock and ETF positions")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Holdings" }).getByText("1 position")).toBeVisible();
 
   await signOut(page);
   await signInAs(page, "finance-b@compass.test");
   await page.goto("/money");
   await page.getByRole("tab", { name: "Investments" }).click();
 
-  await expect(page.getByText("No stock or ETF positions yet.")).toBeVisible();
-  await expect(page.getByText("0 stock and ETF positions")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Add your first stock or ETF" })).toBeVisible();
   await expect(page.getByText("AAPL")).not.toBeVisible();
 });

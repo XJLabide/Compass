@@ -2,7 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { clearEmulators, seedUserDocument, signIn } from "./fixtures/auth";
 import { seedActivity, seedProgram } from "./fixtures/fitness";
 import { daysAgo, seedBusyHome } from "./fixtures/home";
-import { seedMoney } from "./fixtures/money";
+import { seedMoney, seedWealth } from "./fixtures/money";
 
 /**
  * The phone rules every restyled page must meet. See
@@ -50,6 +50,9 @@ async function brokenRules(
       }
       return false;
     };
+    // Bank cards are drawn like the real ones: small print, and shapes that run
+    // past the card's edge, which clips them. See DESIGN.md.
+    const isArtwork = (element: Element) => Boolean(element.closest("[data-artwork]"));
     const fontSize = (element: Element) => parseFloat(getComputedStyle(element).fontSize);
     const shown = [...document.querySelectorAll(within)]
       .flatMap((root) => [...root.querySelectorAll("*")])
@@ -65,7 +68,10 @@ async function brokenRules(
       [
         "cut off",
         shown.some(
-          (element) => element.getBoundingClientRect().right > width + 1 && !scrollsSideways(element),
+          (element) =>
+            element.getBoundingClientRect().right > width + 1 &&
+            !scrollsSideways(element) &&
+            !isArtwork(element),
         ),
       ],
       ["small controls", controls.some((element) => element.getBoundingClientRect().height < 43.5)],
@@ -78,6 +84,7 @@ async function brokenRules(
         shown.some(
           (element) =>
             fontSize(element) < 12 &&
+            !isArtwork(element) &&
             [...element.childNodes].some(
               (node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim(),
             ),
@@ -144,6 +151,7 @@ test.describe("phone layout", () => {
   }
 
   test("Home with a lot to show", async ({ page }) => {
+    test.slow(); // Saves many entries first.
     await seedBusyHome(uid);
     await seedUserDocument(uid, "projects/report", {
       name: LONG_NAME,
@@ -275,6 +283,42 @@ test.describe("phone layout", () => {
     await page.getByRole("button", { name: `More for ${LONG_NAME}` }).click();
     await page.getByRole("menuitem", { name: "Edit" }).click();
     await expectDialogToFit("Edit transaction");
+  });
+
+  test("the other Finances tabs, with their dialogs", async ({ page }) => {
+    test.slow();
+    await seedMoney(uid, LONG_NAME);
+    await seedWealth(uid, LONG_NAME);
+    const expectDialogToFit = async (name: string) => {
+      await expect(page.getByRole("dialog", { name })).toBeVisible();
+      expect(await brokenOnPhones(page, "[role=dialog]")).toEqual([]);
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog", { name })).toBeHidden();
+    };
+    const openTab = async (name: string, region: string) => {
+      await page.getByRole("tab", { name, exact: true }).click();
+      await expect(page.getByRole("region", { name: region })).toBeVisible();
+      expect(await brokenOnPhones(page), name).toEqual([]);
+    };
+    await page.goto("/money");
+    await openTab("Insights", "Upcoming fees");
+    await openTab("Year", "Recurring fees");
+    await openTab("Outlook", "What if");
+    await openTab("Budget", "Category limits");
+    await page.getByRole("button", { name: "Edit limits" }).click();
+    await expectDialogToFit("Category limits");
+    await page.getByRole("button", { name: "Edit budget" }).click();
+    await expectDialogToFit("Edit budget");
+    await openTab("Accounts", "In your accounts");
+    await page.getByRole("button", { name: "Add account" }).click();
+    await expectDialogToFit("Add account");
+    await page.getByRole("button", { name: `Open ${LONG_NAME} account details` }).click();
+    await expect(page.getByRole("region", { name: "Latest transactions" })).toBeVisible();
+    await expectDialogToFit(LONG_NAME);
+    await openTab("Investments", "Holdings");
+    await page.getByRole("button", { name: "Add stock or ETF" }).click();
+    await expectDialogToFit("Add stock or ETF");
+    await openTab("Net worth", "What it is made of");
   });
 
   test("a chat with Nori and its list of chats", async ({ page }) => {
