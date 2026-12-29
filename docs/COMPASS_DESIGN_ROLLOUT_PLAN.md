@@ -4,7 +4,7 @@ One page pattern for every page, phone first. Written against commit `bcd7fc9` o
 
 - Designs: [Compass single design pattern](https://claude.ai/artifact/1UZzMNMsDBZdWjS9vV1Mzm) (private). Start on its Phone page.
 - Rules: [DESIGN.md](../DESIGN.md). Step 2 updates it with what the pattern adds.
-- Status: steps 0 and 1 are built. Next is step 2.
+- Status: steps 0 to 2 are built. Next is step 3.
 
 ## What we are fixing
 
@@ -89,6 +89,10 @@ Built.
 - Tests: `daily-log.spec.ts` expects no + on Daily log, and `today.spec.ts` compares the positions of Start and +. Both change to match.
 
 ### Step 2. Shared parts, then Today and Daily log
+
+Built, in `src/components/ui/`. Tabs and charts are not built yet: each comes with the first page that needs it, tabs in step 3 and charts in step 5.
+
+This also fixed two older problems. With reduced motion on, dialogs opened mostly off the screen. Daily log's Save button did not line up with the form on desktop.
 
 New parts, so pages stop drawing their own:
 

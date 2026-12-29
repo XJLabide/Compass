@@ -8,8 +8,8 @@ import type { LocalDate, TodoDoc } from "@/lib/db/types";
 import { lateLabel, longDate } from "@/lib/today/dates";
 import type { TodoRow } from "@/lib/todos/completion";
 import { CARD_BUTTON_CLASS } from "@/lib/ui/heroStyles";
-import CheckRow from "./CheckRow";
-import SectionCard, { CARD_LINK_CLASS, InlineError } from "./SectionCard";
+import CheckRow from "@/components/ui/CheckRow";
+import Card, { CARD_LINK_CLASS, InlineError } from "@/components/ui/Card";
 
 const VISIBLE_OPEN = 8;
 const VISIBLE_DONE = 5;
@@ -49,7 +49,7 @@ export default function DueTodayCard({
   const countLabel = `${open.length} ${open.length === 1 ? "todo" : "todos"}`;
 
   return (
-    <SectionCard
+    <Card
       id="due-today"
       title="Due today"
       action={
@@ -135,7 +135,7 @@ export default function DueTodayCard({
         onConfirm={() => void onMove().then(() => setConfirming(false))}
         onCancel={() => setConfirming(false)}
       />
-    </SectionCard>
+    </Card>
   );
 }
 

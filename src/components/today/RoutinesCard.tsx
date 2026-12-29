@@ -10,8 +10,8 @@ import type { RoutineDoc, RoutineTimeBlock } from "@/lib/db/types";
 import { groupRoutinesByBlock } from "@/lib/routines/helpers";
 import type { DayBlock } from "@/lib/today/timeOfDay";
 import { CARD_BUTTON_CLASS } from "@/lib/ui/heroStyles";
-import CheckRow from "./CheckRow";
-import SectionCard, { InlineError } from "./SectionCard";
+import CheckRow from "@/components/ui/CheckRow";
+import Card, { InlineError } from "@/components/ui/Card";
 
 type RoutineRow = { id: string; data: RoutineDoc };
 
@@ -65,7 +65,7 @@ export default function RoutinesCard({
   }, [routines, timeBlocks, currentBlock]);
 
   return (
-    <SectionCard
+    <Card
       id="routines"
       title="Routines"
       action={
@@ -119,7 +119,7 @@ export default function RoutinesCard({
         </>
       )}
       <InlineError>{error}</InlineError>
-    </SectionCard>
+    </Card>
   );
 }
 
@@ -138,14 +138,14 @@ export function ManageRoutinesDialog({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+        <Dialog.Overlay className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 md:items-center md:p-4">
           <Dialog.Content
             aria-describedby={undefined}
             onEscapeKeyDown={(event) => {
               // Escape closes an open confirmation first, not both at once.
               if (document.getElementById("confirm-title")) event.preventDefault();
             }}
-            className="max-h-[90dvh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-[#1b1b1e] p-5 focus:outline-none sm:p-6"
+            className="max-h-[90dvh] w-full max-w-2xl overflow-y-auto rounded-t-2xl bg-[#1b1b1e] px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 focus:outline-none sm:p-6 md:rounded-2xl"
           >
             <div className="mb-3 flex items-center justify-between gap-3">
               <Dialog.Title className="text-xl font-semibold text-white">

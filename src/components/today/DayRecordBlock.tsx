@@ -1,17 +1,14 @@
 "use client";
 
+import Block, { BLOCK_STATEMENT_CLASS } from "@/components/ui/Block";
 import type { DailyPriority, LocalDate, PriorityOutcome } from "@/lib/db/types";
 import { OUTCOME_LABELS, type GoalRow } from "@/lib/today/priorities";
 import type { TodoRow } from "@/lib/todos/completion";
 import {
-  BLUE_HERO_BACKGROUND_STYLE,
-  BLUE_HERO_CARD_CLASS,
   SOLID_BUTTON_CLASS,
 } from "@/lib/ui/heroStyles";
 import OutcomeChoice from "./OutcomeChoice";
 import { PriorityDetail } from "./PriorityBlock";
-
-const HEADING_CLASS = "text-[26px] font-semibold leading-tight tracking-tight";
 
 /** The bold block after the day is reviewed: what happened, and a way back. */
 export function ClosedDayBlock({
@@ -26,12 +23,8 @@ export function ClosedDayBlock({
   onReopen: () => void;
 }) {
   return (
-    <section
-      aria-labelledby="closed-day-heading"
-      style={BLUE_HERO_BACKGROUND_STYLE}
-      className={BLUE_HERO_CARD_CLASS}
-    >
-      <h2 id="closed-day-heading" className={HEADING_CLASS}>
+    <Block labelledBy="closed-day-heading">
+      <h2 id="closed-day-heading" className={BLOCK_STATEMENT_CLASS}>
         Today is closed
       </h2>
       {priorities.length > 0 ? (
@@ -63,7 +56,7 @@ export function ClosedDayBlock({
           {error}
         </p>
       ) : null}
-    </section>
+    </Block>
   );
 }
 
@@ -86,12 +79,8 @@ export function PastDayBlock({
   onOutcome: (priority: DailyPriority, outcome: PriorityOutcome) => void;
 }) {
   return (
-    <section
-      aria-labelledby="past-day-heading"
-      style={BLUE_HERO_BACKGROUND_STYLE}
-      className={BLUE_HERO_CARD_CLASS}
-    >
-      <h2 id="past-day-heading" className={HEADING_CLASS}>
+    <Block labelledBy="past-day-heading">
+      <h2 id="past-day-heading" className={BLOCK_STATEMENT_CLASS}>
         {priorities.length > 0 ? "How your priorities went" : "No priorities this day"}
       </h2>
       {priorities.length > 0 ? (
@@ -127,6 +116,6 @@ export function PastDayBlock({
           {error}
         </p>
       ) : null}
-    </section>
+    </Block>
   );
 }

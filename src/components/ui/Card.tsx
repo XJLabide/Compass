@@ -4,7 +4,7 @@ export const CARD_LINK_CLASS =
   "inline-flex min-h-11 items-center rounded-lg text-sm font-medium text-accent hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent";
 
 /** A quiet card with a heading and an optional action on the right. */
-export default function SectionCard({
+export default function Card({
   id,
   title,
   action,
@@ -18,7 +18,7 @@ export default function SectionCard({
   return (
     <section
       aria-labelledby={`${id}-heading`}
-      className="min-w-0 rounded-2xl bg-[#18181a] p-5 sm:p-6"
+      className="min-w-0 rounded-2xl bg-[#18181a] p-4 sm:p-6"
     >
       <div className="-mt-2 flex min-h-11 items-center justify-between gap-3">
         <h2 id={`${id}-heading`} className="text-base font-semibold text-white">

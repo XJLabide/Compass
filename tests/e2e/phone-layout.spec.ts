@@ -11,7 +11,7 @@ import { clearEmulators, signIn } from "./fixtures/auth";
 type Rule = "sideways" | "cut off" | "small controls" | "zooming fields" | "tiny text";
 
 const PAGES: { path: string; known: Rule[] }[] = [
-  { path: "/today", known: ["zooming fields"] },
+  { path: "/today", known: [] },
   { path: "/", known: ["small controls", "tiny text"] },
   { path: "/nutrition", known: ["small controls", "zooming fields"] },
   { path: "/nutrition/history", known: ["small controls", "zooming fields"] },
@@ -28,7 +28,7 @@ const PAGES: { path: string; known: Rule[] }[] = [
   { path: "/money/transactions", known: ["small controls", "zooming fields"] },
   { path: "/nori", known: ["small controls", "tiny text", "zooming fields"] },
   { path: "/settings", known: ["cut off", "small controls", "tiny text", "zooming fields"] },
-  { path: "/check-in", known: ["zooming fields"] },
+  { path: "/check-in", known: [] },
 ];
 
 async function brokenRules(page: Page): Promise<Rule[]> {

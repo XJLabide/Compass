@@ -7,6 +7,7 @@ import {
   type SetStateAction,
 } from "react";
 
+import Block, { BLOCK_STATEMENT_CLASS } from "@/components/ui/Block";
 import type { DailyPriority, LocalDate } from "@/lib/db/types";
 import {
   MAX_PRIORITIES,
@@ -15,8 +16,6 @@ import {
   type SuggestionGroup,
 } from "@/lib/today/priorities";
 import {
-  BLUE_HERO_BACKGROUND_STYLE,
-  BLUE_HERO_CARD_CLASS,
   BLUE_PRIMARY_BUTTON_CLASS,
 } from "@/lib/ui/heroStyles";
 import PriorityChooser, {
@@ -98,14 +97,10 @@ export default function MorningStep({
 
   return (
     <>
-      <section
-        aria-labelledby="morning-step-heading"
-        style={BLUE_HERO_BACKGROUND_STYLE}
-        className={BLUE_HERO_CARD_CLASS}
-      >
+      <Block labelledBy="morning-step-heading">
         <h2
           id="morning-step-heading"
-          className="text-[26px] font-semibold leading-tight tracking-tight"
+          className={BLOCK_STATEMENT_CLASS}
         >
           What matters most today?
         </h2>
@@ -133,7 +128,7 @@ export default function MorningStep({
             {errorMessage}
           </>
         )}
-      </section>
+      </Block>
       {children}
       {pinStart ? (
         // On tablets, level with the quick capture button and clear of it on the right.

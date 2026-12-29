@@ -606,6 +606,63 @@ test.describe("Today", () => {
     expect(await main.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
   });
 
+  test("dialogs open from the bottom on phones and centred on wide screens", async ({
+    page,
+  }) => {
+    // Without movement, a dialog must still end up in the same place.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await seedProfile(uid, { activeDay: today });
+    for (const { width, height } of [
+      { width: 360, height: 740 },
+      { width: 1280, height: 800 },
+    ]) {
+      await page.setViewportSize({ width, height });
+      await page.goto("/today");
+      await page.getByRole("button", { name: "Choose priorities" }).click();
+      const dialog = page.getByRole("dialog", { name: "Choose priorities" });
+      await expect(dialog.getByRole("button", { name: "Save priorities" })).toBeInViewport({
+        ratio: 1,
+      });
+      const box = (await dialog.boundingBox())!;
+      expect(box.x).toBeCloseTo((width - box.width) / 2, 0);
+      if (width < 768) {
+        expect(box.width).toBe(width);
+        expect(box.y + box.height).toBeCloseTo(height, 0);
+      } else {
+        expect(box.y).toBeCloseTo((height - box.height) / 2, 0);
+      }
+      const field = dialog.getByLabel("Add your own");
+      if (width < 768) await expect(field).toHaveCSS("font-size", "16px");
+    }
+  });
+
+  test("a dialog's save button stays above the phone keyboard", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await seedProfile(uid, { activeDay: today });
+    await page.goto("/today");
+    await page.getByRole("button", { name: "Choose priorities" }).click();
+    const dialog = page.getByRole("dialog", { name: "Choose priorities" });
+    await dialog.getByLabel("Add your own").fill("Call the bank");
+
+    // An iPhone keyboard shrinks only the visible area, which tests can't open.
+    await page.evaluate(() => {
+      const viewport = window.visualViewport!;
+      Object.defineProperty(viewport, "height", { value: window.innerHeight - 336 });
+      viewport.dispatchEvent(new Event("resize"));
+    });
+
+    const keyboardTop = 844 - 336;
+    await expect
+      .poll(async () => {
+        const box = (await dialog.boundingBox())!;
+        return Math.round(box.y + box.height);
+      })
+      .toBe(keyboardTop);
+    const save = (await dialog.getByRole("button", { name: "Save priorities" }).boundingBox())!;
+    expect(save.y + save.height).toBeLessThanOrEqual(keyboardTop);
+    expect((await dialog.boundingBox())!.y).toBeGreaterThanOrEqual(0);
+  });
+
   test("on a phone the start button stays in reach, clear of quick capture", async ({
     page,
   }) => {

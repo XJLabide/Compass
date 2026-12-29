@@ -227,6 +227,24 @@
     animation-name: ui-dialog-out;
   }
 
+  /* From the bottom on phones, over the centring that every dialog starts with. */
+  @media (max-width: 767px) {
+    .ui-radix-dialog.ui-page-dialog {
+      top: auto;
+      bottom: var(--keyboard, 0px);
+      transform: translateX(-50%);
+      animation-duration: 240ms;
+    }
+
+    .ui-radix-dialog.ui-page-dialog[data-state="open"] {
+      animation-name: ui-page-dialog-in;
+    }
+
+    .ui-radix-dialog.ui-page-dialog[data-state="closed"] {
+      animation-name: ui-page-dialog-out;
+    }
+  }
+
   .ui-radix-sheet {
     animation-duration: 240ms;
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
@@ -294,6 +312,28 @@
   to {
     opacity: 0;
     transform: translate3d(0, 12px, 0);
+  }
+}
+
+@keyframes ui-page-dialog-in {
+  from {
+    opacity: 0;
+    transform: translate3d(-50%, 18px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes ui-page-dialog-out {
+  from {
+    opacity: 1;
+    transform: translate3d(-50%, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(-50%, 12px, 0);
   }
 }
 
@@ -404,13 +444,18 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  /* Its transform centres it, so only the movement goes. */
+  .ui-radix-dialog {
+    animation: none !important;
+    will-change: auto !important;
+  }
+
   .ui-pressable,
   .ui-icon-pressable,
   .ui-modal-backdrop,
   .ui-bottom-sheet,
   .ui-centered-panel,
   .ui-radix-overlay,
-  .ui-radix-dialog,
   .ui-radix-sheet,
   .ui-popover-panel {
     animation: none !important;

@@ -10,8 +10,8 @@ import {
 } from "@/lib/today/priorities";
 import { SUBMIT_BUTTON_CLASS } from "@/lib/ui/heroStyles";
 import PriorityChooser, { usePrioritiesDraft } from "./PriorityChooser";
-import { InlineError } from "./SectionCard";
-import TodayDialog, { TodayDialogBody, TodayDialogFooter } from "./TodayDialog";
+import { InlineError } from "@/components/ui/Card";
+import PageDialog, { PageDialogBody, PageDialogFooter } from "@/components/ui/PageDialog";
 
 interface EditorProps {
   priorities: DailyPriority[];
@@ -31,14 +31,14 @@ export default function EditPrioritiesDialog({
   ...editor
 }: EditorProps & { open: boolean; onOpenChange: (open: boolean) => void }) {
   return (
-    <TodayDialog
+    <PageDialog
       open={open}
       onOpenChange={onOpenChange}
       title="Choose priorities"
       description="Up to three, most important first."
     >
       <Editor {...editor} />
-    </TodayDialog>
+    </PageDialog>
   );
 }
 
@@ -52,7 +52,7 @@ function Editor({ priorities, suggest, goals, today, saving, error, onSave, onDi
 
   return (
     <>
-      <TodayDialogBody>
+      <PageDialogBody>
         <PriorityChooser
           tone="dialog"
           priorities={draft}
@@ -63,8 +63,8 @@ function Editor({ priorities, suggest, goals, today, saving, error, onSave, onDi
           goals={goals}
           today={today}
         />
-      </TodayDialogBody>
-      <TodayDialogFooter>
+      </PageDialogBody>
+      <PageDialogFooter>
         <button
           type="button"
           disabled={saving}
@@ -74,7 +74,7 @@ function Editor({ priorities, suggest, goals, today, saving, error, onSave, onDi
           {saving ? "Saving..." : "Save priorities"}
         </button>
         <InlineError>{error}</InlineError>
-      </TodayDialogFooter>
+      </PageDialogFooter>
     </>
   );
 }

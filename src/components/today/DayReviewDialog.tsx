@@ -2,6 +2,9 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 
+import { InlineError } from "@/components/ui/Card";
+import { TextAreaField } from "@/components/ui/Field";
+import PageDialog, { PageDialogBody, PageDialogFooter } from "@/components/ui/PageDialog";
 import type {
   DailyPriority,
   LocalDate,
@@ -17,8 +20,6 @@ import type { TodoRow } from "@/lib/todos/completion";
 import { QUIET_BUTTON_CLASS, SUBMIT_BUTTON_CLASS } from "@/lib/ui/heroStyles";
 import OfflinePlanNote from "./OfflinePlanNote";
 import OutcomeChoice from "./OutcomeChoice";
-import { InlineError } from "./SectionCard";
-import TodayDialog, { TodayDialogBody, TodayDialogFooter } from "./TodayDialog";
 import type { DayDoc } from "./useTodayData";
 
 export interface DayReview {
@@ -56,7 +57,7 @@ export default function DayReviewDialog({
   onCloseAutoFocus: (event: Event) => void;
 }) {
   return (
-    <TodayDialog
+    <PageDialog
       open={open}
       onOpenChange={onOpenChange}
       onCloseAutoFocus={onCloseAutoFocus}
@@ -64,7 +65,7 @@ export default function DayReviewDialog({
       description="A quick look back. Everything here is optional."
     >
       <ReviewForm {...form} />
-    </TodayDialog>
+    </PageDialog>
   );
 }
 
@@ -143,7 +144,7 @@ function ReviewForm(liveProps: ReviewFormProps) {
 
   return (
     <>
-      <TodayDialogBody>
+      <PageDialogBody>
         {reviewed.length > 0 ? (
           <ul className="divide-y divide-white/10">
             {reviewed.map((priority) => (
@@ -186,17 +187,13 @@ function ReviewForm(liveProps: ReviewFormProps) {
 
         {savedNote || editedNote !== undefined ? (
           <div className="mt-3">
-            <label htmlFor={noteId} className="text-sm font-medium text-white">
-              Note
-            </label>
-            <textarea
+            <TextAreaField
               id={noteId}
-              rows={3}
+              label="Note"
               // Opened by "Add a note", so typing can start at once.
               autoFocus={!savedNote}
               value={editedNote ?? savedNote}
               onChange={(event) => setEditedNote(event.target.value)}
-              className="mt-2 block w-full resize-y rounded-lg border border-white/15 bg-[#202023] px-3 py-2 text-sm text-white outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
             />
           </div>
         ) : (
@@ -219,8 +216,8 @@ function ReviewForm(liveProps: ReviewFormProps) {
             } to ${nextDayLabel}`}
           />
         ) : null}
-      </TodayDialogBody>
-      <TodayDialogFooter>
+      </PageDialogBody>
+      <PageDialogFooter>
         <button
           type="button"
           onClick={() => void submit()}
@@ -230,7 +227,7 @@ function ReviewForm(liveProps: ReviewFormProps) {
           {submitting ? "Ending..." : "End day"}
         </button>
         <InlineError>{submitting ? null : liveProps.error}</InlineError>
-      </TodayDialogFooter>
+      </PageDialogFooter>
     </>
   );
 }

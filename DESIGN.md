@@ -45,10 +45,10 @@ Shared styles live in `src/lib/ui/heroStyles.ts` (blue) and `src/components/mone
 | Role | Value |
 | --- | --- |
 | Page | `#0a0a0b` (`bg-bg`) |
-| Card | `#18181a`, `rounded-2xl`, `p-5 sm:p-6`, no border |
+| Card | `#18181a`, `rounded-2xl`, `p-4 sm:p-6`, no border |
 | Control inside a card | `#202023` |
 | Hover inside a card | `#242427` |
-| Dialog | `#1b1b1e`, `rounded-2xl` |
+| Dialog | `#1b1b1e`, `rounded-2xl`, from the bottom on phones |
 | Divider | white at 10% |
 | Progress track on a card | `#343438` |
 
@@ -80,7 +80,8 @@ System sans. Size and weight carry the hierarchy.
 - Main buttons are full pills (`rounded-full`), 44px high, semibold.
 - The screen's main button uses its block's button colour. Submit buttons in forms and dialogs use `bg-accent` with near-black text.
 - Choice pills: selected is `bg-accent text-neutral-950`, unselected is `bg-[#303034] text-neutral-200`, with `aria-pressed`.
-- Form fields are 44px high, `rounded-lg`, with a visible label.
+- Form fields are 44px high, `rounded-lg`, with a visible label and a border of white at 15%. Their text is 16px on phones, because an iPhone zooms in on anything smaller.
+- Tabs change what a page shows. The selected one is `#2a2a2e` with white text, the others are plain. They scroll sideways on phones. Choices set a value and use the accent.
 - Every tap target is at least 44px, including checkboxes and icon buttons. The whole row can be the target.
 - Focus is always visible: 2px white on coloured blocks and in dialogs, 2px accent or white elsewhere.
 - Icons come from Lucide, 16px to 20px, one colour, and only where they help recognition. Section headings do not need one.
@@ -103,11 +104,14 @@ Text needs a contrast of at least 4.5:1 against its background.
 - 24px between sections, 12px between cards in a group.
 - The next thing to do must be visible on a phone without scrolling.
 - On desktop, use the width: put the block and its supporting card side by side, and keep reading columns under about 720px. A long checklist spans the page in columns instead of running down one side.
-- Leave room at the bottom for the tab bar and the quick capture button.
+- Every page has the same order: title, tabs if it has views, the block, then cards.
+- The title row holds at most two controls. On phones a control with an icon shows only the icon, so everything stays on one line.
+- Quick capture sits in the middle of the phone tab bar. Leave room at the bottom for the bar.
+- Dialogs open from the bottom on phones and in the centre from 768px. Their title and main button stay in view, above the keyboard.
 
 ## States
 
-- **Empty:** say what goes here and offer the action. Do not show zeros as if they were results.
+- **Empty:** never show an empty card. The block asks for the first step, and cards with nothing to show are left out or say what will appear and when. Do not show zeros as if they were results.
 - **Done:** keep finished items visible for the day, struck through, so they can be undone.
 - **Error:** say what failed next to where it happened, with `role="alert"`. Never fail silently.
 - **Offline:** changes save on the device first. Say so when a sync is pending.
@@ -128,6 +132,19 @@ Use the terms in `GLOSSARY.md`: priority, todo, routine, goal, schedule. One nam
 | 3 days late | 2026-12-23 |
 | Nothing due today | 0 todos |
 
+## Shared parts
+
+Use these instead of drawing a page's own version. All are in `src/components/ui/`.
+
+| Part | For |
+| --- | --- |
+| `PageHeader` | The title row |
+| `Block` | The one coloured block |
+| `Card` | Everything else on the page |
+| `CheckRow` | A row that is ticked off |
+| `Field` | Text fields and notes |
+| `PageDialog` | Dialogs |
+
 ## Known differences
 
 Nutrition and Finances set the direction, but both still carry older details. Do not copy these, and fix them when you next work on those screens:
@@ -138,8 +155,9 @@ Nutrition and Finances set the direction, but both still carry older details. Do
 
 ## Before a screen ships
 
-1. Can you tell what to do next within three seconds on a phone?
-2. Is there exactly one bold block and one main action?
-3. Does it still work with no data, and with too much data?
-4. Can every action be undone or corrected?
-5. Does it match Nutrition and Finances when placed beside them?
+1. Does `tests/e2e/phone-layout.spec.ts` pass with nothing listed for the page?
+2. Can you tell what to do next within three seconds on a phone?
+3. Is there exactly one bold block and one main action?
+4. Does it still work with no data, and with too much data?
+5. Can every action be undone or corrected?
+6. Does it match Nutrition and Finances when placed beside them?

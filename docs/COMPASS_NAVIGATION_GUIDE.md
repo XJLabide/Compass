@@ -40,6 +40,11 @@ Make navigation easy to find and use on both mobile and desktop. The user emphas
 - Keep Settings pinned at the bottom while sidebar navigation links scroll; place it above the sidebar collapse control.
 - Selecting a section from global navigation opens that section's hub, not the last visited nested page.
 
+### Quick capture
+
+- On phones, the + in the middle of the bottom bar opens quick capture on every page. The four sections and More keep their order around it.
+- On wider screens it is a button in the corner until every page has the shared title row.
+
 ### More menu
 
 The menu should group its destinations under headings:

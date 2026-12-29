@@ -22,7 +22,7 @@ import OfflinePlanNote from "@/components/today/OfflinePlanNote";
 import PriorityBlock from "@/components/today/PriorityBlock";
 import RoutinesCard, { ManageRoutinesDialog } from "@/components/today/RoutinesCard";
 import ScheduleCard from "@/components/today/ScheduleCard";
-import { CardSkeleton } from "@/components/today/SectionCard";
+import { CardSkeleton } from "@/components/ui/Card";
 import TodayHeader from "@/components/today/TodayHeader";
 import { useTodayActions } from "@/components/today/useTodayActions";
 import { useTodayData } from "@/components/today/useTodayData";
