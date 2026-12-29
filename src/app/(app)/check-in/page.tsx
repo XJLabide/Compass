@@ -57,7 +57,6 @@ export default function CheckInPage() {
           initialLocalDate={requested}
           hideHeader
           hideDatePicker
-          showMealLogger={false}
         />
       ) : (
         <div className="mt-4 rounded-2xl bg-[#18181a] p-4 text-sm text-neutral-400 sm:p-6">

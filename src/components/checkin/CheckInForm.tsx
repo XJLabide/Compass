@@ -23,12 +23,11 @@ import { useActiveDay } from "@/lib/day/ActiveDayProvider";
 import { hasDailyLog } from "@/lib/day/dailyLog";
 import { useKeyboardInset } from "@/lib/ui/useKeyboardInset";
 import { useSidebar } from "@/lib/ui/sidebar-state";
-import { dailyPath, profilePath } from "@/lib/db/paths";
+import { dailyPath } from "@/lib/db/paths";
 import { waitForWriteAcknowledgement } from "@/lib/db/writeAck";
 import { longDate } from "@/lib/today/dates";
 import { SUBMIT_BUTTON_CLASS } from "@/lib/ui/heroStyles";
-import type { DailyDoc, Profile, LoggedMealItem, FavoriteFood } from "@/lib/db/types";
-import MealLogger from "./MealLogger";
+import type { DailyDoc, Profile } from "@/lib/db/types";
 import {
   displayToKg,
   kgToDisplay,
@@ -77,7 +76,6 @@ export interface CheckInFormProps {
   onDateChange?: (next: string) => void;
   hideHeader?: boolean;
   hideDatePicker?: boolean;
-  showMealLogger?: boolean;
 }
 
 type FormState = {
@@ -88,7 +86,6 @@ type FormState = {
   steps: string;
   mood: number | undefined;
   note: string;
-  loggedMeals: LoggedMealItem[];
 };
 
 const EMPTY_STATE: FormState = {
@@ -99,7 +96,6 @@ const EMPTY_STATE: FormState = {
   steps: "",
   mood: undefined,
   note: "",
-  loggedMeals: [],
 };
 
 /** "pending" is saved on this device and waiting to sync. */
@@ -168,7 +164,6 @@ function formFromDoc(
     steps: formatNumber(data.steps, 0),
     mood: data.mood,
     note: data.note ?? "",
-    loggedMeals: data.loggedMeals ?? [],
   };
 }
 
@@ -210,7 +205,6 @@ function DayForm({
   onDateChange,
   hideHeader = false,
   hideDatePicker = false,
-  showMealLogger = true,
   localDate,
   today,
   minBackfill,
@@ -281,32 +275,6 @@ function DayForm({
     [setField],
   );
 
-  const handleUpdateMeals = useCallback(
-    (newMeals: LoggedMealItem[]) => {
-      setField("loggedMeals", newMeals);
-    },
-    [setField],
-  );
-
-  const handleUpdateProfileFavorites = useCallback(
-    async (newFavorites: FavoriteFood[]) => {
-      if (!user?.uid) return;
-      try {
-        await setDoc(
-          profilePath(user.uid),
-          {
-            favoriteFoods: newFavorites,
-            updatedAt: serverTimestamp(),
-          },
-          { merge: true },
-        );
-      } catch (err) {
-        console.error("Failed to update favorites:", err);
-      }
-    },
-    [user?.uid],
-  );
-
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!user?.uid || !loaded) return;
@@ -359,15 +327,6 @@ function DayForm({
     if (submitted.has("mood")) payload.mood = orRemove(state.mood);
     if (submitted.has("note")) {
       payload.note = state.note.trim() || deleteField();
-    }
-    // Only when meals are edited here; otherwise a save would overwrite food
-    // logged on the Nutrition page meanwhile.
-    if (submitted.has("loggedMeals")) {
-      payload.loggedMeals = state.loggedMeals;
-      payload.calories = state.loggedMeals.reduce((sum, m) => sum + m.calories, 0);
-      payload.proteinG = state.loggedMeals.reduce((sum, m) => sum + m.proteinG, 0);
-      payload.carbsG = state.loggedMeals.reduce((sum, m) => sum + m.carbsG, 0);
-      payload.fatG = state.loggedMeals.reduce((sum, m) => sum + m.fatG, 0);
     }
 
     const fail = (err: unknown) => {
@@ -518,21 +477,6 @@ function DayForm({
               placeholder="How did today feel?"
             />
           </div>
-
-          {/* Without the day's meals loaded, saving here would replace them. */}
-          {showMealLogger && !loadError && (
-            <section>
-              <h2 className="mb-3 text-xl font-semibold text-white">
-                Nutrition and meals
-              </h2>
-              <MealLogger
-                loggedMeals={state.loggedMeals}
-                profile={profile}
-                onUpdateMeals={handleUpdateMeals}
-                onUpdateProfileFavorites={handleUpdateProfileFavorites}
-              />
-            </section>
-          )}
         </div>
       </div>
 

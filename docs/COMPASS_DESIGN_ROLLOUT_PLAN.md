@@ -4,7 +4,7 @@ One page pattern for every page, phone first. Written against commit `bcd7fc9` o
 
 - Designs: [Compass single design pattern](https://claude.ai/artifact/1UZzMNMsDBZdWjS9vV1Mzm) (private). Start on its Phone page.
 - Rules: [DESIGN.md](../DESIGN.md). Step 2 updates it with what the pattern adds.
-- Status: steps 0 to 5 are built. Next is step 6.
+- Status: steps 0 to 6 are built. Next is step 7.
 
 ## What we are fixing
 
@@ -167,6 +167,8 @@ Built, with these additions:
 - New parts: `LineChart` and `MeterRow`. New tests: `home.spec.ts`.
 
 ### Step 6. Nutrition
+
+Built. The parts now live in `src/components/nutrition/`; `MealLogger` and `FoodLibraryModal` are gone, along with an unused copy of the meal logger inside the Daily log form. Issues #28, #29 and #31 are new features and stay open. #30 is partly covered: still missing are the circular chart and putting recent and saved foods first when logging.
 
 - Files: `nutrition/page.tsx`, `nutrition/history/page.tsx`, `MealLogger.tsx`, `FoodLibraryModal.tsx`.
 - The page is already close. This step covers title row buttons, button sizes, fields, the log and library sheets, and faint text.

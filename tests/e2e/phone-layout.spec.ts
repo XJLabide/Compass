@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { clearEmulators, seedUserDocument, signIn } from "./fixtures/auth";
-import { seedBusyHome } from "./fixtures/home";
+import { daysAgo, seedBusyHome } from "./fixtures/home";
 
 /**
  * The phone rules every restyled page must meet. See
@@ -14,8 +14,8 @@ type Rule = "sideways" | "cut off" | "small controls" | "zooming fields" | "tiny
 const PAGES: { path: string; known: Rule[] }[] = [
   { path: "/today", known: [] },
   { path: "/", known: [] },
-  { path: "/nutrition", known: ["small controls", "zooming fields"] },
-  { path: "/nutrition/history", known: ["small controls", "zooming fields"] },
+  { path: "/nutrition", known: [] },
+  { path: "/nutrition/history", known: [] },
   { path: "/fitness", known: ["small controls", "tiny text", "zooming fields"] },
   { path: "/fitness/running", known: ["tiny text"] },
   { path: "/fitness/sports", known: ["tiny text"] },
@@ -151,6 +151,57 @@ test.describe("phone layout", () => {
     await page.goto("/");
     await expect(page.getByRole("region", { name: "Recent PRs" })).toBeVisible();
     await expect(page.getByRole("region", { name: "Trends" })).toBeVisible();
+    expect(await brokenOnPhones(page)).toEqual([]);
+  });
+
+  test("Nutrition with food, its dialogs and its history", async ({ page }) => {
+    const food = { name: LONG_NAME, calories: 1240, proteinG: 82.5, carbsG: 130, fatG: 34 };
+    for (const [index, days] of [0, 9, 18].entries()) {
+      await seedUserDocument(uid, `daily/${daysAgo(days)}`, {
+        localDate: daysAgo(days),
+        loggedMeals: ["breakfast", "lunch", "snack"].map((category) => ({
+          ...food,
+          id: `${category}-${index}`,
+          category,
+          createdAt: new Date(),
+        })),
+      });
+    }
+    await page.goto("/nutrition");
+    await expect(page.getByRole("region", { name: "Breakfast" })).toContainText(LONG_NAME);
+    expect(await brokenOnPhones(page)).toEqual([]);
+
+    const expectDialogToFit = async (name: string) => {
+      await expect(page.getByRole("dialog", { name })).toBeVisible();
+      expect(await brokenOnPhones(page, "[role=dialog]")).toEqual([]);
+    };
+    await page.getByRole("button", { name: "Log dinner" }).click();
+    await page.getByRole("button", { name: "Chicken breast" }).click();
+    await expectDialogToFit("Log food");
+    await page.getByRole("button", { name: "Adjust details" }).click();
+    await expectDialogToFit("Log food");
+    await page.keyboard.press("Escape");
+
+    await page.getByRole("button", { name: "Food library" }).click();
+    await expectDialogToFit("Food library");
+    await page.getByRole("button", { name: "Add a food" }).click();
+    await expectDialogToFit("New food");
+    await page.getByLabel("Food name").fill(LONG_NAME);
+    for (const label of ["Calories", "Protein", "Carbs", "Fat"]) {
+      await page.getByRole("dialog").getByLabel(label).fill("1240");
+    }
+    await page.getByRole("button", { name: "Save food" }).click();
+    await expect(page.getByLabel("Search saved foods")).toBeVisible();
+    await expectDialogToFit("Food library");
+    await page.getByRole("button", { name: `Delete ${LONG_NAME}` }).click();
+    await expectDialogToFit(`Delete "${LONG_NAME}"?`);
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await page.getByRole("button", { name: LONG_NAME }).first().click();
+    await expectDialogToFit(LONG_NAME);
+
+    await page.goto("/nutrition/history");
+    await page.locator("details summary").first().click();
+    await expect(page.getByRole("link", { name: "Open this day" })).toBeVisible();
     expect(await brokenOnPhones(page)).toEqual([]);
   });
 

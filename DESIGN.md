@@ -144,6 +144,7 @@ Use these instead of drawing a page's own version. All are in `src/components/ui
 | `Card` | Everything else on the page |
 | `PageTabs` | Switching what a page shows |
 | `CheckRow` | A row that is ticked off |
+| `Choice` | A pill that sets a value |
 | `RowMenu` | Everything else a row can do: edit, move, delete |
 | `Field` | Text fields and notes |
 | `PageDialog` | Dialogs |
@@ -153,11 +154,10 @@ Use these instead of drawing a page's own version. All are in `src/components/ui
 
 ## Known differences
 
-Nutrition and Finances set the direction, but both still carry older details. Do not copy these, and fix them when you next work on those screens:
+Finances sets the direction, but still carries older details. Do not copy these, and fix them when you next work on that screen:
 
-- Finances: bordered cards (`border-border bg-neutral-900/40`), a 20px to 24px screen title, and `#c0d8cd` supporting text, which is slightly too faint on the lightest part of the green block.
-- Nutrition: `#3d6d81` as the progress track, a small bright-blue percentage on the block, and `text-neutral-500` on cards.
-- Both: some 40px buttons, uppercase labels, and text under 12px. Artwork on the bank cards is exempt.
+- Bordered cards (`border-border bg-neutral-900/40`), a 20px to 24px screen title, and `#c0d8cd` supporting text, which is slightly too faint on the lightest part of the green block.
+- Some 40px buttons, uppercase labels, and text under 12px. Artwork on the bank cards is exempt.
 
 ## Before a screen ships
 

@@ -1,231 +1,194 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
-import { onSnapshot, setDoc, serverTimestamp } from "firebase/firestore";
 import Link from "next/link";
-import { ChevronRight } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { onSnapshot, serverTimestamp, setDoc } from "firebase/firestore";
+import { BookOpen, History } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 
-import { useAuth } from "@/lib/auth/useAuth";
+import { backfillMinDate, isWithinBackfillWindow } from "@/components/checkin/DatePicker";
+import StartDayPrompt from "@/components/day/StartDayPrompt";
+import NutritionDay from "@/components/nutrition/NutritionDay";
+import PastDaysButton from "@/components/today/PastDaysButton";
+import { CARD_LINK_CLASS, CardSkeleton, InlineError } from "@/components/ui/Card";
+import PageHeader from "@/components/ui/PageHeader";
 import { useUserData } from "@/lib/data/UserDataProvider";
 import { useActiveDay } from "@/lib/day/ActiveDayProvider";
 import { dailyPath, profilePath } from "@/lib/db/paths";
-import type { DailyDoc, FavoriteFood, LoggedMealItem, Profile } from "@/lib/db/types";
+import type { FavoriteFood, LocalDate, LoggedMealItem } from "@/lib/db/types";
+import { waitForWriteAcknowledgement } from "@/lib/db/writeAck";
+import { sumFood } from "@/lib/nutrition/meals";
+import { longDate, shortDate } from "@/lib/today/dates";
+import { SOLID_BUTTON_CLASS } from "@/lib/ui/heroStyles";
+import { cn } from "@/lib/utils";
 
-import MealLogger from "@/components/checkin/MealLogger";
-import DatePicker, {
-  backfillMinDate,
-  isWithinBackfillWindow,
-} from "@/components/checkin/DatePicker";
-import Skeleton from "@/components/ui/Skeleton";
-import CompassLoader from "@/components/ui/CompassLoader";
-import StartDayPrompt from "@/components/day/StartDayPrompt";
+const HEADER_BUTTON_CLASS = cn(SOLID_BUTTON_CLASS, "w-11 px-0 sm:w-auto sm:px-5");
 
-const DATE_PARAM = "date";
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-
+/**
+ * `/nutrition`: what is left to eat, and the food logged so far.
+ * `?date=YYYY-MM-DD` opens another day; days before the past week are read-only.
+ */
 export default function NutritionPage() {
-  const { user } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { effectiveProfile, profileLoaded } = useUserData();
+  const { uid, effectiveProfile, profileLoaded } = useUserData();
   const { activeDate: today, hasActiveDay } = useActiveDay();
+  const [libraryOpen, setLibraryOpen] = useState(false);
 
-  const [dailyDoc, setDailyDoc] = useState<DailyDoc | null>(null);
-  const [dailyLoaded, setDailyLoaded] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const dateParam = searchParams.get("date") ?? "";
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(dateParam) ? dateParam : today;
+  const isToday = date === today;
+  const canEdit = isWithinBackfillWindow(date, today, backfillMinDate(today));
+  const day = useFoodDay(uid, date);
 
-  // ---- Parse + validate the date param ----
-  const minBackfill = useMemo(() => backfillMinDate(today), [today]);
+  const pickDate = useCallback(
+    (next: string) => router.replace(next === today ? "/nutrition" : `/nutrition?date=${next}`),
+    [router, today],
+  );
 
-  const rawDateParam = searchParams.get(DATE_PARAM);
-  const activeDate = useMemo(() => {
-    if (!rawDateParam || !DATE_RE.test(rawDateParam)) return today;
-    return rawDateParam;
-  }, [rawDateParam, today]);
-
-  // Editable only within 7 days
-  const isEditable = useMemo(() => {
-    return isWithinBackfillWindow(activeDate, today, minBackfill);
-  }, [activeDate, today, minBackfill]);
-
-  // Subscribe to the selected day's daily doc
-  useEffect(() => {
-    if (!user?.uid || !activeDate) return;
-    setDailyLoaded(false);
-    const ref = dailyPath(user.uid, activeDate);
-    const unsub = onSnapshot(
-      ref,
-      (snap) => {
-        setDailyDoc(snap.exists() ? (snap.data() ?? null) : null);
-        setDailyLoaded(true);
-        setError(null);
-      },
-      (err) => {
-        setError(err.message);
-        setDailyLoaded(true);
-      },
+  const saveFoods = async (favoriteFoods: FavoriteFood[]) => {
+    if (!uid) return;
+    await waitForWriteAcknowledgement(
+      setDoc(
+        profilePath(uid),
+        { favoriteFoods, updatedAt: serverTimestamp() },
+        { merge: true },
+      ),
     );
-    return () => unsub();
-  }, [user?.uid, activeDate]);
-
-  const handleDateChange = useCallback(
-    (next: string) => {
-      const params = new URLSearchParams(searchParams.toString());
-      params.set(DATE_PARAM, next);
-      router.replace(`/nutrition?${params.toString()}`);
-    },
-    [router, searchParams],
-  );
-
-  const handleUpdateMeals = useCallback(
-    async (newMeals: LoggedMealItem[]) => {
-      if (!user?.uid || !isEditable) return;
-
-      // Sum totals
-      let totalCalories = 0;
-      let totalProtein = 0;
-      let totalCarbs = 0;
-      let totalFat = 0;
-      newMeals.forEach((m) => {
-        totalCalories += m.calories;
-        totalProtein += m.proteinG;
-        totalCarbs += m.carbsG;
-        totalFat += m.fatG;
-      });
-
-      const payload: Partial<DailyDoc> = {
-        localDate: activeDate,
-        loggedMeals: newMeals,
-        calories: totalCalories,
-        proteinG: totalProtein,
-        carbsG: totalCarbs,
-        fatG: totalFat,
-        updatedAt: serverTimestamp() as any,
-      };
-
-      try {
-        await setDoc(dailyPath(user.uid, activeDate), payload, { merge: true });
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to update meals.");
-      }
-    },
-    [user?.uid, activeDate, isEditable],
-  );
-
-  const handleUpdateProfileFavorites = useCallback(
-    async (newFavorites: FavoriteFood[]) => {
-      if (!user?.uid || !isEditable) return;
-      try {
-        await setDoc(
-          profilePath(user.uid),
-          {
-            favoriteFoods: newFavorites,
-            updatedAt: serverTimestamp(),
-          },
-          { merge: true },
-        );
-      } catch (err) {
-        console.error("Failed to update favorites:", err);
-      }
-    },
-    [user?.uid, isEditable],
-  );
-
-  if (!profileLoaded || !effectiveProfile) {
-    return (
-      <section className="space-y-4">
-        <h1 className="text-2xl font-semibold text-neutral-100">Nutrition</h1>
-        <CompassLoader mode="card" size="lg" label="Loading Nutrition Console..." />
-      </section>
-    );
-  }
+  };
 
   // Earlier days stay open for viewing and logging after the day has ended.
-  if (!hasActiveDay && activeDate === today) {
-    return (
-      <section className="space-y-6 pb-12">
-        <header className="flex items-center justify-between gap-3">
-          <h1 className="text-[28px] font-semibold tracking-tight text-white">Nutrition</h1>
-          <div className="flex items-center gap-4">
-            <Link href="/nutrition/history" className="text-sm text-neutral-300 hover:text-white">History</Link>
-            <DatePicker
-              compact
-              id="nutrition-date"
-              value={activeDate}
-              today={today}
-              min={minBackfill}
-              onPick={handleDateChange}
-            />
-          </div>
-        </header>
-        <StartDayPrompt action="log meals" />
-      </section>
-    );
-  }
+  const needsDay = isToday && !hasActiveDay;
 
   return (
-    <section className="space-y-6 pb-12">
-      <header className="flex items-center justify-between gap-3">
-        <h1 className="text-[28px] font-semibold tracking-tight text-white">Nutrition</h1>
-        <div className="flex items-center gap-2">
-          {activeDate !== today && isEditable && (
-            <Link
-              href="/nutrition"
-              className="hidden text-sm text-neutral-400 hover:text-white sm:flex sm:items-center sm:gap-0.5"
-            >
-              Today <ChevronRight className="h-3 w-3" />
-            </Link>
-          )}
-          <DatePicker
-            compact
-            id="nutrition-date"
-            value={activeDate}
-            today={today}
-            min={minBackfill}
-            onPick={handleDateChange}
-          />
-        </div>
-      </header>
+    <section className="space-y-6">
+      <PageHeader
+        title="Nutrition"
+        note={
+          isToday ? null : (
+            <div className="flex flex-wrap items-center gap-x-4">
+              <p className="text-sm text-neutral-300">
+                {longDate(date)}
+                {canEdit ? "" : ". You can change the last 7 days only."}
+              </p>
+              <Link href="/nutrition" className={CARD_LINK_CLASS}>
+                Back to today
+              </Link>
+            </div>
+          )
+        }
+      >
+        {profileLoaded && effectiveProfile ? (
+          <>
+            {canEdit && !needsDay ? (
+              <button
+                type="button"
+                onClick={() => setLibraryOpen(true)}
+                aria-label="Food library"
+                className={HEADER_BUTTON_CLASS}
+              >
+                <BookOpen aria-hidden="true" className="h-5 w-5 sm:h-4 sm:w-4" />
+                <span className="hidden sm:inline">Food library</span>
+              </button>
+            ) : needsDay ? (
+              <Link
+                href="/nutrition/history"
+                aria-label="History"
+                className={HEADER_BUTTON_CLASS}
+              >
+                <History aria-hidden="true" className="h-5 w-5 sm:h-4 sm:w-4" />
+                <span className="hidden sm:inline">History</span>
+              </Link>
+            ) : null}
+            <PastDaysButton date={canEdit ? date : today} today={today} onPick={pickDate} />
+          </>
+        ) : null}
+      </PageHeader>
 
-      {error && (
-        <div
-          role="alert"
-          aria-live="polite"
-          className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-300"
-        >
-          {error}
-        </div>
-      )}
-
-      {/* Read-only banner */}
-      {!isEditable && (
-        <div
-          role="alert"
-          aria-live="polite"
-          className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200"
-        >
-          This date ({activeDate}) is outside the 7-day active logging window. Logs are read-only.
-        </div>
-      )}
-
-      {/* Meals & Macro Logger */}
-      {!dailyLoaded ? (
-        <div className="space-y-3">
-          <Skeleton className="h-32 w-full" />
-          <Skeleton className="h-44 w-full" />
-        </div>
+      {!profileLoaded || !effectiveProfile ? (
+        <DaySkeleton />
+      ) : needsDay ? (
+        <StartDayPrompt action="log meals" />
+      ) : day.failed ? (
+        // Logging onto a day that did not load would replace its food.
+        <InlineError>Couldn&apos;t load this day&apos;s food. Reload the page to try again.</InlineError>
+      ) : !day.items ? (
+        <DaySkeleton />
       ) : (
         <div>
-          <MealLogger
-            loggedMeals={dailyDoc?.loggedMeals ?? []}
+          {day.saveFailed ? (
+            <div className="mb-3">
+              <InlineError>Couldn&apos;t save that change to your food. Try again.</InlineError>
+            </div>
+          ) : null}
+          <NutritionDay
+            key={date}
+            title={isToday ? "Left to eat today" : `Left on ${shortDate(date)}`}
+            items={day.items}
             profile={effectiveProfile}
-            onUpdateMeals={handleUpdateMeals}
-            onUpdateProfileFavorites={handleUpdateProfileFavorites}
-            readOnly={!isEditable}
+            readOnly={!canEdit}
+            libraryOpen={libraryOpen}
+            onLibraryOpenChange={setLibraryOpen}
+            onItemsChange={day.save}
+            onFoodsChange={saveFoods}
           />
         </div>
       )}
     </section>
   );
+}
+
+function DaySkeleton() {
+  return (
+    <div role="status">
+      <span className="sr-only">Loading your food</span>
+      <div className="grid gap-3 lg:grid-cols-2">
+        <CardSkeleton />
+        <CardSkeleton />
+      </div>
+    </div>
+  );
+}
+
+/** The food logged on one day. `items` is null while that day loads. */
+function useFoodDay(uid: string | null | undefined, date: LocalDate) {
+  const [loaded, setLoaded] = useState<{
+    date: LocalDate;
+    items: LoggedMealItem[];
+    failed: boolean;
+  } | null>(null);
+  const [saveFailed, setSaveFailed] = useState(false);
+
+  useEffect(() => {
+    setSaveFailed(false);
+    if (!uid) return;
+    return onSnapshot(
+      dailyPath(uid, date),
+      (snap) => setLoaded({ date, items: snap.data()?.loggedMeals ?? [], failed: false }),
+      () => setLoaded({ date, items: [], failed: true }),
+    );
+  }, [uid, date]);
+
+  const save = (items: LoggedMealItem[]) => {
+    if (!uid) return;
+    setSaveFailed(false);
+    setDoc(
+      dailyPath(uid, date),
+      {
+        localDate: date,
+        loggedMeals: items,
+        ...sumFood(items),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true },
+    ).catch(() => setSaveFailed(true));
+  };
+
+  const current = loaded?.date === date ? loaded : null;
+  return {
+    items: current?.items ?? null,
+    failed: current?.failed ?? false,
+    saveFailed,
+    save,
+  };
 }
