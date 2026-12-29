@@ -2,6 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { clearEmulators, seedUserDocument, signIn } from "./fixtures/auth";
 import { seedCalendar } from "./fixtures/calendar";
 import { seedActivity, seedProgram } from "./fixtures/fitness";
+import { seedGoals } from "./fixtures/goals";
 import { daysAgo, seedBusyHome } from "./fixtures/home";
 import { seedProjects } from "./fixtures/projects";
 import { seedMoney, seedWealth } from "./fixtures/money";
@@ -26,7 +27,7 @@ const PAGES: { path: string; known: Rule[] }[] = [
   { path: "/workout", known: [] },
   { path: "/calendar", known: [] },
   { path: "/projects", known: [] },
-  { path: "/goals", known: ["small controls"] },
+  { path: "/goals", known: [] },
   { path: "/todos", known: [] },
   { path: "/todos?tab=routines", known: [] },
   { path: "/money", known: [] },
@@ -366,6 +367,31 @@ test.describe("phone layout", () => {
     }
     await page.getByRole("button", { name: "Add todo", exact: true }).click();
     await expectDialogToFit("Add todo");
+  });
+
+  test("Goals and its dialogs", async ({ page }) => {
+    test.slow();
+    await seedGoals(uid, LONG_NAME);
+    await page.goto("/goals");
+    await expect(page.getByRole("region", { name: "Finished goals" })).toBeVisible();
+    expect(await brokenOnPhones(page)).toEqual([]);
+    await page
+      .getByRole("region", { name: "Personal", exact: true })
+      .getByRole("button", { name: LONG_NAME })
+      .click();
+    await expect(page.getByRole("dialog", { name: LONG_NAME })).toBeVisible();
+    expect(await brokenOnPhones(page, "[role=dialog]")).toEqual([]);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toBeHidden();
+
+    await page.getByRole("button", { name: "New goal" }).click();
+    const dialog = page.getByRole("dialog", { name: "New goal" });
+    for (const step of ["Area", "Goal", "Main number", "Second number", "Finish"]) {
+      await expect(dialog.getByText(`: ${step}`)).toBeVisible();
+      if (step === "Goal") await dialog.getByLabel("Goal", { exact: true }).fill(LONG_NAME);
+      expect(await brokenOnPhones(page, "[role=dialog]"), step).toEqual([]);
+      if (step !== "Finish") await dialog.getByRole("button", { name: "Next" }).click();
+    }
   });
 
   test("a chat with Nori and its list of chats", async ({ page }) => {

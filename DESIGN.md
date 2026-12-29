@@ -155,7 +155,7 @@ Use these instead of drawing a page's own version. All are in `src/components/ui
 
 ## Known differences
 
-Goals and Settings have not been rebuilt yet. Do not copy their details.
+Settings has not been rebuilt yet. Do not copy its details.
 
 Bank card artwork in Finances is drawn like the real cards, so it is exempt from the 12px rule and its shapes may run past the card's edge. Mark it with `data-artwork`.
 

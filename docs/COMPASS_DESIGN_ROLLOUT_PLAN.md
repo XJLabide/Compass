@@ -4,7 +4,7 @@ One page pattern for every page, phone first. Written against commit `bcd7fc9` o
 
 - Designs: [Compass single design pattern](https://claude.ai/artifact/1UZzMNMsDBZdWjS9vV1Mzm) (private). Start on its Phone page.
 - Rules: [DESIGN.md](../DESIGN.md). Step 2 updates it with what the pattern adds.
-- Status: steps 0 to 10 are built. Next is step 11, Goals.
+- Status: steps 0 to 11 are built. Next is step 12, Settings.
 
 ## What we are fixing
 
@@ -213,6 +213,8 @@ Built. What is saved has not changed. The page is now split into `components/pro
 - Tests: `recurring-todos` uses the board's column buttons by name.
 
 ### Step 11. Goals
+
+Built. The page is now split into `components/goals/` and `lib/goals/`. A goal opens in a dialog with its numbers, milestones, status and state. Two fixes came with it: every active goal in an area is listed, where only the first was, and a target left blank is no longer saved as 0. Older goals saved with 0 show no target.
 
 - File: `goals/page.tsx`.
 - The block shows the most urgent goal, from `urgentGoals`, with its next step from `goalNextStep`. If no goal is urgent, it shows the first active goal.
