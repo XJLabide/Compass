@@ -29,7 +29,7 @@ export default function PageHeader({
         <h1
           ref={titleRef}
           tabIndex={titleRef ? -1 : undefined}
-          className="text-[28px] font-semibold leading-tight tracking-tight text-white outline-none"
+          className="min-w-0 break-words text-[28px] font-semibold leading-tight tracking-tight text-white outline-none"
         >
           {shortTitle ? (
             <>

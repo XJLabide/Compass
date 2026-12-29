@@ -21,7 +21,7 @@ export default function Card({
       className="min-w-0 rounded-2xl bg-[#18181a] p-4 sm:p-6"
     >
       <div className="-mt-2 flex min-h-11 items-center justify-between gap-3">
-        <h2 id={`${id}-heading`} className="text-base font-semibold text-white">
+        <h2 id={`${id}-heading`} className="min-w-0 break-words text-base font-semibold text-white">
           {title}
         </h2>
         {action}

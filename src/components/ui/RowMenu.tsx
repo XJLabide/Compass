@@ -51,9 +51,10 @@ export default function RowMenu({
         }}
         className="min-w-44 rounded-2xl border-white/10 bg-[#2a2a2e] p-1.5 text-neutral-100"
       >
-        {actions.map(({ label, Icon, onSelect, danger, disabled, opensDialog, testId }) => (
+        {actions.map(({ label, Icon, onSelect, danger, disabled, opensDialog, testId }, index) => (
           <DropdownMenuItem
-            key={label}
+            // Two board columns can share a name, so labels are not unique.
+            key={`${index}-${label}`}
             disabled={disabled}
             data-testid={testId}
             onSelect={() => {

@@ -3,6 +3,7 @@ import { clearEmulators, seedUserDocument, signIn } from "./fixtures/auth";
 import { seedCalendar } from "./fixtures/calendar";
 import { seedActivity, seedProgram } from "./fixtures/fitness";
 import { daysAgo, seedBusyHome } from "./fixtures/home";
+import { seedProjects } from "./fixtures/projects";
 import { seedMoney, seedWealth } from "./fixtures/money";
 
 /**
@@ -24,7 +25,7 @@ const PAGES: { path: string; known: Rule[] }[] = [
   { path: "/fitness/sports", known: [] },
   { path: "/workout", known: [] },
   { path: "/calendar", known: [] },
-  { path: "/projects", known: ["cut off", "small controls", "zooming fields"] },
+  { path: "/projects", known: [] },
   { path: "/goals", known: ["small controls"] },
   { path: "/todos", known: [] },
   { path: "/todos?tab=routines", known: [] },
@@ -338,6 +339,33 @@ test.describe("phone layout", () => {
     }
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toBeHidden();
+  });
+
+  test("Projects, a board and its dialogs", async ({ page }) => {
+    test.slow();
+    await seedProjects(uid, LONG_NAME);
+    await page.goto("/projects");
+    await expect(page.getByRole("region", { name: "Product video" })).toBeVisible();
+    expect(await brokenOnPhones(page)).toEqual([]);
+    const expectDialogToFit = async (name: string) => {
+      await expect(page.getByRole("dialog", { name })).toBeVisible();
+      expect(await brokenOnPhones(page, "[role=dialog]"), name).toEqual([]);
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog", { name })).toBeHidden();
+    };
+    await page.getByRole("button", { name: "New project" }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    expect(await brokenOnPhones(page, "[role=dialog]")).toEqual([]);
+    await page.getByRole("dialog").getByRole("button", { name: "Content" }).click();
+    await expectDialogToFit("New project");
+
+    await page.getByRole("button", { name: `Open ${LONG_NAME} board` }).click();
+    for (const column of ["Backlog 2", `${LONG_NAME} 0`, "Done 1"]) {
+      await page.getByRole("tab", { name: column }).click();
+      expect(await brokenOnPhones(page), column).toEqual([]);
+    }
+    await page.getByRole("button", { name: "Add todo", exact: true }).click();
+    await expectDialogToFit("Add todo");
   });
 
   test("a chat with Nori and its list of chats", async ({ page }) => {

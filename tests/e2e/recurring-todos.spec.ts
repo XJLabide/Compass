@@ -138,13 +138,11 @@ test.describe("Completing a repeating todo", () => {
         projectOrder: 1000,
       });
       await page.goto("/projects");
-      await page.getByRole("button", { name: "Open", exact: true }).click();
+      await page.getByRole("button", { name: "Open Garden board" }).click();
       // Mobile shows one column at a time.
-      if (isMobile) await page.getByRole("button", { name: `${tab} · 1` }).click();
+      if (isMobile) await page.getByRole("tab", { name: `${tab} 1` }).click();
 
-      await page
-        .getByRole("button", { name: "Complete Water plants", exact: true })
-        .click();
+      await page.getByRole("checkbox", { name: "Water plants", checked: false }).click();
 
       await expectOneNextOccurrence(page, uid, { completed: "done", next: nextColumn });
     });
@@ -173,8 +171,8 @@ test.describe("Completing a repeating todo", () => {
       projectOrder: 1000,
     });
     await page.goto("/projects");
-    await page.getByRole("button", { name: "Open", exact: true }).click();
-    await page.getByRole("button", { name: "Complete Water plants", exact: true }).click();
+    await page.getByRole("button", { name: "Open Garden board" }).click();
+    await page.getByRole("checkbox", { name: "Water plants", checked: false }).click();
     await expect
       .poll(() => readTodos(page, uid))
       .toEqual([
@@ -204,16 +202,16 @@ test.describe("Completing a repeating todo", () => {
 
     // Wait for the move to reach the page. Mobile shows one column at a time.
     if (isMobile) {
-      await expect(page.getByRole("button", { name: "Doing · 1" })).toBeVisible();
-      await page.getByRole("button", { name: "Done · 1" }).click();
+      await expect(page.getByRole("tab", { name: "Doing 1" })).toBeVisible();
+      await page.getByRole("tab", { name: "Done 1" }).click();
     } else {
-      const doing = page
-        .locator("section")
-        .filter({ has: page.getByRole("button", { name: "Doing", exact: true }) })
-        .last();
-      await expect(doing.getByRole("heading", { name: "Water plants" })).toBeVisible();
+      await expect(
+        page
+          .getByRole("region", { name: "Doing", exact: true })
+          .getByRole("checkbox", { name: "Water plants" }),
+      ).toBeVisible();
     }
-    await page.getByRole("button", { name: "Reopen Water plants", exact: true }).click();
+    await page.getByRole("checkbox", { name: "Water plants", checked: true }).click();
 
     await expect
       .poll(() => readTodos(page, uid))

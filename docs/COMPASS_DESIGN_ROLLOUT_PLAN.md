@@ -4,7 +4,7 @@ One page pattern for every page, phone first. Written against commit `bcd7fc9` o
 
 - Designs: [Compass single design pattern](https://claude.ai/artifact/1UZzMNMsDBZdWjS9vV1Mzm) (private). Start on its Phone page.
 - Rules: [DESIGN.md](../DESIGN.md). Step 2 updates it with what the pattern adds.
-- Status: steps 0 to 9 are built. Next is step 10, Projects.
+- Status: steps 0 to 10 are built. Next is step 11, Goals.
 
 ## What we are fixing
 
@@ -204,6 +204,8 @@ Built. What is saved has not changed. The page is now split into `components/cal
 - Keep every `data-testid`. `calendar.spec.ts` checks previews inside month days, so those checks move to the day list on phones.
 
 ### Step 10. Projects
+
+Built. What is saved has not changed. The page is now split into `components/projects/` and `lib/projects/progress.ts`. The list also shows each project's next two todos, which can be ticked there. On phones, todos are dragged by a handle or moved from their menu.
 
 - File: `projects/page.tsx`, both the list and the board.
 - List: short block, search, type tabs, project cards. The four totals become one line of text.
