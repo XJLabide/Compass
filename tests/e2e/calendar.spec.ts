@@ -6,11 +6,16 @@ test.beforeEach(async ({ page }) => {
   await signIn(page);
 });
 
-test("loads from sidebar and manages calendar agenda items", async ({ page }) => {
+test("opens from the navigation and manages calendar agenda items", async ({ page, isMobile }) => {
   await page.goto("/");
-  await page.getByRole("link", { name: /^calendar$/i }).click();
+  if (isMobile) await page.getByRole("button", { name: /^more$/i }).click();
+  await page
+    .getByRole(isMobile ? "button" : "link", { name: /^calendar$/i })
+    .click();
   await expect(page).toHaveURL(/\/calendar/);
   await expect(page.getByRole("heading", { name: "My Calendar" })).toBeVisible();
+  // Phones open on the agenda.
+  await page.getByRole("button", { name: "Month", exact: true }).click();
 
   await page.getByTestId("calendar-add-button").click();
   let dialog = page.getByRole("dialog", { name: /add calendar item/i });
@@ -103,6 +108,7 @@ test("loads from sidebar and manages calendar agenda items", async ({ page }) =>
 
 test("weekly class appears on matching weekday cells", async ({ page }) => {
   await page.goto("/calendar");
+  await page.getByRole("button", { name: "Month", exact: true }).click();
   await page.getByTestId("calendar-add-button").click();
   const dialog = page.getByRole("dialog", { name: /add calendar item/i });
   await dialog.getByRole("button", { name: /^class$/i }).click();

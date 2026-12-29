@@ -433,8 +433,15 @@ export default function CalendarPage() {
   const { uid, effectiveProfile } = useUserData();
   const today = localToday(effectiveProfile?.timezone);
   const [view, setView] = useState<CalendarView>("month");
-  const [monthAnchor, setMonthAnchor] = useState(() => monthAnchorFromIso(today));
-  const [selectedDate, setSelectedDate] = useState<LocalDate>(today);
+  // Until a date is picked, follow today, which can change once the profile's
+  // timezone loads.
+  const [pickedMonth, setMonthAnchor] = useState<Date | null>(null);
+  const [pickedDate, setSelectedDate] = useState<LocalDate | null>(null);
+  const monthAnchor = useMemo(
+    () => pickedMonth ?? monthAnchorFromIso(today),
+    [pickedMonth, today],
+  );
+  const selectedDate = pickedDate ?? today;
   const [items, setItems] = useState<CalendarRow[]>([]);
   const { activeDate } = useActiveDay();
   // Every todo, so completion can see done and undated ones; `todos` is shown.
@@ -588,8 +595,8 @@ export default function CalendarPage() {
   }
 
   function goToToday() {
-    setSelectedDate(today);
-    setMonthAnchor(monthAnchorFromIso(today));
+    setSelectedDate(null);
+    setMonthAnchor(null);
   }
 
   function selectDate(iso: LocalDate) {
@@ -599,7 +606,7 @@ export default function CalendarPage() {
 
   function moveCalendar(delta: -1 | 1) {
     if (view === "month") {
-      setMonthAnchor((current) => shiftMonth(current, delta));
+      setMonthAnchor(shiftMonth(monthAnchor, delta));
       return;
     }
     const days = view === "week" ? 7 : view === "agenda" ? AGENDA_WINDOW_DAYS : 1;
