@@ -98,7 +98,7 @@ function HomeCards({ uid, profile }: { uid: string; profile: Profile }) {
   const setupSteps: SetupStep[] = [
     ...(savedProfile
       ? []
-      : [{ label: "Finish your profile", detail: "Units, timezone and weekly goal", href: "/settings" }]),
+      : [{ label: "Finish your profile", detail: "Units, timezone and weekly goal", href: "/settings#preferences" }]),
     { label: "Log today's weight", detail: "Starts your bodyweight trend", href: "/check-in" },
     ...(profile.calorieTargetKcal || profile.proteinTargetG
       ? []

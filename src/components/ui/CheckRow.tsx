@@ -14,6 +14,7 @@ export default function CheckRow({
   detail,
   tone = "card",
   large = false,
+  strikeWhenChecked = true,
 }: {
   label: string;
   checked: boolean;
@@ -23,9 +24,12 @@ export default function CheckRow({
   detail?: ReactNode;
   tone?: "card" | "block";
   large?: boolean;
+  /** Off when a tick means chosen, not finished. */
+  strikeWhenChecked?: boolean;
 }) {
   const detailId = useId();
   const onBlock = tone === "block";
+  const isFinished = checked && strikeWhenChecked;
   return (
     <button
       type="button"
@@ -71,12 +75,12 @@ export default function CheckRow({
               : onBlock
                 ? "text-base font-medium"
                 : "text-sm",
-            checked && "line-through",
+            isFinished && "line-through",
             onBlock
-              ? checked
+              ? isFinished
                 ? "text-[#c1d2da]"
                 : "text-white"
-              : checked
+              : isFinished
                 ? "text-neutral-400"
                 : "text-neutral-100",
           )}

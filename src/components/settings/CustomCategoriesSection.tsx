@@ -4,6 +4,8 @@ import { useCallback, useMemo, useState, type FormEvent } from "react";
 import { arrayUnion, serverTimestamp, setDoc, updateDoc } from "firebase/firestore";
 import { Plus, X } from "lucide-react";
 
+import Card, { InlineError } from "@/components/ui/Card";
+import { FIELD_CLASS } from "@/components/ui/Field";
 import { useUserData } from "@/lib/data/UserDataProvider";
 import { profilePath } from "@/lib/db/paths";
 import {
@@ -11,6 +13,7 @@ import {
   displayCategory,
   normalizeCategory,
 } from "@/lib/money/categories";
+import { SUBMIT_BUTTON_CLASS } from "@/lib/ui/heroStyles";
 
 /**
  * Settings section for managing user-defined expense categories.
@@ -47,11 +50,13 @@ export default function CustomCategoriesSection() {
         return;
       }
       if (custom.length >= 50) {
-        setError("You've hit the 50-category cap.");
+        setError("You can have up to 50 of your own categories.");
         return;
       }
       setError(null);
       setSaving(true);
+      // Cleared now, so the next one can be typed while this one saves.
+      setDraft("");
       try {
         // Use updateDoc with arrayUnion when the doc exists. If the profile
         // doesn't have customCategories yet, fall back to setDoc with merge.
@@ -70,9 +75,10 @@ export default function CustomCategoriesSection() {
             { merge: true },
           );
         }
-        setDraft("");
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to save");
+        console.error("Adding the category failed", err);
+        setDraft((typed) => typed || draft);
+        setError("Couldn't add that category. Try again.");
       } finally {
         setSaving(false);
       }
@@ -100,7 +106,8 @@ export default function CustomCategoriesSection() {
           { merge: true },
         );
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to remove");
+        console.error("Removing the category failed", err);
+        setError("Couldn't remove that category. Try again.");
       } finally {
         setSaving(false);
       }
@@ -109,62 +116,53 @@ export default function CustomCategoriesSection() {
   );
 
   return (
-    <div className="space-y-3">
-      <p className="text-[11px] text-muted">
-        Built-in categories (food, transport, etc.) are always available.
-        Add your own here — they&apos;ll appear in expense pickers and budgets.
+    <Card id="settings-categories" title="Expense categories">
+      <p className="text-sm text-neutral-400">
+        Food, transport and the other built-in ones are always there. Add your own to use them for
+        expenses and budgets.
       </p>
-
-      <form onSubmit={handleAdd} className="flex items-center gap-2">
+      <form onSubmit={handleAdd} className="mt-4 flex gap-2 sm:max-w-md">
         <input
           type="text"
+          aria-label="New category"
+          autoComplete="off"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          placeholder="e.g. coffee, pets, subscriptions"
+          placeholder="e.g. Coffee"
           maxLength={32}
-          className="h-10 flex-1 rounded-md border border-border bg-neutral-900 px-3 text-sm text-neutral-100 placeholder:text-muted focus:border-accent focus:outline-none"
+          className={`${FIELD_CLASS} h-11 min-w-0 flex-1`}
         />
         <button
           type="submit"
           disabled={saving || !normalizeCategory(draft)}
-          className="inline-flex h-10 items-center gap-1 rounded-md bg-accent px-3 text-xs font-semibold text-neutral-900 hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+          className={SUBMIT_BUTTON_CLASS}
         >
-          <Plus className="h-3.5 w-3.5" />
+          <Plus aria-hidden="true" className="h-4 w-4" />
           Add
         </button>
       </form>
-
-      {error ? (
-        <div className="rounded-md border border-red-500/40 bg-red-500/10 px-2.5 py-1.5 text-xs text-red-300">
-          {error}
-        </div>
-      ) : null}
-
+      <InlineError>{error}</InlineError>
       {custom.length > 0 ? (
-        <ul className="flex flex-wrap gap-1.5">
+        <ul aria-label="Your categories" className="mt-4 flex flex-wrap gap-2">
           {custom.map((id) => (
             <li
               key={id}
-              className="group inline-flex items-center gap-1 rounded-full border border-border bg-neutral-900 py-1 pl-3 pr-1 text-xs text-neutral-100"
+              className="flex min-w-0 max-w-full items-center rounded-full bg-[#2a2a2e] pl-4 text-sm text-neutral-100"
             >
-              <span>{displayCategory(id)}</span>
+              <span className="min-w-0 truncate">{displayCategory(id)}</span>
               <button
                 type="button"
                 onClick={() => handleRemove(id)}
                 disabled={saving}
                 aria-label={`Remove ${displayCategory(id)}`}
-                className="rounded-full p-0.5 text-muted hover:bg-red-500/10 hover:text-red-300 disabled:opacity-50"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-neutral-400 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-white disabled:opacity-50"
               >
-                <X className="h-3 w-3" />
+                <X aria-hidden="true" className="h-4 w-4" />
               </button>
             </li>
           ))}
         </ul>
-      ) : (
-        <p className="text-[11px] text-muted">
-          No custom categories yet. Add anything specific to your life.
-        </p>
-      )}
-    </div>
+      ) : null}
+    </Card>
   );
 }

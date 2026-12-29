@@ -9,7 +9,7 @@ import {
 import { seedMoney, seedWealth } from "./fixtures/money";
 
 async function signOut(page: Page) {
-  await page.goto("/settings");
+  await page.goto("/settings#account");
   await page.getByRole("button", { name: /^sign out$/i }).click();
   await page.waitForURL((u) => u.pathname.startsWith("/login"), {
     timeout: 15_000,
@@ -52,7 +52,7 @@ test.describe("cash flow", () => {
   });
 
   test("add a recurring fee and surface monthly commitment", async ({ page }) => {
-    await page.goto("/settings");
+    await page.goto("/settings#money");
     await page.getByRole("button", { name: "Add fee" }).click();
     const form = page.locator("#recurring-fee-form");
     await form.getByPlaceholder("e.g. Spotify").fill("Spotify");

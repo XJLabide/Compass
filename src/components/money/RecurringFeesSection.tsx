@@ -49,8 +49,6 @@ interface Props {
   currency: string;
   today: string;
   hideAmounts?: boolean;
-  /** Off where the section already sits inside a card, as in Settings. */
-  framed?: boolean;
 }
 
 function daysUntil(fromIso: string, toIso: string): number {
@@ -102,7 +100,6 @@ export default function RecurringFeesSection({
   currency,
   today,
   hideAmounts = false,
-  framed = true,
 }: Props) {
   const money = (minor: number, code: string) =>
     formatMinorMoney(minor, code || "PHP", hideAmounts);
@@ -299,7 +296,7 @@ export default function RecurringFeesSection({
   return (
     <section
       aria-labelledby="fees-heading"
-      className={framed ? "min-w-0 rounded-2xl bg-[#18181a] p-4 sm:p-6" : undefined}
+      className="min-w-0 rounded-2xl bg-[#18181a] p-4 sm:p-6"
     >
       <div className="flex min-h-11 items-center justify-between gap-3">
         <h2 id="fees-heading" className="text-base font-semibold text-white">

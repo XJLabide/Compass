@@ -1,9 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Check, Clipboard, RefreshCw, ShieldCheck, Unplug } from "lucide-react";
+import { Check, ChevronDown, Clipboard } from "lucide-react";
 
+import { InlineError } from "@/components/ui/Card";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { getFirebaseAuth } from "@/lib/firebase";
+import { CARD_BUTTON_CLASS, SUBMIT_BUTTON_CLASS } from "@/lib/ui/heroStyles";
 
 type ConduitStatus = {
   status: "connected" | "disconnected";
@@ -72,6 +75,7 @@ export default function ConduitHealthIntegrationSection() {
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [confirming, setConfirming] = useState<"replace" | "revoke" | null>(null);
   const [copied, setCopied] = useState<"endpoint" | "token" | null>(null);
 
   const loadStatus = useCallback(async () => {
@@ -90,7 +94,6 @@ export default function ConduitHealthIntegrationSection() {
   useEffect(() => { void loadStatus(); }, [loadStatus]);
 
   const createToken = async () => {
-    if (status?.hasToken && !window.confirm("Rotating the token immediately revokes the one currently saved in Conduit. Continue?")) return;
     setWorking(true);
     setError("");
     setMessage("");
@@ -98,7 +101,7 @@ export default function ConduitHealthIntegrationSection() {
     try {
       const result = await conduitRequest<{ token: string }>("POST");
       setOneTimeToken(result.token);
-      setMessage("Token created. Copy it into Conduit now; Compass will not show it again after you leave this screen.");
+      setMessage("Token created. Copy it into Conduit now. Compass can't show it again once you leave this tab.");
       await loadStatus();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not create the token.");
@@ -108,7 +111,6 @@ export default function ConduitHealthIntegrationSection() {
   };
 
   const revokeToken = async () => {
-    if (!window.confirm("Revoke the Conduit token? Conduit deliveries will pause until you create and save a new one.")) return;
     setWorking(true);
     setError("");
     setMessage("");
@@ -137,82 +139,158 @@ export default function ConduitHealthIntegrationSection() {
 
   const webhookUrl = getWebhookUrl();
 
+  const copyButton = (kind: "endpoint" | "token", value: string, name: string) => (
+    <button
+      type="button"
+      aria-label={copied === kind ? `${name} copied` : `Copy ${name}`}
+      onClick={() => void copy(kind, value)}
+      className={CARD_BUTTON_CLASS}
+    >
+      {copied === kind ? (
+        <Check aria-hidden="true" className="h-4 w-4" />
+      ) : (
+        <Clipboard aria-hidden="true" className="h-4 w-4" />
+      )}
+      {copied === kind ? "Copied" : "Copy"}
+    </button>
+  );
+  const hasToken = Boolean(status?.hasToken);
+
   return (
-    <div className="space-y-4">
-      <p className="text-xs leading-5 text-muted">
-        Conduit forwards Health data from enabled types; Compass imports workouts, steps, heart rate, active plus resting energy, and Apple Watch sleep duration into your owner-only account, with no analytics or sharing. Other payload types are ignored. Apple’s official Sleep Score is not available through the current HealthKit API, so Compass cannot sync that score even when Conduit has Sleep Analysis access.
+    <div className="space-y-4 text-sm text-neutral-400">
+      <p>
+        Brings in Apple Watch workouts, steps, heart rate, energy and sleep, through the Conduit
+        app on your iPhone. Only you can see them.
       </p>
 
-      <div className="rounded-md border border-border bg-neutral-900/40 p-3">
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-xs font-medium text-neutral-100">Webhook URL</span>
-          <button type="button" onClick={() => void copy("endpoint", webhookUrl)} className="inline-flex h-8 items-center gap-1.5 text-xs font-medium text-orange-300">
-            {copied === "endpoint" ? <Check className="h-3.5 w-3.5" /> : <Clipboard className="h-3.5 w-3.5" />}
-            {copied === "endpoint" ? "Copied" : "Copy"}
+      <div>
+        <p className="font-medium text-neutral-100">
+          {loading
+            ? "Checking the connection..."
+            : hasToken
+              ? "Your token is active"
+              : "No token yet"}
+        </p>
+        <p className="break-words">
+          {status?.hasToken
+            ? `Created ${formatTime(status.credentialCreatedAt)}. Last delivery: ${formatTime(status.lastReceivedAt)}.`
+            : "Create a private token for Conduit. It is shown once."}
+        </p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => (hasToken ? setConfirming("replace") : void createToken())}
+            disabled={loading || working}
+            className={hasToken ? CARD_BUTTON_CLASS : SUBMIT_BUTTON_CLASS}
+          >
+            {working ? "Working..." : hasToken ? "Replace token" : "Create token"}
           </button>
-        </div>
-        <code className="mt-1 block break-all text-xs text-neutral-300">{webhookUrl}</code>
-      </div>
-
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0">
-          <p className="text-sm font-medium text-neutral-100">
-            {loading ? "Checking connection…" : status?.hasToken ? "Bearer token is active" : "No Bearer token"}
-          </p>
-          <p className="mt-1 text-xs leading-5 text-muted">
-            {status?.hasToken
-              ? "Created " + formatTime(status.credentialCreatedAt) + " · last delivery " + formatTime(status.lastReceivedAt)
-              : "Create a private token for this Compass account. The token is shown once and only its hash is stored."}
-          </p>
-        </div>
-        <div className="flex shrink-0 gap-2">
-          <button type="button" onClick={() => void createToken()} disabled={loading || working} className="inline-flex h-9 items-center gap-2 rounded-md bg-orange-400 px-3 text-xs font-semibold text-neutral-950 hover:bg-orange-300 disabled:opacity-50">
-            <RefreshCw className={"h-3.5 w-3.5 " + (working ? "animate-spin" : "")} />
-            {working ? "Working…" : status?.hasToken ? "Rotate token" : "Generate token"}
-          </button>
-          {status?.hasToken ? (
-            <button type="button" onClick={() => void revokeToken()} disabled={working} aria-label="Revoke Conduit token" className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-border text-muted hover:text-neutral-100 disabled:opacity-50">
-              <Unplug className="h-4 w-4" />
+          {hasToken ? (
+            <button
+              type="button"
+              onClick={() => setConfirming("revoke")}
+              disabled={working}
+              aria-label="Revoke Conduit token"
+              className={CARD_BUTTON_CLASS}
+            >
+              Revoke
             </button>
           ) : null}
         </div>
       </div>
 
       {oneTimeToken ? (
-        <div className="rounded-md border border-orange-400/40 bg-orange-400/5 p-3">
+        <div className="rounded-xl bg-[#242427] p-3">
           <div className="flex items-center justify-between gap-3">
-            <p className="text-xs font-semibold text-neutral-100">Copy this token into Conduit now</p>
-            <button type="button" onClick={() => void copy("token", oneTimeToken)} className="inline-flex h-8 items-center gap-1.5 text-xs font-medium text-orange-300">
-              {copied === "token" ? <Check className="h-3.5 w-3.5" /> : <Clipboard className="h-3.5 w-3.5" />}
-              {copied === "token" ? "Copied" : "Copy token"}
-            </button>
+            <p className="font-medium text-neutral-100">Your new token</p>
+            {copyButton("token", oneTimeToken, "token")}
           </div>
-          <code className="mt-2 block select-all break-all rounded bg-neutral-950 px-2 py-2 text-xs text-neutral-100">{oneTimeToken}</code>
+          <code className="mt-2 block select-all break-all text-neutral-100">{oneTimeToken}</code>
         </div>
       ) : null}
+      {message ? (
+        <p role="status" className="text-emerald-300">
+          {message}
+        </p>
+      ) : null}
+      <InlineError>{error}</InlineError>
+      <InlineError>{status?.lastSyncError}</InlineError>
 
-      <div className="grid gap-3 rounded-md border border-border bg-neutral-900/40 p-3 text-xs leading-5 text-muted sm:grid-cols-2">
-        <div>
-          <p className="font-medium text-neutral-100">In Conduit</p>
-          <p className="mt-1">Set the webhook URL above and paste the generated token in its Bearer token field. Enable Workouts, Steps, Heart Rate, Resting Heart Rate, Active Energy Burned, Basal Energy Burned, and Sleep Analysis; keep Workout Routes off unless you want GPS routes imported.</p>
+      <div>
+        <div className="flex items-center justify-between gap-3">
+          <p className="font-medium text-neutral-100">Webhook URL</p>
+          {copyButton("endpoint", webhookUrl, "webhook URL")}
         </div>
-        <div>
-          <p className="font-medium text-neutral-100">Delivery timing</p>
-          <p className="mt-1">Background delivery can be delayed. Use Conduit’s Test Connection to verify setup and its Shortcuts action for an on-demand delivery. Compass imports from token creation forward; earlier history is ignored. Steps and energy use Watch-first with iPhone fallback to avoid obvious overlap.</p>
-        </div>
+        <code className="mt-1 block break-all text-neutral-300">{webhookUrl}</code>
       </div>
 
-      {status?.lastSyncError ? <p role="alert" className="rounded-md border border-red-500/30 bg-red-500/5 px-3 py-2 text-xs text-red-300">{status.lastSyncError}</p> : null}
+      <details className="group">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-lg font-medium text-neutral-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent [&::-webkit-details-marker]:hidden">
+          How to set it up
+          <ChevronDown
+            aria-hidden="true"
+            className="h-4 w-4 shrink-0 text-neutral-400 transition-transform group-open:rotate-180"
+          />
+        </summary>
+        <div className="space-y-3 pb-1">
+          <p>
+            In Conduit, set the webhook URL above and paste the token in its Bearer token field.
+            Turn on Workouts, Steps, Heart Rate, Resting Heart Rate, Active Energy Burned, Basal
+            Energy Burned and Sleep Analysis. Leave Workout Routes off unless you want GPS routes.
+          </p>
+          <p>
+            Deliveries in the background can be late. Conduit&apos;s Test Connection checks the
+            setup, and its Shortcuts action sends right away.
+          </p>
+          <p>
+            Compass imports from the moment the token is created, not earlier history. Steps and
+            energy come from the Watch first, then the iPhone, so they aren&apos;t counted twice.
+          </p>
+          <p>
+            Apple doesn&apos;t share its Sleep Score with other apps, so it can&apos;t be imported.
+            Anything else Conduit sends is ignored.
+          </p>
+        </div>
+      </details>
+
       {status?.lastReceivedAt ? (
-        <p className="inline-flex items-center gap-1.5 text-xs text-muted"><ShieldCheck className="h-3.5 w-3.5 text-orange-300" /> Last delivery accepted {status.lastAcceptedCount} new, deduplicated {status.lastDedupedCount}, and removed {status.lastDeletedCount} Health records{status.lastImportedAt ? " · last import " + formatTime(status.lastImportedAt) : ""}.</p>
+        <p>
+          The last delivery added {status.lastAcceptedCount}, skipped {status.lastDedupedCount}{" "}
+          already here and removed {status.lastDeletedCount} health records
+          {status.lastImportedAt ? `. Last import: ${formatTime(status.lastImportedAt)}` : ""}.
+        </p>
       ) : null}
-      {status?.lastTestConnectionAt ? <p role="status" className="text-xs text-muted">Conduit Test Connection succeeded {formatTime(status.lastTestConnectionAt)}.</p> : null}
+      {status?.lastTestConnectionAt ? (
+        <p role="status">Conduit&apos;s test worked on {formatTime(status.lastTestConnectionAt)}.</p>
+      ) : null}
       {status?.lastSkippedWorkoutSources.length ? (
-        <p className="text-xs text-muted">Skipped non-Apple Watch source{status.lastSkippedWorkoutSources.length === 1 ? "" : "s"}: {status.lastSkippedWorkoutSources.map((source) => [source.name, source.productType, source.bundleId].filter(Boolean).join(" · ")).join("; ")}</p>
+        <p className="break-words">
+          Workouts skipped because they aren&apos;t from an Apple Watch:{" "}
+          {status.lastSkippedWorkoutSources
+            .map((source) =>
+              [source.name, source.productType, source.bundleId].filter(Boolean).join(", "),
+            )
+            .join("; ")}
+        </p>
       ) : null}
-      {error ? <p role="alert" className="text-xs text-red-300">{error}</p> : null}
-      {message ? <p role="status" className="text-xs text-neutral-300">{message}</p> : null}
-      {loading ? <p className="text-xs text-muted">Loading Conduit status…</p> : null}
+
+      <ConfirmDialog
+        open={confirming !== null}
+        tone="danger"
+        title={confirming === "revoke" ? "Revoke the token?" : "Replace the token?"}
+        description={
+          confirming === "revoke"
+            ? "Health data stops coming in until you create a new token and save it in Conduit."
+            : "The token saved in Conduit stops working at once. Paste the new one there to keep health data coming in."
+        }
+        confirmLabel={confirming === "revoke" ? "Revoke" : "Replace"}
+        onConfirm={() => {
+          if (confirming === "revoke") void revokeToken();
+          else void createToken();
+          setConfirming(null);
+        }}
+        onCancel={() => setConfirming(null)}
+      />
     </div>
   );
 }

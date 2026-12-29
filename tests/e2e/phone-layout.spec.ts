@@ -33,7 +33,7 @@ const PAGES: { path: string; known: Rule[] }[] = [
   { path: "/money", known: [] },
   { path: "/money/transactions", known: [] },
   { path: "/nori", known: [] },
-  { path: "/settings", known: ["cut off", "small controls", "tiny text", "zooming fields"] },
+  { path: "/settings", known: [] },
   { path: "/check-in", known: [] },
 ];
 
@@ -391,6 +391,59 @@ test.describe("phone layout", () => {
       if (step === "Goal") await dialog.getByLabel("Goal", { exact: true }).fill(LONG_NAME);
       expect(await brokenOnPhones(page, "[role=dialog]"), step).toEqual([]);
       if (step !== "Finish") await dialog.getByRole("button", { name: "Next" }).click();
+    }
+  });
+
+  test("every Settings section, connected and with long names", async ({ page }) => {
+    test.slow();
+    await seedMoney(uid, LONG_NAME);
+    await page.route("**/api/integrations/google-calendar/status", (route) =>
+      route.fulfill({
+        json: { status: { status: "connected", accountEmail: `${"long".repeat(12)}@example.com` } },
+      }),
+    );
+    await page.route("**/api/integrations/google-calendar/calendars", (route) =>
+      route.fulfill({ json: { calendars: [{ id: "a", summary: LONG_NAME, primary: true }] } }),
+    );
+    const time = new Date().toISOString();
+    await page.route("**/api/fitness/conduit/token", (route) =>
+      route.fulfill({
+        json: {
+          status: {
+            status: "connected",
+            hasToken: true,
+            credentialCreatedAt: time,
+            lastReceivedAt: time,
+            lastImportedAt: time,
+            lastTestConnectionAt: time,
+            lastSyncError: null,
+            lastAcceptedCount: 12,
+            lastDedupedCount: 3,
+            lastDeletedCount: 0,
+            lastSkippedWorkoutSources: [
+              { name: LONG_NAME, bundleId: "com.example.workouts.something", productType: "Watch" },
+            ],
+          },
+        },
+      }),
+    );
+    await page.goto("/settings");
+    for (const [tab, text] of [
+      ["Appearance", "Motion"],
+      ["Preferences", "Reporting currency"],
+      ["Targets", "Daily fat"],
+      ["Schedule", "Daily reminder"],
+      ["Integrations", "Revoke"],
+      ["Finances", LONG_NAME],
+      ["Account", "Delete everything"],
+    ]) {
+      await page.getByRole("tab", { name: tab }).click();
+      await expect(page.getByText(text).first()).toBeVisible();
+      if (tab === "Integrations") {
+        await page.getByText("How to set it up").click();
+        await expect(page.getByRole("checkbox", { name: LONG_NAME })).toBeVisible();
+      }
+      expect(await brokenOnPhones(page), tab).toEqual([]);
     }
   });
 

@@ -1,8 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, MonitorCog, Palette } from "lucide-react";
 import clsx from "clsx";
+
+import SettingRow, { SettingRows } from "@/components/settings/SettingRow";
+import Card from "@/components/ui/Card";
+import Choice from "@/components/ui/Choice";
 
 export type AccentId = "cyan" | "lime" | "amber" | "rose" | "violet";
 export type DensityId = "comfortable" | "compact";
@@ -102,128 +105,56 @@ export function AppearanceSection() {
   };
 
   return (
-    <div
-      className={clsx(
-        "space-y-5",
-        prefs.density === "compact" && "space-y-3",
-      )}
-    >
-      <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_13rem]">
-        <div>
-          <div className="mb-2 flex items-center gap-2 text-sm font-medium text-neutral-100">
-            <Palette className="h-4 w-4 text-accent" />
-            Accent
-          </div>
-          <div className="grid grid-cols-5 gap-2">
-            {ACCENTS.map((accent) => {
-              const active = prefs.accent === accent.id;
-              return (
-                <button
-                  key={accent.id}
-                  type="button"
-                  aria-label={`${accent.label} accent`}
-                  aria-pressed={active}
-                  onClick={() => updatePrefs({ accent: accent.id })}
-                  className={clsx(
-                    "flex h-11 items-center justify-center rounded-md border transition-colors",
-                    active
-                      ? "border-neutral-100 bg-neutral-900"
-                      : "border-border bg-neutral-950 hover:border-neutral-600",
-                  )}
-                >
-                  <span
-                    aria-hidden
-                    className="flex h-5 w-5 items-center justify-center rounded-sm"
-                    style={{ backgroundColor: accent.hex }}
-                  >
-                    {active ? (
-                      <Check className="h-3.5 w-3.5 text-neutral-950" />
-                    ) : null}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="rounded-md border border-border bg-neutral-950 p-3">
-          <div className="flex items-center gap-2 text-sm font-medium text-neutral-100">
-            <MonitorCog className="h-4 w-4 text-accent" />
-            Preview
-          </div>
-          <div className="mt-3 h-1.5 rounded-sm bg-accent" />
-          <div className="mt-3 grid grid-cols-3 gap-1">
-            <span className="h-6 rounded-sm bg-neutral-800" />
-            <span className="h-6 rounded-sm bg-neutral-800" />
-            <span className="h-6 rounded-sm bg-neutral-800" />
-          </div>
-        </div>
-      </div>
-
-      <PreferenceRow label="Density">
-        <SegmentedControl
-          items={DENSITIES}
-          value={prefs.density}
-          onChange={(density) => updatePrefs({ density })}
-        />
-      </PreferenceRow>
-
-      <PreferenceRow label="Motion">
-        <SegmentedControl
-          items={MOTION}
-          value={prefs.motion}
-          onChange={(motion) => updatePrefs({ motion })}
-        />
-      </PreferenceRow>
-    </div>
-  );
-}
-
-function PreferenceRow({
-  label,
-  children,
-}: {
-  label: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="grid gap-2 sm:grid-cols-[8rem_minmax(0,1fr)] sm:items-center">
-      <div className="text-sm font-medium text-neutral-200">{label}</div>
-      {children}
-    </div>
-  );
-}
-
-function SegmentedControl<T extends string>({
-  items,
-  value,
-  onChange,
-}: {
-  items: ReadonlyArray<{ id: T; label: string }>;
-  value: T;
-  onChange: (value: T) => void;
-}) {
-  return (
-    <div className="grid grid-cols-2 overflow-hidden rounded-md border border-border bg-neutral-950">
-      {items.map((item) => {
-        const active = value === item.id;
-        return (
-          <button
-            key={item.id}
-            type="button"
-            aria-pressed={active}
-            onClick={() => onChange(item.id)}
-            className={clsx(
-              "h-10 px-3 text-sm font-medium transition-colors",
-              active
-                ? "bg-neutral-100 text-neutral-950"
-                : "text-muted hover:bg-neutral-900 hover:text-neutral-100",
-            )}
-          >
-            {item.label}
-          </button>
-        );
-      })}
-    </div>
+    <Card id="settings-appearance" title="Appearance">
+      <p className="text-sm text-neutral-400">Saved on this device.</p>
+      <SettingRows>
+        <SettingRow title="Accent" detail="Links, selection and focus">
+          {ACCENTS.map((accent) => {
+            const isSelected = prefs.accent === accent.id;
+            return (
+              <button
+                key={accent.id}
+                type="button"
+                aria-label={`${accent.label} accent`}
+                aria-pressed={isSelected}
+                onClick={() => updatePrefs({ accent: accent.id })}
+                className={clsx(
+                  "flex h-11 w-11 items-center justify-center rounded-full border-2 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white",
+                  isSelected ? "border-white" : "border-transparent hover:border-white/30",
+                )}
+              >
+                <span
+                  aria-hidden="true"
+                  className="h-7 w-7 rounded-full"
+                  style={{ backgroundColor: accent.hex }}
+                />
+              </button>
+            );
+          })}
+        </SettingRow>
+        <SettingRow title="Density">
+          {DENSITIES.map(({ id, label }) => (
+            <Choice
+              key={id}
+              selected={prefs.density === id}
+              onClick={() => updatePrefs({ density: id })}
+            >
+              {label}
+            </Choice>
+          ))}
+        </SettingRow>
+        <SettingRow title="Motion" detail="Reduced turns off movement">
+          {MOTION.map(({ id, label }) => (
+            <Choice
+              key={id}
+              selected={prefs.motion === id}
+              onClick={() => updatePrefs({ motion: id })}
+            >
+              {label}
+            </Choice>
+          ))}
+        </SettingRow>
+      </SettingRows>
+    </Card>
   );
 }

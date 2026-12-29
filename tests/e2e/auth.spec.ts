@@ -128,7 +128,7 @@ test("signed-in user can complete onboarding", async ({ page }) => {
     })
     .toBe("EUR");
 
-  await page.goto("/settings");
+  await page.goto("/settings#preferences");
   await page.getByLabel(/reporting currency/i).selectOption("USD");
   await expect
     .poll(async () => {
@@ -174,7 +174,7 @@ test("onboarding finished offline is kept and saved after reconnecting", async (
 
 test("delete everything shows a visible error when Firestore stalls", async ({ page }) => {
   await signIn(page);
-  await page.goto("/settings");
+  await page.goto("/settings#account");
   await page.getByRole("button", { name: /delete everything/i }).click();
   const dialog = page.getByRole("dialog", { name: /delete everything\?/i });
   await expect(dialog).toBeVisible();
@@ -198,7 +198,7 @@ test("a different account cannot see another user's goals or calendar data", asy
   const firstUid = await signInAs(page, `owner-${Date.now()}@compass.test`);
   await seedPrivateGoalAndCalendar(page, firstUid, "First account");
 
-  await page.goto("/settings");
+  await page.goto("/settings#account");
   await page.getByRole("button", { name: /sign out/i }).click();
   await expect(page).toHaveURL(/\/login/);
   const secondUid = await signInAs(page, `new-owner-${Date.now()}@compass.test`);
@@ -217,7 +217,7 @@ test("delete everything removes goals and calendar items too", async ({ page }) 
   const uid = await signInAs(page, `delete-all-${Date.now()}@compass.test`);
   await seedPrivateGoalAndCalendar(page, uid, "Wipe test");
 
-  await page.goto("/settings");
+  await page.goto("/settings#account");
   await page.getByRole("button", { name: /delete everything/i }).click();
   const dialog = page.getByRole("dialog", { name: /delete everything\?/i });
   await dialog.getByRole("button", { name: /yes, delete it all/i }).click();

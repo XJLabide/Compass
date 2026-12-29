@@ -1,10 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, ExternalLink, RefreshCw, Unplug } from "lucide-react";
+import { ExternalLink, RefreshCw } from "lucide-react";
 import clsx from "clsx";
 
+import { InlineError } from "@/components/ui/Card";
+import CheckRow from "@/components/ui/CheckRow";
 import { getFirebaseAuth } from "@/lib/firebase";
+import { CARD_BUTTON_CLASS, SUBMIT_BUTTON_CLASS } from "@/lib/ui/heroStyles";
 
 type IntegrationStatus = {
   provider?: string;
@@ -61,7 +64,11 @@ function formatSyncTime(value?: { seconds?: number } | null): string {
   }).format(new Date(value.seconds * 1000));
 }
 
-export default function GoogleCalendarIntegrationSection() {
+export default function GoogleCalendarIntegrationSection({
+  connectResult,
+}: {
+  connectResult: "connected" | "error" | null;
+}) {
   const [status, setStatus] = useState<IntegrationStatus | null>(null);
   const [calendars, setCalendars] = useState<CalendarOption[]>([]);
   const [loading, setLoading] = useState(true);
@@ -174,40 +181,68 @@ export default function GoogleCalendarIntegrationSection() {
   };
 
   if (loading) {
-    return <p className="text-sm text-muted">Loading Google Calendar...</p>;
+    return <p className="text-sm text-neutral-400">Loading Google Calendar...</p>;
   }
 
+  const failed =
+    error ??
+    (connectResult === "error" && !connected
+      ? "Google Calendar didn't connect. Try again."
+      : null);
   return (
-    <div className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0">
-          {connected ? (
-            <p className="truncate text-sm font-medium text-neutral-100">
-              {status?.accountEmail ?? status?.accountName ?? "Connected"}
-            </p>
-          ) : (
-            <p className="text-sm font-medium text-neutral-100">
-              {setupRequired ? "Setup required" : "Disconnected"}
-            </p>
-          )}
-          <p className="mt-1 text-xs leading-5 text-muted">
-            {connected
-              ? "Choose calendars, then run Sync now when you want fresh events."
-              : setupRequired
-                ? "Add the production Firebase Admin secret before connecting."
-                : "Connect an account to enable manual calendar imports."}
+    <div className="text-sm">
+      {connected ? (
+        <>
+          <p className="break-words text-neutral-100">
+            {status?.accountEmail ?? status?.accountName ?? "Connected"}
           </p>
-        </div>
+          <p className="text-neutral-400">
+            Last sync: {formatSyncTime(status?.lastSyncAt)}. New events come in when you sync.
+          </p>
+        </>
+      ) : (
+        <p className="text-neutral-400">
+          {setupRequired
+            ? "Add the production Firebase Admin secret before connecting."
+            : "See its events in your calendar and on Today."}
+        </p>
+      )}
 
+      {connected && calendars.length > 0 ? (
+        <div role="group" aria-label="Calendars to import" className="mt-3">
+          <p className="font-medium text-neutral-200">Calendars to import</p>
+          <ul className="mt-1 divide-y divide-white/10">
+            {calendars.map((calendar) => (
+              <li key={calendar.id} className="py-0.5">
+                <CheckRow
+                  label={calendar.summary}
+                  checked={selected.has(calendar.id)}
+                  onToggle={() => void toggleCalendar(calendar.id)}
+                  detail={calendar.primary ? "Main calendar" : undefined}
+                  strikeWhenChecked={false}
+                />
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {connected && calendars.length === 0 ? (
+        <p className="mt-2 text-neutral-400">No calendars loaded yet. Sync to load them.</p>
+      ) : null}
+
+      <div className="mt-4 flex flex-wrap gap-2">
         {connected ? (
-          <div className="flex shrink-0 gap-2">
+          <>
             <button
               type="button"
               onClick={sync}
               disabled={Boolean(working)}
-              className="inline-flex h-9 items-center gap-2 rounded-md bg-accent px-3 text-xs font-semibold text-neutral-950 transition-colors hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-60"
+              className={SUBMIT_BUTTON_CLASS}
             >
-              <RefreshCw className={clsx("h-3.5 w-3.5", working === "sync" && "animate-spin")} />
+              <RefreshCw
+                aria-hidden="true"
+                className={clsx("h-4 w-4", working === "sync" && "animate-spin")}
+              />
               Sync now
             </button>
             <button
@@ -215,79 +250,36 @@ export default function GoogleCalendarIntegrationSection() {
               onClick={disconnect}
               disabled={Boolean(working)}
               aria-label="Disconnect Google Calendar"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-border text-muted transition-colors hover:bg-neutral-900 hover:text-neutral-100 disabled:cursor-not-allowed disabled:opacity-60"
+              className={CARD_BUTTON_CLASS}
             >
-              <Unplug className="h-4 w-4" />
+              Disconnect
             </button>
-          </div>
+          </>
         ) : (
           <button
             type="button"
             onClick={connect}
             disabled={setupRequired || Boolean(working)}
-            className="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-neutral-100 px-3 text-xs font-semibold text-neutral-950 transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-60"
+            className={SUBMIT_BUTTON_CLASS}
           >
-            <ExternalLink className="h-3.5 w-3.5" />
+            <ExternalLink aria-hidden="true" className="h-4 w-4" />
             Connect
           </button>
         )}
       </div>
 
-      {connected ? (
-        <div className="space-y-3">
-          <div className="rounded-md border border-border bg-neutral-900/60 px-3 py-2 text-xs text-muted">
-            Last sync: {formatSyncTime(status?.lastSyncAt)}
-          </div>
-
-          {calendars.length > 0 ? (
-            <div className="space-y-2">
-              {calendars.map((calendar) => {
-                const active = selected.has(calendar.id);
-                return (
-                  <button
-                    key={calendar.id}
-                    type="button"
-                    onClick={() => toggleCalendar(calendar.id)}
-                    className="flex w-full items-center gap-3 rounded-md border border-border bg-neutral-950 px-3 py-2 text-left transition-colors hover:border-neutral-600"
-                  >
-                    <span
-                      className={clsx(
-                        "flex h-5 w-5 shrink-0 items-center justify-center rounded-sm border",
-                        active
-                          ? "border-accent bg-accent text-neutral-950"
-                          : "border-neutral-600 text-transparent",
-                      )}
-                    >
-                      <Check className="h-3.5 w-3.5" />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium text-neutral-100">
-                        {calendar.summary}
-                      </span>
-                      {calendar.primary ? (
-                        <span className="text-xs text-muted">Primary calendar</span>
-                      ) : null}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            <p className="text-xs text-muted">
-              No calendars loaded yet. Sync after connecting.
-            </p>
-          )}
-        </div>
+      {message || (connected && connectResult === "connected") ? (
+        <p role="status" className="mt-3 text-emerald-300">
+          {message ?? "Google Calendar is connected."}
+        </p>
       ) : null}
-
-      {message ? <p className="text-xs text-emerald-300">{message}</p> : null}
       {setupRequired && status?.setupMessage ? (
-        <p className="text-xs leading-5 text-amber-300">{status.setupMessage}</p>
+        <p className="mt-3 break-words text-amber-200">{status.setupMessage}</p>
       ) : null}
       {status?.lastSyncError ? (
-        <p className="text-xs text-amber-300">{status.lastSyncError}</p>
+        <p className="mt-3 break-words text-amber-200">{status.lastSyncError}</p>
       ) : null}
-      {error ? <p className="text-xs text-red-300">{error}</p> : null}
+      <InlineError>{failed}</InlineError>
     </div>
   );
 }

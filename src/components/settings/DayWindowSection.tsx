@@ -3,6 +3,8 @@
 import { useCallback, useState } from "react";
 import { serverTimestamp, setDoc } from "firebase/firestore";
 
+import SettingRow, { SETTING_FIELD_CLASS, SettingRows } from "@/components/settings/SettingRow";
+import Card, { InlineError } from "@/components/ui/Card";
 import { useUserData } from "@/lib/data/UserDataProvider";
 import { profilePath } from "@/lib/db/paths";
 import {
@@ -16,7 +18,6 @@ import {
  */
 export default function DayWindowSection() {
   const { uid, profile } = useUserData();
-  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const wake = profile?.wakeTime ?? DEFAULT_WAKE_TIME;
@@ -25,7 +26,6 @@ export default function DayWindowSection() {
   const persist = useCallback(
     async (patch: { wakeTime?: string; bedTime?: string }) => {
       if (!uid) return;
-      setSaving(true);
       setError(null);
       try {
         await setDoc(
@@ -34,57 +34,48 @@ export default function DayWindowSection() {
           { merge: true },
         );
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to save");
-      } finally {
-        setSaving(false);
+        console.error("Saving the day window failed", err);
+        setError("Couldn't save that time. Try again.");
       }
     },
     [uid],
   );
 
+  // The fields stay enabled while saving: a time is picked in several steps,
+  // and disabling one would close the phone's picker after the first.
   return (
-    <div className="space-y-3">
-      <p className="text-[11px] text-muted">
-        Evening starts 4 hours before bedtime, when Today puts your day review
-        first. A bedtime earlier than your wake time works for night shifts.
-      </p>
-      <div className="grid grid-cols-2 gap-3">
-        <label className="block">
-          <span className="block text-[10px] uppercase tracking-wide text-muted">
-            Wake time
-          </span>
+    <Card id="settings-day" title="Your day">
+      <SettingRows>
+        <SettingRow title="Wake time" detail="Morning starts here" htmlFor="settings-wake-time">
           <input
+            id="settings-wake-time"
             type="time"
             value={wake}
             onChange={(e) => {
               const next = e.target.value;
               if (next && next !== wake) void persist({ wakeTime: next });
             }}
-            disabled={saving}
-            className="mt-1 h-11 w-full rounded-md border border-border bg-neutral-900 px-3 text-sm text-neutral-100 focus:border-accent focus:outline-none"
+            className={`${SETTING_FIELD_CLASS} cashflow-date-input [color-scheme:dark]`}
           />
-        </label>
-        <label className="block">
-          <span className="block text-[10px] uppercase tracking-wide text-muted">
-            Bed time
-          </span>
+        </SettingRow>
+        <SettingRow
+          title="Bed time"
+          detail="Evening starts 4 hours before, when Today puts your day review first. It can be earlier than your wake time, for night shifts."
+          htmlFor="settings-bed-time"
+        >
           <input
+            id="settings-bed-time"
             type="time"
             value={bed}
             onChange={(e) => {
               const next = e.target.value;
               if (next && next !== bed) void persist({ bedTime: next });
             }}
-            disabled={saving}
-            className="mt-1 h-11 w-full rounded-md border border-border bg-neutral-900 px-3 text-sm text-neutral-100 focus:border-accent focus:outline-none"
+            className={`${SETTING_FIELD_CLASS} cashflow-date-input [color-scheme:dark]`}
           />
-        </label>
-      </div>
-      {error ? (
-        <div className="rounded-md border border-red-500/40 bg-red-500/10 px-2.5 py-1.5 text-xs text-red-300">
-          {error}
-        </div>
-      ) : null}
-    </div>
+        </SettingRow>
+      </SettingRows>
+      <InlineError>{error}</InlineError>
+    </Card>
   );
 }

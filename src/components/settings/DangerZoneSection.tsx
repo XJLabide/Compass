@@ -6,7 +6,9 @@ import { Trash2 } from "lucide-react";
 
 import { useAuth } from "@/lib/auth/useAuth";
 import { wipeAllUserData } from "@/lib/data/wipeAll";
+import Card, { InlineError } from "@/components/ui/Card";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import { CARD_BUTTON_CLASS } from "@/lib/ui/heroStyles";
 
 /**
  * Settings section for irreversible account actions. Currently:
@@ -46,51 +48,41 @@ export default function DangerZoneSection() {
   }, [user?.uid, signOut, router]);
 
   return (
-    <div className="space-y-2">
-      <p className="text-[11px] text-muted">
-        Permanently removes every todo, expense, routine, workout, Daily Log,
-        and Nori thread under your account. You&apos;ll be signed out and the
-        app will treat you as a brand-new user on next sign-in. This cannot
-        be undone.
+    <Card id="settings-delete" title="Delete your data">
+      <p className="max-w-prose text-sm text-neutral-400">
+        Removes every todo, expense, routine, workout, daily log and Nori chat for good, then signs
+        you out. The next time you sign in, Compass starts from the beginning.
       </p>
       <button
         type="button"
         onClick={() => setOpen(true)}
         disabled={busy}
-        className="inline-flex h-10 items-center justify-center gap-2 rounded-md border border-red-500/40 bg-red-500/10 px-3 text-xs font-semibold text-red-300 transition hover:bg-red-500/15 disabled:cursor-not-allowed disabled:opacity-60"
+        className={`${CARD_BUTTON_CLASS} mt-4 !text-rose-300`}
       >
-        <Trash2 className="h-3.5 w-3.5" />
+        <Trash2 aria-hidden="true" className="h-4 w-4" />
         Delete everything
       </button>
-
       {progress ? (
-        <p className="text-[11px] text-muted">{progress}</p>
-      ) : null}
-      {error ? (
-        <div className="rounded-md border border-red-500/40 bg-red-500/10 px-2.5 py-1.5 text-xs text-red-300">
-          {error}
-        </div>
+        <p role="status" className="mt-3 text-sm text-neutral-400">
+          {progress}
+        </p>
       ) : null}
 
       <ConfirmDialog
         open={open}
         tone="danger"
         title="Delete everything?"
-        description="Every todo, expense, routine, workout, Daily Log, and Nori chat will be permanently deleted. This can't be undone."
         confirmLabel="Yes, delete it all"
         busy={busy}
         onConfirm={handleConfirm}
         onCancel={() => (busy ? undefined : setOpen(false))}
       >
-        {error ? (
-          <div
-            role="alert"
-            className="rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300"
-          >
-            {error}
-          </div>
-        ) : null}
+        <p className="text-sm text-neutral-400">
+          Every todo, expense, routine, workout, daily log and Nori chat will be deleted for good.
+          This can&apos;t be undone.
+        </p>
+        <InlineError>{error}</InlineError>
       </ConfirmDialog>
-    </div>
+    </Card>
   );
 }

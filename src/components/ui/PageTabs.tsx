@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import clsx from "clsx";
 
 /** For a row of links that looks the same, when each tab is its own page. */
@@ -13,7 +14,8 @@ export const tabClass = (isActive: boolean) =>
 
 /**
  * Switches what a page shows. On phones the row scrolls sideways, out to the
- * edges of the screen, so every tab keeps its full size.
+ * edges of the screen, so every tab keeps its full size. The active one is
+ * kept in view, since a link can open a tab further along.
  */
 export default function PageTabs<Id extends string>({
   label,
@@ -27,8 +29,20 @@ export default function PageTabs<Id extends string>({
   active: Id;
   onChange: (id: Id) => void;
 }) {
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const scroller = scrollerRef.current;
+    const tab = scroller?.querySelector('[aria-selected="true"]');
+    if (!scroller || !tab) return;
+    const row = scroller.getBoundingClientRect();
+    const box = tab.getBoundingClientRect();
+    if (box.left >= row.left && box.right <= row.right) return;
+    // Only sideways: scrollIntoView could also move the page.
+    scroller.scrollLeft += box.left + box.width / 2 - (row.left + row.width / 2);
+  }, [active]);
+
   return (
-    <div className={TAB_SCROLLER_CLASS}>
+    <div ref={scrollerRef} className={TAB_SCROLLER_CLASS}>
       <div role="tablist" aria-label={label} className="flex w-max gap-1">
         {tabs.map((tab) => {
           const isActive = tab.id === active;

@@ -4,7 +4,7 @@ One page pattern for every page, phone first. Written against commit `bcd7fc9` o
 
 - Designs: [Compass single design pattern](https://claude.ai/artifact/1UZzMNMsDBZdWjS9vV1Mzm) (private). Start on its Phone page.
 - Rules: [DESIGN.md](../DESIGN.md). Step 2 updates it with what the pattern adds.
-- Status: steps 0 to 11 are built. Next is step 12, Settings.
+- Status: steps 0 to 12 are built. Next is step 13, which starts with a design for the workout screen.
 
 ## What we are fixing
 
@@ -223,6 +223,8 @@ Built. The page is now split into `components/goals/` and `lib/goals/`. A goal o
 - Tests: `goals`, `auth`.
 
 ### Step 12. Settings
+
+Built. What is saved has not changed. Coming back from Google opens Integrations and says how it went. The Density setting is still there, but nothing in Compass uses it: give it an effect or remove it in step 13.
 
 - Files: `settings/page.tsx` and `components/settings/`.
 - One section at a time, with sideways tabs on phones. `#appearance` and the other six section links still open the right one.
