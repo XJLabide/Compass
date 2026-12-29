@@ -154,13 +154,12 @@ test("converts height and weight independently and enables fat-loss targets", as
     },
   });
 
-  await expect(
-    wizard.getByText(/mifflin–st jeor estimates resting needs at 1,672 kcal\/day/i),
-  ).toBeVisible();
-  await expect(wizard.getByText(/maintenance at 2,299 kcal\/day/i)).toBeVisible();
-  await expect(
-    wizard.getByText(/height 165.1 cm, weight 75 kg, typical activity lightly active/i),
-  ).toBeVisible();
+  const summary = (label: string) =>
+    wizard.getByRole("listitem").filter({ hasText: label });
+  await expect(summary("Resting estimate")).toContainText("1,672 kcal/day");
+  await expect(summary("Activity factor")).toContainText("Lightly active");
+  await expect(summary("Estimated maintenance")).toContainText("2,299 kcal/day");
+  await expect(wizard.getByText(/height 165\.1 cm,\s+and weight 75 kg/i)).toBeVisible();
   await expect(wizard.getByLabel(/daily calories/i)).toHaveValue("2069");
   await expect(wizard.getByLabel(/daily protein/i)).toHaveValue("135");
   await expect(wizard.getByLabel(/daily carbohydrates/i)).toHaveValue("253");
@@ -189,7 +188,7 @@ test("maintenance targets can also start today", async ({ page }) => {
     `nutrition-maintenance-${Date.now()}@compass.test`,
   );
   await enterAdultTargetInputs(wizard, {
-    goal: /^maintain weight keep your/i,
+    goal: /^maintain weight\b/i,
     approach: /^maintain keep daily calories/i,
     age: "30",
     heightCm: "180",
@@ -236,11 +235,13 @@ test("existing profiles without Nutrition inputs continue at target setup", asyn
   await page.waitForURL((url) => !url.pathname.startsWith("/login"), {
     timeout: 15_000,
   });
+  // Existing accounts are asked only when they open Nutrition.
+  await page.goto("/nutrition");
 
   const wizard = page.getByRole("dialog", { name: /welcome to compass|nutrition setup/i });
   await expect(wizard).toBeVisible({ timeout: 10_000 });
   await expect(wizard.getByText(/step 3 of 6/i)).toBeVisible();
-  await expect(wizard.getByRole("heading", { name: /your nutrition goal/i })).toBeVisible();
+  await expect(wizard.getByRole("heading", { name: "What do you want to work toward?" })).toBeVisible();
 
   await finishTargetSetup(wizard);
   await expect(wizard).not.toBeVisible({ timeout: 10_000 });
@@ -284,6 +285,8 @@ test("people under 19 complete setup with manually supplied targets", async ({ p
   await page.waitForURL((url) => !url.pathname.startsWith("/login"), {
     timeout: 15_000,
   });
+  // Existing accounts are asked only when they open Nutrition.
+  await page.goto("/nutrition");
 
   const wizard = page.getByRole("dialog", { name: /nutrition setup/i });
   await expect(wizard).toBeVisible({ timeout: 10_000 });

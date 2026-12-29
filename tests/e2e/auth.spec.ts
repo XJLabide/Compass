@@ -88,8 +88,11 @@ test("signed-in user can complete onboarding", async ({ page }) => {
   await completeOnboarding(page, { requireWizard: true, currency: "EUR" });
   await expect(page.getByText(/welcome to compass/i)).not.toBeVisible();
 
+  // Setup closes once the profile is on the device, before the server has it.
+  await expect
+    .poll(async () => (await readFirestoreFields(page, profilePath))?.onboarded?.booleanValue)
+    .toBe(true);
   const profile = await readFirestoreFields(page, profilePath);
-  expect(profile?.onboarded?.booleanValue).toBe(true);
   expect(profile?.displayName?.stringValue).toBeTruthy();
   expect(profile?.unitSystem?.stringValue).toBe("metric");
   expect(profile?.timezone?.stringValue).toEqual(expect.any(String));
@@ -135,8 +138,8 @@ test("signed-in user can complete onboarding", async ({ page }) => {
   await expect(page.getByText("$0.00").first()).toBeVisible();
 });
 
-test("onboarding reports a stalled save and can retry after reconnecting", async ({ page, context }) => {
-  await signInWithoutOnboarding(page, `onboarding-offline-${Date.now()}@compass.test`);
+test("onboarding finished offline is kept and saved after reconnecting", async ({ page, context }) => {
+  const uid = await signInWithoutOnboarding(page, `onboarding-offline-${Date.now()}@compass.test`);
   await expect(page.getByText(/step 1 of 6/i)).toBeVisible({ timeout: 10_000 });
   await page.getByRole("button", { name: /metric/i }).click();
   await page.getByRole("button", { name: /^next$/i }).click();
@@ -155,14 +158,15 @@ test("onboarding reports a stalled save and can retry after reconnecting", async
 
   await context.setOffline(true);
   await page.getByRole("button", { name: /start today/i }).click();
-  await expect(
-    page.getByRole("alert").filter({ hasText: /taking too long/i }),
-  ).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByRole("button", { name: /start today/i })).toBeEnabled();
+  // The profile is stored on the device first, so setup can close straight away.
+  await expect(page.getByRole("dialog")).toBeHidden();
+  const readOnboarded = async () =>
+    (await readFirestoreFields(page, `users/${uid}/profile/profile`))
+      ?.nutritionSetupComplete?.booleanValue;
+  expect(await readOnboarded()).not.toBe(true);
 
   await context.setOffline(false);
-  await page.getByRole("button", { name: /start today/i }).click();
-  await expect(page.getByText(/welcome to compass/i)).not.toBeVisible({ timeout: 15_000 });
+  await expect.poll(readOnboarded, { timeout: 20_000 }).toBe(true);
 });
 
 test("delete everything shows a visible error when Firestore stalls", async ({ page }) => {

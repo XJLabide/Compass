@@ -6,10 +6,6 @@ import {
   signInAs,
 } from "./fixtures/auth";
 
-async function openCashFlow(page: Page) {
-  await page.getByRole("button", { name: /cash flow/i }).click();
-}
-
 async function signOut(page: Page) {
   await page.goto("/settings");
   await page.getByRole("button", { name: /^sign out$/i }).click();
@@ -24,7 +20,6 @@ test.describe("cash flow", () => {
     await signIn(page);
     await completeOnboarding(page);
     await page.goto("/money");
-    await openCashFlow(page);
   });
 
   test("add an expense and see it in This Month list", async ({ page }) => {
@@ -36,7 +31,7 @@ test.describe("cash flow", () => {
 
   test("regression — add an income with no note succeeds", async ({ page }) => {
     // This used to throw "Function addDoc() called with invalid data (note: undefined)".
-    await page.getByLabel("Type").selectOption("income");
+    await page.getByRole("button", { name: "Income", exact: true }).click();
     await page.locator("#cashflow-amount").fill("2000");
     await page.getByRole("button", { name: /log entry/i }).click();
     // Scope to the app's red error banner — Next adds a permanent
@@ -56,15 +51,16 @@ test.describe("cash flow", () => {
 
   test("add a recurring fee and surface monthly commitment", async ({ page }) => {
     await page.goto("/settings");
-    await page.getByPlaceholder(/name, e\.g\. spotify/i).fill("Spotify");
-    await page.getByLabel(/recurring fee amount/i).fill("10");
-    await page.getByRole("button", { name: /add recurring fee/i }).click();
+    await page.getByRole("button", { name: "Add fee" }).click();
+    const form = page.locator("#recurring-fee-form");
+    await form.getByPlaceholder("e.g. Spotify").fill("Spotify");
+    await form.locator("#recurring-fee-amount").fill("10");
+    await form.getByRole("button", { name: "Add fee" }).click();
 
     await expect(page.getByText("Spotify")).toBeVisible();
     await page.goto("/money");
-    await openCashFlow(page);
     await expect(page.getByText("Spotify")).toBeVisible();
-    await expect(page.getByText(/₱10\.00 committed monthly/i)).toBeVisible();
+    await expect(page.getByText(/1 active · .*10\.00 recurring monthly/i)).toBeVisible();
   });
 });
 
@@ -73,20 +69,22 @@ test("portfolio holdings stay scoped to the signed-in account", async ({ page })
 
   await signInAs(page, "finance-a@compass.test");
   await page.goto("/money");
-  await expect(page.getByText("No portfolio positions yet.")).toBeVisible();
+  await page.getByRole("button", { name: "Investments", exact: true }).click();
+  await expect(page.getByText("No stock or ETF positions yet.")).toBeVisible();
 
-  await page.getByRole("button", { name: /^add position$/i }).click();
+  await page.getByRole("button", { name: /^add (stock|position|stock or etf)/i }).first().click();
   await page.getByPlaceholder("Ticker symbol").fill("AAPL");
-  await page.getByPlaceholder("0.00").fill("1234.56");
+  await page.getByPlaceholder("0.00", { exact: true }).fill("1234.56");
   await page.locator("form").getByRole("button", { name: /^add position$/i }).click();
-  await expect(page.getByText("AAPL").first()).toBeVisible();
-  await expect(page.getByText("1 Positions")).toBeVisible();
+  await expect(page.getByText("AAPL").filter({ visible: true }).first()).toBeVisible();
+  await expect(page.getByText("1 stock and ETF positions")).toBeVisible();
 
   await signOut(page);
   await signInAs(page, "finance-b@compass.test");
   await page.goto("/money");
+  await page.getByRole("button", { name: "Investments", exact: true }).click();
 
-  await expect(page.getByText("No portfolio positions yet.")).toBeVisible();
-  await expect(page.getByText("0 Positions")).toBeVisible();
+  await expect(page.getByText("No stock or ETF positions yet.")).toBeVisible();
+  await expect(page.getByText("0 stock and ETF positions")).toBeVisible();
   await expect(page.getByText("AAPL")).not.toBeVisible();
 });

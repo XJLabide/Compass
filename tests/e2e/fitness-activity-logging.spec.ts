@@ -33,5 +33,5 @@ test("logs a sport from the fitness hub", async ({ page }) => {
 
   await expect(dialog).not.toBeVisible({ timeout: 10_000 });
   await expect(page.getByText("Basketball")).toBeVisible();
-  await expect(page.getByText("Sports", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: /^sports 1 this week/i })).toBeVisible();
 });
