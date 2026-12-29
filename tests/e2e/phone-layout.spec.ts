@@ -26,7 +26,7 @@ const PAGES: { path: string; known: Rule[] }[] = [
   { path: "/todos?tab=routines", known: [] },
   { path: "/money", known: ["small controls", "tiny text", "zooming fields"] },
   { path: "/money/transactions", known: ["small controls", "zooming fields"] },
-  { path: "/nori", known: ["small controls", "tiny text", "zooming fields"] },
+  { path: "/nori", known: [] },
   { path: "/settings", known: ["cut off", "small controls", "tiny text", "zooming fields"] },
   { path: "/check-in", known: [] },
 ];
@@ -99,10 +99,12 @@ const LONG_NAME =
   "Finish the quarterly report for the accounting department and send it to everyone";
 
 test.describe("phone layout", () => {
+  let uid: string;
+
   test.beforeEach(async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== "mobile-chromium", "Phone sizes only");
     await clearEmulators();
-    const uid = await signIn(page);
+    uid = await signIn(page);
     await seedUserDocument(uid, "todos/report", {
       title: LONG_NAME,
       done: false,
@@ -128,6 +130,43 @@ test.describe("phone layout", () => {
       expect(await brokenOnPhones(page)).toEqual([...known].sort());
     });
   }
+
+  test("a chat with Nori and its list of chats", async ({ page }) => {
+    const messages = [
+      { role: "user", content: `${LONG_NAME}, and tell me what is left` },
+      { role: "assistant", content: `**Two** things are left:\n\n- ${LONG_NAME}\n- \`code\`` },
+      {
+        role: "assistant",
+        content: "",
+        toolCalls: [
+          {
+            id: "call-1",
+            name: "add_todo",
+            arguments: JSON.stringify({ title: LONG_NAME, dueDate: "2026-01-15" }),
+          },
+        ],
+      },
+    ];
+    await seedUserDocument(uid, "noriThreads/default", {
+      title: LONG_NAME,
+      lastMessageAt: new Date(),
+    });
+    for (const [index, { toolCalls = [], ...message }] of messages.entries()) {
+      await seedUserDocument(uid, `noriThreads/default/messages/m${index}`, {
+        threadId: "default",
+        createdAt: new Date(Date.now() + index * 1000),
+        toolCalls,
+        ...message,
+      });
+    }
+    await page.goto("/nori");
+    await expect(page.getByRole("button", { name: "Confirm" })).toBeVisible();
+    expect(await brokenOnPhones(page)).toEqual([]);
+
+    await page.getByRole("button", { name: "Chats" }).click();
+    await expect(page.getByRole("dialog", { name: "Chats" })).toBeVisible();
+    expect(await brokenOnPhones(page, "[role=dialog]")).toEqual([]);
+  });
 
   test("todo and routine dialogs", async ({ page }) => {
     const expectDialogToFit = async (name: string) => {

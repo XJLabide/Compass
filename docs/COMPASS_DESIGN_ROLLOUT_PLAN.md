@@ -4,7 +4,7 @@ One page pattern for every page, phone first. Written against commit `bcd7fc9` o
 
 - Designs: [Compass single design pattern](https://claude.ai/artifact/1UZzMNMsDBZdWjS9vV1Mzm) (private). Start on its Phone page.
 - Rules: [DESIGN.md](../DESIGN.md). Step 2 updates it with what the pattern adds.
-- Status: steps 0 to 3 are built. Next is step 4.
+- Status: steps 0 to 4 are built. Next is step 5.
 
 ## What we are fixing
 
@@ -138,6 +138,16 @@ Changed while building:
 - Keep the Confirm and Skip step for anything Nori writes (ADR 0004).
 - There are no Nori browser tests. Add one for starting and switching chats, with the assistant's reply mocked.
 
+Built, with these additions:
+
+- Nori now answers after looking something up. Before, it read the data and stopped without a reply.
+- An answer no longer shows twice for a moment when it finishes.
+- A failed answer has a Try again button, and the cause goes to the browser console instead of the chat.
+- The page follows the newest message, unless you scrolled up to read.
+- On Today, End day waits while a reopened day is still saving. Before, the tap did nothing.
+- `ConfirmDialog` now uses the same dialog library as the other sheets, so it works on top of one.
+- `NoriPanel.tsx` was not used anywhere and is deleted (planned for step 13).
+
 ### Step 5. Home
 
 - Files: `app/(app)/page.tsx` and the 14 components it uses from `components/dashboard/`.
@@ -202,7 +212,6 @@ Changed while building:
 
 - Workout in progress (`workout/[id]`), program editor, exercise detail, activity detail, `history/[date]`, setup wizard and sign-in. These have no mockups, so design the workout screen on the canvas before building it. It is used mid-set, one-handed and offline (ADR 0009), so it needs its own care.
 - Remove the floating + button on desktop, and old styles that nothing uses.
-- `NoriPanel.tsx` is not used anywhere. Confirm, then delete it.
 
 ## Part 2: new features shown in the designs
 

@@ -10,6 +10,7 @@ import type {
   LocalDate,
   PriorityOutcome,
 } from "@/lib/db/types";
+import { useActiveDay } from "@/lib/day/ActiveDayProvider";
 import {
   isCarriedFrom,
   isSamePriority,
@@ -75,6 +76,7 @@ function canCarry(outcome: PriorityOutcome | undefined): boolean {
 
 function ReviewForm(liveProps: ReviewFormProps) {
   const [submitting, setSubmitting] = useState(false);
+  const { saving } = useActiveDay();
   // Ending changes the active day at once. Hold the reviewed day on screen
   // until the dialog is gone instead of showing the next day's data in it.
   const heldProps = useRef(liveProps);
@@ -221,7 +223,8 @@ function ReviewForm(liveProps: ReviewFormProps) {
         <button
           type="button"
           onClick={() => void submit()}
-          disabled={submitting}
+          // Also while another change to the day, such as reopening it, is saving.
+          disabled={submitting || saving}
           className={`${SUBMIT_BUTTON_CLASS} w-full`}
         >
           {submitting ? "Ending..." : "End day"}

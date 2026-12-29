@@ -75,7 +75,7 @@ test("quick capture saves a todo", async ({ page }) => {
 
 test("nothing covers Nori's send button", async ({ page }) => {
   await page.goto("/nori");
-  await page.getByPlaceholder(/ask nori/i).fill("Hello");
+  await page.getByLabel("Message Nori").fill("Hello");
   // Trial runs every check of a real click, without sending the message.
   await page.getByRole("button", { name: "Send" }).click({ trial: true });
 });

@@ -8,7 +8,7 @@ const LABELS: Record<string, string> = {
   list_todos: "Checking your todos…",
   list_routines: "Looking at your routines…",
   list_expenses: "Pulling your expenses…",
-  get_check_in: "Reading your check-in…",
+  get_check_in: "Reading your daily log…",
   list_recent_workouts: "Reviewing recent workouts…",
   summary: "Building a summary…",
   // Writes
@@ -17,7 +17,7 @@ const LABELS: Record<string, string> = {
   add_expense: "Logging the entry…",
   add_routine: "Setting up the routine…",
   check_routine: "Checking it off…",
-  log_check_in: "Saving your check-in…",
+  log_check_in: "Saving your daily log…",
 };
 
 export function statusForTool(toolName: string): string {

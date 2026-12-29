@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -17,16 +18,11 @@ import {
   serverTimestamp,
   setDoc,
 } from "firebase/firestore";
-import {
-  ArrowUp,
-  CheckCircle2,
-  Loader2,
-  Sparkles,
-  X,
-} from "lucide-react";
-import clsx from "clsx";
-import CompassLoader from "@/components/ui/CompassLoader";
+import { ArrowUp, CheckCircle2, X } from "lucide-react";
 
+import Block, { BLOCK_STATEMENT_CLASS } from "@/components/ui/Block";
+import { CardSkeleton } from "@/components/ui/Card";
+import { FIELD_CLASS } from "@/components/ui/Field";
 import { useUserData } from "@/lib/data/UserDataProvider";
 import { useActiveDay } from "@/lib/day/ActiveDayProvider";
 import {
@@ -44,8 +40,17 @@ import {
   statusForTool,
   STATUS_THINKING,
 } from "@/lib/nori/statusLabels";
-import Skeleton from "@/components/ui/Skeleton";
 import NoriMarkdown from "@/components/nori/NoriMarkdown";
+import { waitForWriteAcknowledgement } from "@/lib/db/writeAck";
+import { formatSchedule } from "@/lib/routines/helpers";
+import {
+  CARD_BUTTON_CLASS,
+  QUIET_BUTTON_CLASS,
+  SOLID_BUTTON_CLASS,
+  SUBMIT_BUTTON_CLASS,
+} from "@/lib/ui/heroStyles";
+import { useKeyboardInset } from "@/lib/ui/useKeyboardInset";
+import { cn } from "@/lib/utils";
 
 export const DEFAULT_THREAD_ID = "default";
 
@@ -77,17 +82,17 @@ interface StreamingState {
   status: string;
 }
 
-/** Short label shown inside the assistant bubble next to a read-tool icon. */
+/** Short label for something Nori looked up. */
 const READ_LABEL: Record<string, string> = {
-  list_todos: "Reading todos",
-  list_routines: "Reading routines",
-  list_expenses: "Reading expenses",
-  get_check_in: "Reading Daily Log",
-  list_recent_workouts: "Reading workouts",
-  summary: "Building summary",
+  list_todos: "Read your todos",
+  list_routines: "Read your routines",
+  list_expenses: "Read your expenses",
+  get_check_in: "Read your daily log",
+  list_recent_workouts: "Read your workouts",
+  summary: "Read your summary",
 };
 function readLabel(name: string): string {
-  return READ_LABEL[name] ?? `Reading ${name.replace(/_/g, " ")}`;
+  return READ_LABEL[name] ?? `Read ${name.replace(/_/g, " ")}`;
 }
 
 /**
@@ -96,13 +101,7 @@ function readLabel(name: string): string {
  * pill ("Thinking…" → "Reading expenses…" → result). Markdown rendering
  * via react-markdown.
  */
-export default function NoriChat({
-  onClose,
-  threadId = DEFAULT_THREAD_ID,
-}: {
-  onClose?: () => void;
-  threadId?: string;
-}) {
+export default function NoriChat({ threadId }: { threadId: string }) {
   const { uid, effectiveProfile } = useUserData();
   const { activeDate: today } = useActiveDay();
   const tz = effectiveProfile?.timezone ?? "UTC";
@@ -129,7 +128,8 @@ export default function NoriChat({
   const [streaming, setStreaming] = useState<StreamingState | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const keyboardInset = useKeyboardInset(true);
 
   // Subscribe to thread messages
   useEffect(() => {
@@ -161,12 +161,37 @@ export default function NoriChat({
     return () => unsub();
   }, [uid, threadId]);
 
-  // Autoscroll
+  // Follow the newest message, unless the user has scrolled up to read.
+  const endRef = useRef<HTMLDivElement>(null);
+  const isFollowing = useRef(true);
   useEffect(() => {
-    const el = scrollerRef.current;
-    if (!el) return;
-    el.scrollTop = el.scrollHeight;
-  }, [messages, streaming, status]);
+    let height = 0;
+    const onScroll = () => {
+      const end = endRef.current;
+      if (!end) return;
+      const { offsetHeight } = end.parentElement!;
+      const isAtEnd = end.getBoundingClientRect().bottom <= window.innerHeight + 80;
+      // A message being added or replaced also moves the page. Only a scroll
+      // that leaves the height alone is the user's.
+      if (isAtEnd || offsetHeight === height) isFollowing.current = isAtEnd;
+      height = offsetHeight;
+    };
+    // The body scrolls, not the window, so listen on the way down.
+    document.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    return () => document.removeEventListener("scroll", onScroll, { capture: true });
+  }, []);
+  useEffect(() => {
+    if (!messages?.length || !isFollowing.current) return;
+    endRef.current?.scrollIntoView({ block: "end" });
+  }, [messages, streaming, status, error, keyboardInset]);
+
+  // The message box grows with what is typed, up to about five lines.
+  useEffect(() => {
+    const field = inputRef.current;
+    if (!field) return;
+    field.style.height = "auto";
+    field.style.height = `${Math.min(field.scrollHeight, 144)}px`;
+  }, [input]);
 
   // -------------------------------------------------------------------------
   // Run a turn: stream from /api/nori, persist, auto-run reads.
@@ -200,10 +225,9 @@ export default function NoriChat({
           body: JSON.stringify(payload),
         });
         if (!res.ok || !res.body) {
-          const data = (await res.json().catch(() => ({}))) as {
-            error?: string;
-          };
-          throw new Error(data.error || `HTTP ${res.status}`);
+          // The cause is for whoever runs the app, not for the chat.
+          console.error("Nori failed:", res.status, await res.text().catch(() => ""));
+          throw new Error(`HTTP ${res.status}`);
         }
 
         await consumeStream(res.body, (delta) => {
@@ -264,6 +288,8 @@ export default function NoriChat({
         };
         if (finalToolCalls.length > 0)
           assistantDoc.toolCalls = finalToolCalls;
+        // The saved message shows at once, so the live copy must go first.
+        setStreaming({ content: "", toolCalls: new Map(), status: "" });
         await addDoc(
           noriMessagesPath(uid, threadId),
           assistantDoc as unknown as NoriMessage,
@@ -284,8 +310,8 @@ export default function NoriChat({
             }
           }
         }
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Nori is unreachable.");
+      } catch {
+        setError("Nori couldn't answer. Check your connection and try again.");
       } finally {
         setStreaming(null);
         setStatus(null);
@@ -294,14 +320,19 @@ export default function NoriChat({
     [uid, threadId, tz, today, currency, effectiveProfile, toolCtx],
   );
 
-  // Follow-up turn after a tool result lands.
+  // Follow-up turn after a tool result lands. A lookup lands while its own turn
+  // is still finishing, so this also runs when that turn ends, and once per
+  // result, so a failed turn is not repeated without being asked to.
+  const isStreaming = streaming !== null;
+  const answeredResultId = useRef<string | null>(null);
   useEffect(() => {
-    if (!messages || messages.length === 0 || streaming) return;
+    if (!messages || messages.length === 0 || isStreaming) return;
     const last = messages[messages.length - 1];
-    if (last.role !== "tool") return;
+    if (last.role !== "tool" || answeredResultId.current === last.id) return;
+    answeredResultId.current = last.id;
     void runTurn(messages);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [messages?.length]);
+  }, [messages?.length, isStreaming]);
 
   const handleSubmit = useCallback(
     async (e: FormEvent) => {
@@ -309,12 +340,16 @@ export default function NoriChat({
       const text = input.trim();
       if (!text || !uid || streaming) return;
       setInput("");
-      await addDoc(noriMessagesPath(uid, threadId), {
-        threadId,
-        role: "user",
-        content: text,
-        createdAt: serverTimestamp(),
-      } as unknown as NoriMessage);
+      isFollowing.current = true;
+      // Offline, the message is kept on this device and the answer fails below.
+      await waitForWriteAcknowledgement(
+        addDoc(noriMessagesPath(uid, threadId), {
+          threadId,
+          role: "user",
+          content: text,
+          createdAt: serverTimestamp(),
+        } as unknown as NoriMessage),
+      );
       const next: UiMessage = { id: "pending", role: "user", content: text };
       await runTurn([...(messages ?? []), next]);
     },
@@ -374,42 +409,27 @@ export default function NoriChat({
     [uid, threadId, toolCtx, messages],
   );
 
-  return (
-    <section className="flex h-full flex-col">
-      <header className="flex items-center justify-between border-b border-border px-4 py-3">
-        <div className="flex items-center gap-2">
-          <Sparkles className="h-4 w-4 text-accent" />
-          <h1 className="text-sm font-semibold tracking-tight text-neutral-100">
-            Nori
-          </h1>
-          <span className="text-[10px] uppercase tracking-[0.15em] text-muted">
-            Compass AI
-          </span>
-        </div>
-        {onClose ? (
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close Nori"
-            className="rounded-md p-1.5 text-muted hover:bg-neutral-800 hover:text-neutral-200"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        ) : null}
-      </header>
+  const isEmpty = messages?.length === 0 && !streaming;
+  /** The last message still needs an answer, so asking again makes sense. */
+  const canRetry = messages !== null && messages.at(-1)?.role !== "assistant";
 
-      <div
-        ref={scrollerRef}
-        className="flex-1 overflow-y-auto px-4 py-4 space-y-3"
-      >
+  return (
+    <>
+      <div role="log" aria-label="Conversation" className="flex-1 space-y-5 pb-4">
         {messages === null ? (
-          <div className="space-y-2">
-            <Skeleton className="h-10 w-2/3" />
-            <Skeleton className="h-10 w-3/4 ml-auto" />
-            <Skeleton className="h-10 w-1/2" />
-          </div>
-        ) : messages.length === 0 && !streaming ? (
-          <EmptyHints onPick={setInput} />
+          error ? null : (
+            <div role="status">
+              <span className="sr-only">Loading the conversation</span>
+              <CardSkeleton />
+            </div>
+          )
+        ) : isEmpty ? (
+          <EmptyHints
+            onPick={(text) => {
+              setInput(text);
+              inputRef.current?.focus();
+            }}
+          />
         ) : (
           <>
             {messages.map((m) => (
@@ -425,26 +445,37 @@ export default function NoriChat({
           </>
         )}
 
-        {(status || streaming) && !error ? (
-          <StatusPill text={status ?? STATUS_THINKING} />
-        ) : null}
+        {status ? <StatusPill text={status} /> : null}
 
         {error ? (
-          <div
-            role="alert"
-            className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300"
-          >
-            {error}
+          <div role="alert" className="space-y-3 text-sm text-rose-300">
+            <p>{error}</p>
+            {canRetry ? (
+              <button
+                type="button"
+                onClick={() => void runTurn(messages)}
+                className={SOLID_BUTTON_CLASS}
+              >
+                Try again
+              </button>
+            ) : null}
           </div>
         ) : null}
       </div>
 
+      {/* Above the 56px tab bar on phones, or the keyboard while it is open. */}
       <form
         onSubmit={handleSubmit}
-        className="border-t border-border bg-neutral-900/40 px-3 py-2"
+        style={
+          keyboardInset > 0
+            ? { bottom: keyboardInset }
+            : undefined
+        }
+        className="sticky bottom-[calc(env(safe-area-inset-bottom)+3.5rem)] z-20 -mx-3 bg-bg px-3 py-2 md:bottom-0 md:mx-0 md:pl-0 md:pr-16 md:pb-4 lg:pr-0"
       >
         <div className="flex items-end gap-2">
           <textarea
+            ref={inputRef}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
@@ -453,22 +484,34 @@ export default function NoriChat({
                 void handleSubmit(e as unknown as FormEvent);
               }
             }}
-            placeholder="Ask Nori anything about your day…"
-            rows={2}
-            className="flex-1 resize-none rounded-lg border border-border bg-neutral-900 px-3 py-2 text-sm text-neutral-100 placeholder:text-muted focus:border-accent focus:outline-none"
-            disabled={Boolean(streaming)}
+            aria-label="Message Nori"
+            placeholder="Ask Nori about your day"
+            rows={1}
+            // React's types only know this for inputs.
+            {...{ enterKeyHint: "send" }}
+            className={cn(
+              FIELD_CLASS,
+              "min-h-12 flex-1 resize-none rounded-3xl px-4 py-3",
+            )}
           />
           <button
             type="submit"
             disabled={Boolean(streaming) || !input.trim()}
             aria-label="Send"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-accent text-neutral-900 hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#63d3ed] text-[#001821] transition-colors hover:bg-[#52c5df] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:cursor-not-allowed disabled:opacity-60"
           >
-            <ArrowUp className="h-4 w-4" />
+            <ArrowUp aria-hidden="true" className="h-5 w-5" />
           </button>
         </div>
       </form>
-    </section>
+      {/* As tall as the keyboard, so the last message can be read above it. */}
+      <div
+        ref={endRef}
+        aria-hidden="true"
+        style={{ height: keyboardInset }}
+        className="scroll-mb-40"
+      />
+    </>
   );
 }
 
@@ -481,79 +524,31 @@ function MessageBubble({
   onConfirm: (call: UiToolCall, accept: boolean) => void;
 }) {
   if (m.role === "tool") return null;
-  const isUser = m.role === "user";
+  if (m.role === "user") {
+    return (
+      <p className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-2xl bg-[#2a2a2e] px-4 py-2.5 text-base leading-relaxed text-neutral-100 md:text-sm">
+        {m.content}
+      </p>
+    );
+  }
   return (
-    <div className={clsx("flex", isUser ? "justify-end" : "justify-start")}>
-      <div
-        className={clsx(
-          "max-w-[85%] rounded-2xl px-3 py-2",
-          isUser
-            ? "bg-accent/15 text-neutral-100"
-            : "bg-neutral-900/60 text-neutral-100 border border-border",
-        )}
-      >
-        {m.content ? (
-          isUser ? (
-            <p className="text-sm leading-relaxed whitespace-pre-wrap">
-              {m.content}
-            </p>
-          ) : (
-            <NoriMarkdown>{m.content}</NoriMarkdown>
-          )
-        ) : null}
-        {m.toolCalls && m.toolCalls.length > 0 ? (
-          <div className="mt-2 space-y-1.5">
-            {m.toolCalls.map((tc) => (
-              <ToolCallCard
-                key={tc.id}
-                call={tc}
-                onConfirm={(accept) => onConfirm(tc, accept)}
-              />
-            ))}
-          </div>
-        ) : null}
-      </div>
+    <div className="max-w-2xl space-y-3 break-words">
+      {m.content ? <NoriMarkdown>{m.content}</NoriMarkdown> : null}
+      {m.toolCalls?.map((call) => (
+        <ToolCallCard
+          key={call.id}
+          call={call}
+          onConfirm={(accept) => onConfirm(call, accept)}
+        />
+      ))}
     </div>
   );
 }
 
 function StreamingBubble({ streaming }: { streaming: StreamingState }) {
   return (
-    <div className="flex justify-start">
-      <div className="max-w-[85%] rounded-2xl border border-border bg-neutral-900/60 px-3 py-2 text-neutral-100">
-        {streaming.content ? (
-          <NoriMarkdown>{streaming.content}</NoriMarkdown>
-        ) : null}
-        {streaming.toolCalls.size > 0 ? (
-          <div className="mt-2 space-y-1.5">
-            {[...streaming.toolCalls.values()].map((tc) => {
-              const def = findTool(tc.name);
-              if (!def) return null;
-              return (
-                <div
-                  key={tc.id || tc.name}
-                  className={clsx(
-                    "inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[10px]",
-                    def.isWrite
-                      ? "border-amber-400/40 bg-amber-400/5 text-amber-200"
-                      : "border-border bg-neutral-900 text-muted",
-                  )}
-                >
-                  <Sparkles className="h-3 w-3 text-accent" />
-                  <span>
-                    {def.isWrite
-                      ? `Preparing ${def.confirmLabel ?? def.name}`
-                      : readLabel(tc.name)}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        ) : null}
-        {!streaming.content && streaming.toolCalls.size === 0 ? (
-          <CompassLoader mode="inline" size="sm" label="Thinking..." />
-        ) : null}
-      </div>
+    <div className="max-w-2xl space-y-3 break-words">
+      {streaming.content ? <NoriMarkdown>{streaming.content}</NoriMarkdown> : null}
     </div>
   );
 }
@@ -561,14 +556,27 @@ function StreamingBubble({ streaming }: { streaming: StreamingState }) {
 function StatusPill({ text }: { text: string }) {
   if (!text) return null;
   return (
-    <div className="flex items-center gap-2 text-xs text-muted">
-      <span className="relative flex h-2 w-2 items-center justify-center">
-        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent/60" />
-        <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-accent" />
+    <div role="status" className="flex items-center gap-2 text-sm text-neutral-400">
+      <span aria-hidden="true" className="relative flex h-2 w-2">
+        <span className="absolute inline-flex h-full w-full rounded-full bg-accent/60 motion-safe:animate-ping" />
+        <span className="relative inline-flex h-2 w-2 rounded-full bg-accent" />
       </span>
       <span>{text}</span>
     </div>
   );
+}
+
+/** "dueDate" or "due_date" as "Due date". */
+function fieldLabel(key: string): string {
+  const words = key.replace(/_/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+function fieldValue(key: string, value: unknown): string {
+  if (key === "weekdays" && Array.isArray(value)) return formatSchedule(value as number[]);
+  if (Array.isArray(value)) return value.map(String).join(", ");
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  return typeof value === "object" ? JSON.stringify(value) : String(value);
 }
 
 function ToolCallCard({
@@ -578,24 +586,12 @@ function ToolCallCard({
   call: UiToolCall;
   onConfirm: (accept: boolean) => void;
 }) {
+  const headingId = useId();
   const def = findTool(call.name);
-  const isWrite = def?.isWrite ?? false;
-  const args = (() => {
-    try {
-      return JSON.parse(call.arguments) as Record<string, unknown>;
-    } catch {
-      return {};
-    }
-  })();
+  const label = def?.confirmLabel ?? fieldLabel(call.name);
 
-  // Reads: friendly inline pill (no underscores, no raw tool name).
-  if (!isWrite) {
-    return (
-      <div className="inline-flex items-center gap-1.5 rounded-md border border-border bg-neutral-900 px-2 py-1 text-[10px] text-muted">
-        <Sparkles className="h-3 w-3 text-accent" />
-        <span>{readLabel(call.name)}</span>
-      </div>
-    );
+  if (!def?.isWrite) {
+    return <p className="text-sm text-neutral-400">{readLabel(call.name)}</p>;
   }
 
   // Terminal "Done" state. `confirmed === true` is enough — once the user
@@ -604,82 +600,88 @@ function ToolCallCard({
   // flag, kept for backwards compatibility.
   if (call.executed || call.confirmed === true) {
     return (
-      <div className="inline-flex items-center gap-1.5 rounded-md border border-emerald-400/30 bg-emerald-400/10 px-2 py-1 text-[10px] text-emerald-300">
-        <CheckCircle2 className="h-3 w-3" />
-        <span>Done · {def?.confirmLabel ?? def?.name ?? call.name}</span>
-      </div>
+      <p className="flex items-center gap-2 text-sm text-emerald-300">
+        <CheckCircle2 aria-hidden="true" className="h-4 w-4 shrink-0" />
+        Done: {label}
+      </p>
     );
   }
   if (call.confirmed === false) {
     return (
-      <div className="inline-flex items-center gap-1.5 rounded-md border border-border bg-neutral-900 px-2 py-1 text-[10px] text-muted">
-        <X className="h-3 w-3" />
-        <span>Skipped · {def?.confirmLabel ?? call.name}</span>
-      </div>
+      <p className="flex items-center gap-2 text-sm text-neutral-400">
+        <X aria-hidden="true" className="h-4 w-4 shrink-0" />
+        Skipped: {label}
+      </p>
     );
   }
 
+  const args = (() => {
+    try {
+      return JSON.parse(call.arguments) as Record<string, unknown>;
+    } catch {
+      return {};
+    }
+  })();
   return (
-    <div className="rounded-lg border border-amber-400/40 bg-amber-400/5 p-2.5">
-      <div className="flex items-center gap-1.5">
-        <Sparkles className="h-3.5 w-3.5 text-amber-300" />
-        <span className="text-[11px] font-semibold uppercase tracking-wide text-amber-200">
-          {def?.confirmLabel ?? call.name}
-        </span>
-      </div>
-      <div className="mt-1.5 max-h-32 overflow-auto text-[10px] leading-relaxed text-neutral-300">
-        {Object.entries(args).map(([k, v]) => (
-          <div key={k}>
-            <span className="text-muted">{k}: </span>
-            {typeof v === "string" ? v : JSON.stringify(v)}
+    <section aria-labelledby={headingId} className="rounded-2xl bg-[#18181a] p-4">
+      <h2 id={headingId} className="text-base font-semibold text-white">
+        {label}?
+      </h2>
+      <dl className="mt-2 divide-y divide-white/10 text-sm">
+        {Object.entries(args).map(([key, value]) => (
+          <div key={key} className="flex justify-between gap-4 py-2">
+            <dt className="shrink-0 text-neutral-400">{fieldLabel(key)}</dt>
+            <dd className="min-w-0 break-words text-right text-neutral-100">
+              {fieldValue(key, value)}
+            </dd>
           </div>
         ))}
-      </div>
-      <div className="mt-2 flex gap-1.5">
-        <button
-          type="button"
-          onClick={() => onConfirm(false)}
-          className="h-7 rounded-md border border-border bg-neutral-900 px-2 text-[10px] font-medium text-muted hover:text-neutral-200"
-        >
-          Skip
-        </button>
+      </dl>
+      <div className="mt-3 flex gap-2">
         <button
           type="button"
           onClick={() => onConfirm(true)}
-          className="h-7 flex-1 rounded-md bg-accent px-2 text-[10px] font-semibold text-neutral-900 hover:brightness-110"
+          className={`${SUBMIT_BUTTON_CLASS} flex-1`}
         >
           Confirm
         </button>
+        <button type="button" onClick={() => onConfirm(false)} className={CARD_BUTTON_CLASS}>
+          Skip
+        </button>
       </div>
-    </div>
+    </section>
   );
 }
 
+/** Only what Nori has a tool for. */
+const HINTS = [
+  "What's on my plate today?",
+  "Sum up my week",
+  "What did I spend on food this week?",
+  "Log 150 for lunch",
+  "Add a todo: book dentist",
+  "Did I log anything yesterday?",
+];
+
 function EmptyHints({ onPick }: { onPick: (text: string) => void }) {
-  const hints = [
-    "What's on my plate today?",
-    "How am I doing against my food budget?",
-    "Log $5 for coffee",
-    "What's my current streak?",
-    "Add a todo: book dentist",
-    "Did I check in yesterday?",
-  ];
   return (
-    <div className="space-y-3">
-      <p className="text-xs text-muted">Try one of these to get started:</p>
-      <div className="flex flex-wrap gap-1.5">
-        {hints.map((h) => (
-          <button
-            key={h}
-            type="button"
-            onClick={() => onPick(h)}
-            className="rounded-full border border-border bg-neutral-900 px-3 py-1.5 text-[11px] text-neutral-200 hover:border-accent/40 hover:text-accent"
-          >
-            {h}
-          </button>
+    <Block labelledBy="nori-start-heading">
+      <h2 id="nori-start-heading" className={BLOCK_STATEMENT_CLASS}>
+        What do you want to know?
+      </h2>
+      <p className="mt-2 text-sm text-[#c1d2da]">
+        Ask about your day, or have something logged. You confirm every change.
+      </p>
+      <ul className="mt-5 flex flex-wrap gap-2">
+        {HINTS.map((hint) => (
+          <li key={hint}>
+            <button type="button" onClick={() => onPick(hint)} className={QUIET_BUTTON_CLASS}>
+              {hint}
+            </button>
+          </li>
         ))}
-      </div>
-    </div>
+      </ul>
+    </Block>
   );
 }
 
