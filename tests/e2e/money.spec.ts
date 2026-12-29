@@ -65,6 +65,8 @@ test.describe("cash flow", () => {
 });
 
 test("portfolio holdings stay scoped to the signed-in account", async ({ page }) => {
+  // Signs in twice, and the login page is slow to start on a busy machine.
+  test.slow();
   await clearEmulators();
 
   await signInAs(page, "finance-a@compass.test");

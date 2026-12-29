@@ -1,21 +1,10 @@
-"use client";
+import clsx from "clsx";
 
-import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
-import { onSnapshot, orderBy, query, where } from "firebase/firestore";
-import { ArrowRight, Wallet } from "lucide-react";
-
-import { useUserData } from "@/lib/data/UserDataProvider";
-import { useActiveDay } from "@/lib/day/ActiveDayProvider";
-import { expensesPath } from "@/lib/db/paths";
-import type { ExpenseDoc } from "@/lib/db/types";
+import OpenLink, { FirstStep } from "@/components/dashboard/OpenLink";
+import Card from "@/components/ui/Card";
+import type { ExpenseDoc, Profile } from "@/lib/db/types";
+import { displayCategory } from "@/lib/money/categories";
 import { isTransfer } from "@/lib/money/transfers";
-import Skeleton from "@/components/ui/Skeleton";
-
-export interface MoneySummaryProps {
-  uid: string;
-  timezone: string;
-}
 
 const DEFAULT_CURRENCY = "PHP";
 
@@ -33,184 +22,86 @@ function formatMoney(minor: number, currency: string): string {
   }
 }
 
-/**
- * Month-to-date money snapshot: income / expense / net + a sparkline of daily
- * net deltas across the month. Tap-through to /money.
- */
-export default function MoneySummary({ uid, timezone }: MoneySummaryProps) {
-  const { profile } = useUserData();
-  const { activeDate: today } = useActiveDay();
-  const [rows, setRows] = useState<ExpenseDoc[] | null>(null);
-
-  const monthStart = useMemo(() => `${today.slice(0, 7)}-01`, [today]);
-
-  useEffect(() => {
-    if (!uid) return;
-    const q = query(
-      expensesPath(uid),
-      where("localDate", ">=", monthStart),
-      orderBy("localDate", "asc"),
-    );
-    const unsub = onSnapshot(
-      q,
-      (snap) => setRows(snap.docs.map((d) => d.data())),
-      () => setRows([]),
-    );
-    return () => unsub();
-  }, [uid, monthStart]);
-
-  const { income, expense, currency, byCat } = useMemo(() => {
-    let inc = 0;
-    let exp = 0;
-    let cur = profile?.currency ?? DEFAULT_CURRENCY;
-    const cats = new Map<string, number>();
-    for (const r of rows ?? []) {
-      if (isTransfer(r)) continue;
-      cur = r.currency || cur;
-      if (r.kind === "income") {
-        inc += r.amountMinor;
-      } else {
-        exp += r.amountMinor;
-        cats.set(r.category, (cats.get(r.category) ?? 0) + r.amountMinor);
-      }
+/** Money in and out this month, and the budget closest to its limit. */
+export default function MoneySummary({
+  expenses,
+  profile,
+}: {
+  /** This month's entries. */
+  expenses: ExpenseDoc[];
+  profile: Profile;
+}) {
+  const entries = expenses.filter((entry) => !isTransfer(entry));
+  let currency = profile.currency ?? DEFAULT_CURRENCY;
+  let income = 0;
+  let spent = 0;
+  const spentByCategory = new Map<string, number>();
+  for (const entry of entries) {
+    currency = entry.currency || currency;
+    if (entry.kind === "income") {
+      income += entry.amountMinor;
+    } else {
+      spent += entry.amountMinor;
+      spentByCategory.set(
+        entry.category,
+        (spentByCategory.get(entry.category) ?? 0) + entry.amountMinor,
+      );
     }
-    return { income: inc, expense: exp, currency: cur, byCat: cats };
-  }, [rows, profile?.currency]);
-
-  const net = income - expense;
-
-  // Budget warning: any category whose spend is >= 80% of its budget.
-  const budgetWarning = useMemo<
-    { category: string; pct: number; tone: "warn" | "over" } | null
-  >(() => {
-    const budgets = profile?.budgets ?? {};
-    let worst: { category: string; pct: number } | null = null;
-    for (const [cat, budget] of Object.entries(budgets)) {
-      if (!budget || budget <= 0) continue;
-      const spent = byCat.get(cat) ?? 0;
-      const pct = (spent / budget) * 100;
-      if (pct >= 80 && (!worst || pct > worst.pct)) {
-        worst = { category: cat, pct };
-      }
-    }
-    if (!worst) return null;
-    return {
-      ...worst,
-      tone: worst.pct > 100 ? "over" : "warn",
-    };
-  }, [profile?.budgets, byCat]);
-
-  const monthLabel = useMemo(() => {
-    try {
-      return new Intl.DateTimeFormat("en-US", {
-        timeZone: timezone || "UTC",
-        month: "short",
-      }).format(new Date(`${today}T12:00:00Z`));
-    } catch {
-      return today.slice(5, 7);
-    }
-  }, [timezone, today]);
-
-  if (rows === null) {
-    return (
-      <section className="rounded-lg border border-border bg-panel p-4">
-        <div className="flex items-baseline justify-between">
-          <div className="flex items-center gap-2">
-            <Wallet aria-hidden className="h-4 w-4 text-accent" />
-            <h2 className="text-sm font-semibold text-neutral-200">
-              Money · {monthLabel}
-            </h2>
-          </div>
-        </div>
-        <div className="mt-3 grid grid-cols-3 gap-2">
-          <Skeleton className="h-12" />
-          <Skeleton className="h-12" />
-          <Skeleton className="h-12" />
-        </div>
-      </section>
-    );
   }
 
-  const empty = rows.every(isTransfer);
+  const [tightest] = Object.entries(profile.budgets ?? {})
+    .flatMap(([category, budget]) =>
+      budget && budget > 0
+        ? [{ category, percent: ((spentByCategory.get(category) ?? 0) / budget) * 100 }]
+        : [],
+    )
+    .filter(({ percent }) => percent >= 80)
+    .sort((a, b) => b.percent - a.percent);
 
   return (
-    <section
-      aria-labelledby="money-summary-heading"
-      className="rounded-lg border border-border bg-panel p-4"
-    >
-      <div className="flex items-baseline justify-between">
-        <div className="flex items-center gap-2">
-          <Wallet aria-hidden className="h-4 w-4 text-accent" />
-          <h2
-            id="money-summary-heading"
-            className="text-sm font-semibold text-neutral-200"
-          >
-            Finances · {monthLabel}
-          </h2>
-        </div>
-        <Link
-          href="/money"
-          className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:text-accent/80"
+    <Card id="finances" title="Finances" action={<OpenLink href="/money" name="finances" />}>
+      {entries.length === 0 ? (
+        <FirstStep href="/money" action="Add an entry">
+          Nothing in or out this month yet.
+        </FirstStep>
+      ) : (
+        <>
+          <p className="text-sm text-neutral-400">This month</p>
+          <dl className="mt-1 divide-y divide-white/10 text-sm tabular-nums">
+            <MoneyRow label="In" value={formatMoney(income, currency)} isIncome={income > 0} />
+            <MoneyRow label="Out" value={formatMoney(spent, currency)} />
+            <MoneyRow label="Net" value={formatMoney(income - spent, currency)} />
+          </dl>
+        </>
+      )}
+      {tightest ? (
+        <p
+          className={clsx(
+            "mt-2 text-sm",
+            tightest.percent > 100 ? "text-rose-300" : "text-amber-200",
+          )}
         >
-          Open <ArrowRight className="h-3 w-3" />
-        </Link>
-      </div>
-
-      <div className="mt-3 grid grid-cols-3 gap-2">
-        <Cell label="In" value={formatMoney(income, currency)} tone="positive" />
-        <Cell label="Out" value={formatMoney(expense, currency)} tone="negative" />
-        <Cell
-          label="Net Flow"
-          value={formatMoney(net, currency)}
-          tone={net >= 0 ? "positive" : "negative"}
-        />
-      </div>
-
-      {budgetWarning ? (
-        <div
-          className={
-            budgetWarning.tone === "over"
-              ? "mt-3 flex items-center gap-2 rounded-md border border-red-500/40 bg-red-500/10 px-2.5 py-1.5 text-[11px] text-red-300"
-              : "mt-3 flex items-center gap-2 rounded-md border border-amber-400/40 bg-amber-400/10 px-2.5 py-1.5 text-[11px] text-amber-200"
-          }
-        >
-          <span className="font-semibold">
-            {budgetWarning.tone === "over" ? "Over budget" : "Near budget"}
-          </span>
-          <span className="capitalize">
-            · {budgetWarning.category} ({Math.round(budgetWarning.pct)}%)
-          </span>
-        </div>
-      ) : null}
-
-      {empty ? (
-        <p className="mt-3 text-[11px] text-muted">
-          Add an expense or income to start tracking.
+          {tightest.percent > 100 ? "Over budget" : "Near budget"}:{" "}
+          {displayCategory(tightest.category)}, {Math.round(tightest.percent)}% used
         </p>
       ) : null}
-    </section>
+    </Card>
   );
 }
 
-function Cell({
+function MoneyRow({
   label,
   value,
-  tone,
+  isIncome = false,
 }: {
   label: string;
   value: string;
-  tone: "positive" | "negative";
+  isIncome?: boolean;
 }) {
-  const color =
-    tone === "positive" ? "text-emerald-300" : "text-red-300";
   return (
-    <div className="rounded-md border border-border bg-neutral-900/60 px-2.5 py-1.5">
-      <div className="text-[10px] font-medium text-muted">
-        {label}
-      </div>
-      <div className={`mt-0.5 text-sm font-semibold tabular-nums ${color}`}>
-        {value}
-      </div>
+    <div className="flex justify-between gap-3 py-2.5">
+      <dt className="text-neutral-100">{label}</dt>
+      <dd className={isIncome ? "text-emerald-300" : "text-neutral-100"}>{value}</dd>
     </div>
   );
 }

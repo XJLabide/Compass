@@ -4,7 +4,7 @@ One page pattern for every page, phone first. Written against commit `bcd7fc9` o
 
 - Designs: [Compass single design pattern](https://claude.ai/artifact/1UZzMNMsDBZdWjS9vV1Mzm) (private). Start on its Phone page.
 - Rules: [DESIGN.md](../DESIGN.md). Step 2 updates it with what the pattern adds.
-- Status: steps 0 to 4 are built. Next is step 5.
+- Status: steps 0 to 5 are built. Next is step 6.
 
 ## What we are fixing
 
@@ -156,6 +156,15 @@ Built, with these additions:
 - "Past days" opens Today, because `/history` only redirects there.
 - On phones the four trends sit two by two.
 - Tests: `recurring-todos` and `auth` use Home.
+
+Built, with these additions:
+
+- Home loads each kind of data once and its cards share it. Before, cards loaded the same todos, projects and daily logs separately. The calculations are in `lib/dashboard/home.ts`.
+- In the morning the block shows the streak up to yesterday. Before, it showed 0 until today was logged.
+- One rule decides whether a day counts as logged: `hasDailyLog`, which Today already uses. The streak and Activity each had their own shorter list, so a day with only wins, struggles, plans or carbs and fat now counts.
+- A todo ticked on Home stays in place and can be undone.
+- With no data, "Set up Compass" links to the first steps and "Appears as you log" says what each chart still needs. The checklist that tracks progress is still part 2.
+- New parts: `LineChart` and `MeterRow`. New tests: `home.spec.ts`.
 
 ### Step 6. Nutrition
 

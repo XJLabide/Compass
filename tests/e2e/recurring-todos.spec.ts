@@ -99,7 +99,7 @@ test.describe("Completing a repeating todo", () => {
 
     await page
       .getByRole("region", { name: "Todos" })
-      .getByRole("button", { name: "Mark as done" })
+      .getByRole("checkbox")
       .click();
 
     await expectOneNextOccurrence(page, uid);

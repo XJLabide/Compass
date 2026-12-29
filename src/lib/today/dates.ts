@@ -23,6 +23,11 @@ export function shortDate(iso: LocalDate): string {
   return format(iso, { weekday: "short", month: "short", day: "numeric" });
 }
 
+/** "Dec 26" */
+export function monthDay(iso: LocalDate): string {
+  return format(iso, { month: "short", day: "numeric" });
+}
+
 /** Whole days from one local date to another; negative when `to` is earlier. */
 export function daysBetween(from: LocalDate, to: LocalDate): number {
   return Math.round((atNoonUtc(to).getTime() - atNoonUtc(from).getTime()) / DAY_MS);

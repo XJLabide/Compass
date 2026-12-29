@@ -147,6 +147,8 @@ Use these instead of drawing a page's own version. All are in `src/components/ui
 | `RowMenu` | Everything else a row can do: edit, move, delete |
 | `Field` | Text fields and notes |
 | `PageDialog` | Dialogs |
+| `MeterRow` | A count with a bar, such as 3 of 5 |
+| `LineChart` | A small line over time, from three points up |
 | `ConfirmDialog` | Asking before something is lost |
 
 ## Known differences

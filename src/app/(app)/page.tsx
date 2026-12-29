@@ -1,191 +1,301 @@
 "use client";
 
-import Link from "next/link";
-import { ArrowRight } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { getDocs } from "firebase/firestore";
 
-import { useUserData } from "@/lib/data/UserDataProvider";
-
-import TodayCard from "@/components/dashboard/TodayCard";
-import GoalBanner from "@/components/dashboard/GoalBanner";
-import ThisWeekCard from "@/components/dashboard/ThisWeekCard";
-import Trends from "@/components/dashboard/Trends";
-import RecentPRsStrip from "@/components/dashboard/RecentPRsStrip";
-import StreakCard from "@/components/dashboard/StreakCard";
-import ActivityHeatmap from "@/components/dashboard/ActivityHeatmap";
-import VolumeByMuscle from "@/components/dashboard/VolumeByMuscle";
-import ConsistencyCard from "@/components/dashboard/ConsistencyCard";
-import TodoSummary from "@/components/dashboard/TodoSummary";
-import ProjectSummary from "@/components/dashboard/ProjectSummary";
+import ActivityCard from "@/components/dashboard/ActivityCard";
 import MoneySummary from "@/components/dashboard/MoneySummary";
+import ProjectSummary from "@/components/dashboard/ProjectSummary";
+import RecentPRs from "@/components/dashboard/RecentPRs";
 import RoutinesSummary from "@/components/dashboard/RoutinesSummary";
-import EmptyState from "@/components/dashboard/EmptyState";
-import Skeleton from "@/components/ui/Skeleton";
-import CompassLoader from "@/components/ui/CompassLoader";
+import SetupCard, { type SetupStep } from "@/components/dashboard/SetupCard";
+import StillToCome, { type Upcoming } from "@/components/dashboard/StillToCome";
+import StreakBlock from "@/components/dashboard/StreakBlock";
+import TodoSummary from "@/components/dashboard/TodoSummary";
+import Trends, { MIN_TREND_POINTS, type Trend } from "@/components/dashboard/Trends";
+import VolumeByMuscle from "@/components/dashboard/VolumeByMuscle";
+import WeekCard from "@/components/dashboard/WeekCard";
+import useHomeData from "@/components/dashboard/useHomeData";
+import { CardSkeleton, InlineError } from "@/components/ui/Card";
+import PageHeader from "@/components/ui/PageHeader";
+import { EXERCISE_MASTER } from "@/lib/data/exerciseMaster";
+import { useUserData } from "@/lib/data/UserDataProvider";
+import {
+  buildActivityWeeks,
+  buildMuscleVolumes,
+  buildStreak,
+} from "@/lib/dashboard/home";
+import {
+  buildBodyweightSeries,
+  buildDailyAvgSeries,
+  buildWeeklyVolumeSeries,
+  getTrendsWindow,
+} from "@/lib/dashboard/trends";
+import { useActiveDay } from "@/lib/day/ActiveDayProvider";
+import { hasDailyLog } from "@/lib/day/dailyLog";
+import { exercisesPath } from "@/lib/db/paths";
+import type { DailyDoc, Exercise, Profile, SessionDoc, UnitSystem } from "@/lib/db/types";
+import { resolveTimeBlocks } from "@/lib/routines/helpers";
+import { kgToDisplay, weightUnitLabel } from "@/lib/workout/units";
 
-/**
- * `/` — dashboard home.
- *
- * Layout strategy:
- *   - Top section "Today" — quick actions for the day (Today + Goal side-by-side on lg+)
- *   - "Daily" section — Todos and Money (always relevant)
- *   - "Routines" section — Streak + Consistency rings
- *   - "Fitness" section — This week, activity heatmap, trends, volume by muscle
- *   - "PRs" — Recent PRs strip at the bottom
- *
- * Visual rhythm: subtle dividers between sections via section header + small
- * top margin. Cards share the same surface treatment so the dividers do the
- * grouping work.
- */
+/** `/`: how things are going, across every part of Compass. */
 export default function HomePage() {
-  const { uid, profile, profileLoaded, effectiveProfile, error } = useUserData();
-
+  const { uid, effectiveProfile, error } = useUserData();
   if (!uid) return null;
-
-  if (!profileLoaded || !effectiveProfile) {
-    return (
-      <section className="space-y-4">
-        <header>
-          <h1 className="text-2xl font-semibold text-neutral-100">Home</h1>
-        </header>
-        <CompassLoader mode="card" size="lg" label="Loading Executive Dashboard..." />
-      </section>
-    );
-  }
-
-  const tz = effectiveProfile.timezone;
-  const units = effectiveProfile.unitSystem;
-  const profileMissing = !profile;
-
   return (
-    <section className="space-y-7">
-      <header className="flex flex-col gap-3 pb-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-neutral-100">
-            Home
-          </h1>
-          <p className="mt-1 text-sm text-muted">
-            Today, routines, fitness, and finances in one scan.
-          </p>
-        </div>
-        {effectiveProfile.displayName ? (
-          <span className="text-sm text-muted">
-            Hi, {effectiveProfile.displayName}
-          </span>
-        ) : null}
-      </header>
-
-      {error ? (
-        <div
-          role="alert"
-          aria-live="polite"
-          className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-300"
-        >
-          {error}
-        </div>
-      ) : null}
-
-      {profileMissing ? (
-        <EmptyState
-          title="Finish setup"
-          description="Set your weekly gain target and units to unlock real trends."
-          ctaLabel="Open settings"
-          href="/settings"
-        />
-      ) : null}
-
-      {/* TODAY ---------------------------------------------------------- */}
-      <DashboardSection title="Today">
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(320px,0.85fr)] lg:items-stretch">
-          <TodayCard uid={uid} timezone={tz} />
-          <GoalBanner
-            uid={uid}
-            timezone={tz}
-            weeklyGainLb={effectiveProfile.weeklyGainLb}
-            unitSystem={units}
-          />
-        </div>
-      </DashboardSection>
-
-      {/* DAILY (todos + projects + routines + money) --------------------- */}
-      <DashboardSection title="Daily">
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-          <TodoSummary uid={uid} />
-          <ProjectSummary uid={uid} />
-          <RoutinesSummary uid={uid} timezone={tz} />
-          <MoneySummary uid={uid} timezone={tz} />
-        </div>
-      </DashboardSection>
-
-      {/* ROUTINES ------------------------------------------------------- */}
-      <DashboardSection title="Routines">
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <StreakCard uid={uid} timezone={tz} />
-          <ConsistencyCard
-            uid={uid}
-            timezone={tz}
-            proteinTargetG={effectiveProfile.proteinTargetG}
-          />
-        </div>
-      </DashboardSection>
-
-      {/* FITNESS -------------------------------------------------------- */}
-      <DashboardSection
-        title="Fitness"
-        actionHref="/fitness"
-        actionLabel="Open fitness"
-      >
-        <div className="grid gap-4 xl:grid-cols-12">
-          <div className="xl:col-span-5">
-            <ThisWeekCard uid={uid} timezone={tz} unitSystem={units} />
-          </div>
-          <div className="xl:col-span-7">
-            <Trends uid={uid} timezone={tz} unitSystem={units} />
-          </div>
-          <div className="xl:col-span-5">
-            <ActivityHeatmap uid={uid} timezone={tz} />
-          </div>
-          <div className="xl:col-span-7">
-            <VolumeByMuscle uid={uid} unitSystem={units} />
-          </div>
-        </div>
-      </DashboardSection>
-
-      {/* PRs ------------------------------------------------------------ */}
-      <DashboardSection title="Recent PRs">
-        <RecentPRsStrip uid={uid} unitSystem={units} />
-      </DashboardSection>
+    <section className="space-y-6">
+      <PageHeader
+        title="Home"
+        note={
+          effectiveProfile?.displayName ? (
+            <p className="break-words text-sm text-neutral-400">
+              Hi, {effectiveProfile.displayName}
+            </p>
+          ) : null
+        }
+      />
+      <InlineError>{error}</InlineError>
+      {effectiveProfile ? (
+        <HomeCards uid={uid} profile={effectiveProfile} />
+      ) : (
+        <CardSkeleton />
+      )}
     </section>
   );
 }
 
-function DashboardSection({
-  title,
-  actionHref,
-  actionLabel,
-  children,
-}: {
-  title: string;
-  actionHref?: string;
-  actionLabel?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <section className="space-y-3.5">
-      <div className="flex min-h-8 items-center justify-between gap-3">
-        <h2 className="text-sm font-semibold text-neutral-200">
-          {title}
-        </h2>
-        {actionHref && actionLabel ? (
-          <Link
-            href={actionHref}
-            className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:text-accent/80"
-          >
-            {actionLabel}
-            <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
-          </Link>
-        ) : null}
-      </div>
-      <div className="space-y-4">{children}</div>
-    </section>
+function HomeCards({ uid, profile }: { uid: string; profile: Profile }) {
+  const { program, programLoaded, profile: savedProfile } = useUserData();
+  const { activeDate, actualDate: today, timezone } = useActiveDay();
+  const { daily, sessions, todos, projects, routines, expenses, prs, failed } = useHomeData({
+    uid,
+    today,
+    activeDate,
+  });
+  const exercises = useExercises(uid);
+
+  const { unitSystem } = profile;
+  const streak = useMemo(() => (daily ? buildStreak(daily, today) : null), [daily, today]);
+  const activity = useMemo(
+    () => (daily && sessions ? buildActivityWeeks(daily, sessions, today) : null),
+    [daily, sessions, today],
   );
+  const volumes = useMemo(
+    () => (sessions && exercises ? buildMuscleVolumes(sessions, exercises, today) : null),
+    [sessions, exercises, today],
+  );
+  const trends = useMemo(
+    () => (daily && sessions ? buildTrends(daily, sessions, unitSystem, timezone) : null),
+    // `today` moves the eight weeks on at midnight.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [daily, sessions, unitSystem, timezone, today],
+  );
+
+  const hasLogs = daily?.some(hasDailyLog) ?? false;
+  const hasWorkouts = sessions?.some(({ status }) => status !== "discarded") ?? false;
+  const hasVolume = volumes !== null && [...volumes.values()].some((volume) => volume > 0);
+
+  const setupSteps: SetupStep[] = [
+    ...(savedProfile
+      ? []
+      : [{ label: "Finish your profile", detail: "Units, timezone and weekly goal", href: "/settings" }]),
+    { label: "Log today's weight", detail: "Starts your bodyweight trend", href: "/check-in" },
+    ...(profile.calorieTargetKcal || profile.proteinTargetG
+      ? []
+      : [{ label: "Set food targets", detail: "Calories and protein", href: "/settings#targets" }]),
+    ...(program || !programLoaded
+      ? []
+      : [{ label: "Pick a training program", detail: "Or start a workout without one", href: "/workout" }]),
+    ...(Object.keys(profile.budgets ?? {}).length > 0
+      ? []
+      : [{ label: "Set a budget", detail: "Shows what you have left", href: "/money" }]),
+  ];
+
+  const upcoming: Upcoming[] = [
+    ...(trends ?? [])
+      .filter(({ points }) => points.length < MIN_TREND_POINTS)
+      .map(({ id, title, points }) => ({
+        label: `${title} trend`,
+        have: points.length,
+        need: MIN_TREND_POINTS,
+        unit: TREND_UNITS[id],
+      })),
+    ...(volumes && !hasVolume
+      ? [{ label: "Volume by muscle", have: 0, need: 1, unit: "workout" }]
+      : []),
+    ...(prs?.length === 0 ? [{ label: "Recent PRs", have: 0, need: 1, unit: "record" }] : []),
+  ];
+
+  return (
+    <>
+      {failed.size > 0 ? (
+        <InlineError>Some of Home couldn&apos;t load. Reload the page to try again.</InlineError>
+      ) : null}
+
+      <div className="space-y-3">
+        <div className="grid gap-3 xl:grid-cols-2">
+          {streak ? (
+            <StreakBlock
+              streak={streak}
+              isDayLogged={hasDailyLog(daily?.find(({ localDate }) => localDate === activeDate))}
+            />
+          ) : (
+            <Waiting stopped={failed.has("daily")} />
+          )}
+          {daily && sessions ? (
+            hasLogs || hasWorkouts ? (
+              <WeekCard
+                daily={daily}
+                sessions={sessions}
+                program={program}
+                programLoaded={programLoaded}
+                profile={profile}
+                today={today}
+                activeDate={activeDate}
+                timezone={timezone}
+              />
+            ) : (
+              <SetupCard steps={setupSteps} />
+            )
+          ) : (
+            <Waiting stopped={failed.has("daily") || failed.has("sessions")} />
+          )}
+        </div>
+
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+          {todos ? (
+            <TodoSummary
+              uid={uid}
+              today={activeDate}
+              todos={todos}
+              projects={projects}
+              projectsFailed={failed.has("projects")}
+            />
+          ) : (
+            <Waiting stopped={failed.has("todos")} />
+          )}
+          {projects && todos ? (
+            <ProjectSummary projects={projects} todos={todos} />
+          ) : (
+            <Waiting stopped={failed.has("projects") || failed.has("todos")} />
+          )}
+          {routines ? (
+            <RoutinesSummary
+              routines={routines}
+              timeBlocks={resolveTimeBlocks(profile)}
+              today={activeDate}
+            />
+          ) : (
+            <Waiting stopped={failed.has("routines")} />
+          )}
+          {expenses ? (
+            <MoneySummary expenses={expenses} profile={profile} />
+          ) : (
+            <Waiting stopped={failed.has("expenses")} />
+          )}
+        </div>
+      </div>
+
+      <Trends
+        trends={(trends ?? []).filter(({ points }) => points.length >= MIN_TREND_POINTS)}
+      />
+
+      {/* The cards share each row evenly, however many there are. */}
+      <div className="flex flex-wrap gap-3 [&>*]:min-w-0 [&>*]:flex-[1_1_100%] md:[&>*]:flex-[1_1_18rem]">
+        {activity && (hasLogs || hasWorkouts) ? <ActivityCard weeks={activity} /> : null}
+        {volumes && hasVolume ? (
+          <VolumeByMuscle volumes={volumes} unitSystem={unitSystem} />
+        ) : null}
+        {prs && prs.length > 0 ? <RecentPRs prs={prs} unitSystem={unitSystem} /> : null}
+        <StillToCome items={upcoming} />
+      </div>
+    </>
+  );
+}
+
+/** Holds a card's place while it loads. A card that failed leaves no gap. */
+function Waiting({ stopped }: { stopped: boolean }) {
+  return stopped ? null : <CardSkeleton />;
+}
+
+const TREND_UNITS: Record<string, string> = {
+  bodyweight: "weigh-ins",
+  volume: "weeks",
+  protein: "days",
+  sleep: "nights",
+};
+
+function buildTrends(
+  daily: readonly DailyDoc[],
+  sessions: readonly SessionDoc[],
+  unitSystem: UnitSystem,
+  timezone: string,
+): Trend[] {
+  const window = getTrendsWindow(new Date(), timezone);
+  const weightUnit = weightUnitLabel(unitSystem);
+  const inDisplayUnit = (points: Trend["points"]) =>
+    points.map((point) => ({ ...point, value: kgToDisplay(point.value, unitSystem) }));
+  return [
+    {
+      id: "bodyweight",
+      title: "Bodyweight",
+      unit: weightUnit,
+      digits: 1,
+      summary: "change",
+      points: inDisplayUnit(buildBodyweightSeries(daily, window)),
+    },
+    {
+      id: "volume",
+      title: "Volume",
+      unit: weightUnit,
+      digits: 0,
+      summary: "weekly average",
+      points: inDisplayUnit(buildWeeklyVolumeSeries(sessions, window)),
+    },
+    {
+      id: "protein",
+      title: "Protein",
+      unit: "g",
+      digits: 0,
+      summary: "average",
+      points: buildDailyAvgSeries(daily, "proteinG", window),
+    },
+    {
+      id: "sleep",
+      title: "Sleep",
+      unit: "h",
+      digits: 1,
+      summary: "average",
+      points: buildDailyAvgSeries(daily, "sleepHours", window),
+    },
+  ];
+}
+
+/**
+ * The built-in exercises, with the user's own and edited ones on top. Loaded
+ * once: only their muscle groups matter here.
+ */
+function useExercises(uid: string) {
+  const [exercises, setExercises] = useState<ReadonlyMap<
+    string,
+    Pick<Exercise, "primaryMuscle">
+  > | null>(null);
+  useEffect(() => {
+    let isCurrent = true;
+    const builtIn = EXERCISE_MASTER.map(
+      ({ id, primaryMuscle }) =>
+        [id, { primaryMuscle: primaryMuscle as Exercise["primaryMuscle"] }] as const,
+    );
+    getDocs(exercisesPath(uid))
+      .then((snap) => snap.docs.map((doc) => [doc.id, doc.data()] as const))
+      // Without the user's own, the built-in ones still cover most sets.
+      .catch(() => [])
+      .then((own) => {
+        if (isCurrent) setExercises(new Map([...builtIn, ...own]));
+      });
+    return () => {
+      isCurrent = false;
+    };
+  }, [uid]);
+  return exercises;
 }

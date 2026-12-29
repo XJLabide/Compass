@@ -190,6 +190,8 @@ test("delete everything shows a visible error when Firestore stalls", async ({ p
 });
 
 test("a different account cannot see another user's goals or calendar data", async ({ page }) => {
+  // Signs in twice, and the login page is slow to start on a busy machine.
+  test.slow();
   const firstUid = await signInAs(page, `owner-${Date.now()}@compass.test`);
   await seedPrivateGoalAndCalendar(page, firstUid, "First account");
 

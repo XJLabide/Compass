@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { clearEmulators, seedUserDocument, signIn } from "./fixtures/auth";
+import { seedBusyHome } from "./fixtures/home";
 
 /**
  * The phone rules every restyled page must meet. See
@@ -12,7 +13,7 @@ type Rule = "sideways" | "cut off" | "small controls" | "zooming fields" | "tiny
 
 const PAGES: { path: string; known: Rule[] }[] = [
   { path: "/today", known: [] },
-  { path: "/", known: ["small controls", "tiny text"] },
+  { path: "/", known: [] },
   { path: "/nutrition", known: ["small controls", "zooming fields"] },
   { path: "/nutrition/history", known: ["small controls", "zooming fields"] },
   { path: "/fitness", known: ["small controls", "tiny text", "zooming fields"] },
@@ -90,6 +91,15 @@ async function brokenOnPhones(page: Page, within?: string): Promise<Rule[]> {
   const found = new Set<Rule>();
   for (const width of [390, 360, 320]) {
     await page.setViewportSize({ width, height: 740 });
+    // A dialog is slightly smaller than its final size while it opens.
+    await page.evaluate(() =>
+      Promise.allSettled(
+        document
+          .getAnimations()
+          .filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
+          .map((animation) => animation.finished),
+      ),
+    );
     for (const rule of await brokenRules(page, within)) found.add(rule);
   }
   return [...found].sort();
@@ -130,6 +140,19 @@ test.describe("phone layout", () => {
       expect(await brokenOnPhones(page)).toEqual([...known].sort());
     });
   }
+
+  test("Home with a lot to show", async ({ page }) => {
+    await seedBusyHome(uid);
+    await seedUserDocument(uid, "projects/report", {
+      name: LONG_NAME,
+      createdAt: new Date(),
+      columns: [],
+    });
+    await page.goto("/");
+    await expect(page.getByRole("region", { name: "Recent PRs" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Trends" })).toBeVisible();
+    expect(await brokenOnPhones(page)).toEqual([]);
+  });
 
   test("a chat with Nori and its list of chats", async ({ page }) => {
     const messages = [
