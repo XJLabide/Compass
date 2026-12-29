@@ -119,7 +119,8 @@ test("signed-in user can complete onboarding", async ({ page }) => {
 
   await page.goto("/money");
   await expect(page.getByRole("heading", { name: "Finances" })).toBeVisible();
-  await expect(page.getByText("€0.00").first()).toBeVisible();
+  await expect(page.getByLabel(/^Amount/)).toBeVisible();
+  await expect(page.getByText("EUR", { exact: true })).toBeVisible();
   await expect
     .poll(async () => {
       const savedProfile = await readFirestoreFields(page, profilePath);
@@ -137,7 +138,7 @@ test("signed-in user can complete onboarding", async ({ page }) => {
     .toBe("USD");
 
   await page.goto("/money");
-  await expect(page.getByText("$0.00").first()).toBeVisible();
+  await expect(page.getByText("USD", { exact: true })).toBeVisible();
 });
 
 test("onboarding finished offline is kept and saved after reconnecting", async ({ page, context }) => {

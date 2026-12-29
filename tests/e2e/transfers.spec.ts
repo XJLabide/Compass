@@ -83,6 +83,14 @@ async function readEntry(page: Page, uid: string, kind: string) {
   return body.documents?.find(({ fields }) => fields.kind?.stringValue === kind)?.fields ?? null;
 }
 
+/** Opens the menu of the withdrawal in the list and picks an action. */
+async function chooseFromMenu(page: Page, action: "Edit" | "Delete") {
+  await page.getByRole("button", { name: "More for Cash withdrawal" }).click();
+  await page.getByRole("menuitem", { name: action }).click();
+  // Editing starts once the menu has closed.
+  if (action === "Edit") await expect(page.getByText(/^Edit (entry|transaction)$/)).toBeVisible();
+}
+
 async function withdraw(page: Page, amount: string) {
   await page.getByRole("button", { name: "Transfer", exact: true }).click();
   await expect(page.getByLabel("From", { exact: true })).toHaveValue("bpi");
@@ -133,7 +141,7 @@ test.describe("transfers", () => {
     await withdraw(page, "40");
     await expectBalances(page, uid, 46000, 6000);
 
-    await page.getByRole("button", { name: "Edit Cash withdrawal transaction" }).click();
+    await chooseFromMenu(page, "Edit");
     await page.locator("#cashflow-amount").fill("100");
     // The preview reverses the saved $40 before applying the new amount.
     const preview = page.locator('dl[aria-label="Account balances"]');
@@ -149,7 +157,7 @@ test.describe("transfers", () => {
     await withdraw(page, "40");
     await expectBalances(page, uid, 46000, 6000);
 
-    await page.getByRole("button", { name: "Delete Cash withdrawal transaction" }).click();
+    await chooseFromMenu(page, "Delete");
     // Undo is offered for a few seconds, so use it before reading balances slowly.
     await expect(page.getByText("Cash withdrawal deleted: BPI to Cash Wallet.")).toBeVisible();
     expect(await readBalances(page, uid)).toEqual({ bpi: 50000, cash: 2000 });
@@ -163,7 +171,7 @@ test.describe("transfers", () => {
     await withdraw(page, "40");
     await expectBalances(page, uid, 46000, 6000);
 
-    await page.getByRole("button", { name: "Delete Cash withdrawal transaction" }).click();
+    await chooseFromMenu(page, "Delete");
     await expect(page.getByText("Cash withdrawal deleted: BPI to Cash Wallet.")).toBeVisible();
     // Both clicks land in one task, before React can remove the button.
     await page.getByRole("button", { name: "Undo", exact: true }).evaluate((button) => {
@@ -179,7 +187,7 @@ test.describe("transfers", () => {
   });
 
   test("Transfer in from an account card prefills the form", async ({ page }) => {
-    await page.getByRole("button", { name: "Accounts", exact: true }).click();
+    await page.getByRole("tab", { name: "Accounts" }).click();
     await page.getByRole("button", { name: "Transfer in to BPI" }).click();
 
     await expect(page.getByLabel("To", { exact: true })).toHaveValue("bpi");
@@ -192,7 +200,7 @@ test.describe("transfers", () => {
     await withdraw(page, "40");
     await expectBalances(page, uid, 46000, 6000);
 
-    await page.getByRole("button", { name: "Edit Cash withdrawal transaction" }).click();
+    await chooseFromMenu(page, "Edit");
     await page.getByRole("button", { name: "Expense", exact: true }).click();
     await expect(page.locator("#cashflow-account")).toHaveValue("bpi");
     await page.getByRole("button", { name: "Update", exact: true }).click();
@@ -212,5 +220,39 @@ test.describe("transfers", () => {
     await expect(page.getByText("BPI to Cash Wallet")).toBeVisible();
     await expect(page.getByText("Showing 1–1 of 1 transaction")).toBeVisible();
     await expect(page.getByText("Seeded lunch")).not.toBeVisible();
+  });
+
+  test("editing from Transactions corrects both balances", async ({ page }) => {
+    await withdraw(page, "40");
+    await expectBalances(page, uid, 46000, 6000);
+
+    await page.goto("/money/transactions");
+    await chooseFromMenu(page, "Edit");
+    const dialog = page.getByRole("dialog", { name: "Edit transaction" });
+    await dialog.getByLabel("Amount").fill("100");
+    const preview = dialog.locator('dl[aria-label="Account balances"]');
+    await expect(preview).toContainText("$400.00");
+    await expect(preview).toContainText("$120.00");
+    await dialog.getByRole("button", { name: "Save changes" }).click();
+    await expect(dialog).toBeHidden();
+    await expectBalances(page, uid, 40000, 12000);
+
+    await chooseFromMenu(page, "Edit");
+    await dialog.getByRole("button", { name: "Expense", exact: true }).click();
+    await expect(dialog.getByLabel("Paid from")).toHaveValue("bpi");
+    await dialog.getByRole("button", { name: "Save changes" }).click();
+    await expect(dialog).toBeHidden();
+    await expectBalances(page, uid, 40000, 2000);
+  });
+
+  test("deleting from Transactions can be undone", async ({ page }) => {
+    await withdraw(page, "40");
+    await page.goto("/money/transactions");
+    await chooseFromMenu(page, "Delete");
+    await expect(page.getByText("Cash withdrawal deleted: BPI to Cash Wallet.")).toBeVisible();
+    await expectBalances(page, uid, 50000, 2000);
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(page.getByText("Cash withdrawal restored: BPI to Cash Wallet.")).toBeVisible();
+    await expectBalances(page, uid, 46000, 6000);
   });
 });

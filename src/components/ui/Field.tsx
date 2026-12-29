@@ -41,6 +41,31 @@ export function TextField({
   );
 }
 
+/** A labelled list of choices. Pass the `option` elements as children. */
+export function SelectField({
+  id,
+  label,
+  className,
+  ...select
+}: { id: string; label: string } & ComponentPropsWithoutRef<"select">) {
+  return (
+    <div className="min-w-0">
+      <label htmlFor={id} className={FIELD_LABEL_CLASS}>
+        {label}
+      </label>
+      <select
+        id={id}
+        className={clsx(
+          FIELD_CLASS,
+          "mt-2 h-11 disabled:cursor-not-allowed disabled:opacity-60",
+          className,
+        )}
+        {...select}
+      />
+    </div>
+  );
+}
+
 export function TextAreaField({
   id,
   label,

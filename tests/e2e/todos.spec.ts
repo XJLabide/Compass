@@ -71,7 +71,7 @@ test("without a day in progress, saved spending and earlier days stay open", asy
 
   await page.goto("/money");
   await expect(notice).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Recent Transactions" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Recent transactions" })).toBeVisible();
 
   await page.goto("/nutrition");
   await expect(notice).toBeVisible();

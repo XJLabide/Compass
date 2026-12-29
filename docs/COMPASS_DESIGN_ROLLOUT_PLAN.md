@@ -4,7 +4,7 @@ One page pattern for every page, phone first. Written against commit `bcd7fc9` o
 
 - Designs: [Compass single design pattern](https://claude.ai/artifact/1UZzMNMsDBZdWjS9vV1Mzm) (private). Start on its Phone page.
 - Rules: [DESIGN.md](../DESIGN.md). Step 2 updates it with what the pattern adds.
-- Status: steps 0 to 7 are built. Next is step 8.
+- Status: steps 0 to 7 and the first half of step 8 are built. Next is the second half of step 8.
 
 ## What we are fixing
 
@@ -185,6 +185,8 @@ Built. An unfinished workout takes over the block, and the next one moves to a c
 - Tests: `fitness-activity-logging`.
 
 ### Step 8. Finances
+
+First half built: the page frame, Spending, Transactions, upcoming fees and Start fresh. Calculations and saving are unchanged. Still to do: Insights, Budget, Accounts, Investments and Net worth.
 
 - Files: `money/page.tsx`, `money/transactions/page.tsx`, and the tabs and dialogs in `components/money/`.
 - Do this only after step 0 has repaired the Finances and transfer tests.

@@ -146,7 +146,8 @@ Use these instead of drawing a page's own version. All are in `src/components/ui
 | `CheckRow` | A row that is ticked off |
 | `Choice` | A pill that sets a value |
 | `RowMenu` | Everything else a row can do: edit, move, delete |
-| `Field` | Text fields and notes |
+| `Field` | Text fields, lists to choose from, and notes |
+| `ChoiceGroup` | A labelled row of `Choice` pills |
 | `PageDialog` | Dialogs |
 | `MeterRow` | A count with a bar, such as 3 of 5 |
 | `LineChart` | A small line over time, from three points up |

@@ -3,13 +3,13 @@
 import { useEffect, useState, type FormEvent } from "react";
 
 import { InlineError } from "@/components/ui/Card";
+import ChoiceGroup from "@/components/ui/ChoiceGroup";
 import { TextAreaField, TextField } from "@/components/ui/Field";
 import PageDialog, { PageDialogBody, PageDialogFooter } from "@/components/ui/PageDialog";
 import { useAuth } from "@/lib/auth/useAuth";
 import { useActiveDay } from "@/lib/day/ActiveDayProvider";
 import type { MatchOutcome } from "@/lib/db/types";
 import { SUBMIT_BUTTON_CLASS } from "@/lib/ui/heroStyles";
-import ChoiceGroup from "./ChoiceGroup";
 import { logActivity, optionalNumber, optionalText } from "./logActivity";
 
 export const SPORTS = [

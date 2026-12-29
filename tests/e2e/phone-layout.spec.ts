@@ -2,6 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { clearEmulators, seedUserDocument, signIn } from "./fixtures/auth";
 import { seedActivity, seedProgram } from "./fixtures/fitness";
 import { daysAgo, seedBusyHome } from "./fixtures/home";
+import { seedMoney } from "./fixtures/money";
 
 /**
  * The phone rules every restyled page must meet. See
@@ -26,8 +27,8 @@ const PAGES: { path: string; known: Rule[] }[] = [
   { path: "/goals", known: ["small controls"] },
   { path: "/todos", known: [] },
   { path: "/todos?tab=routines", known: [] },
-  { path: "/money", known: ["small controls", "tiny text", "zooming fields"] },
-  { path: "/money/transactions", known: ["small controls", "zooming fields"] },
+  { path: "/money", known: [] },
+  { path: "/money/transactions", known: [] },
   { path: "/nori", known: [] },
   { path: "/settings", known: ["cut off", "small controls", "tiny text", "zooming fields"] },
   { path: "/check-in", known: [] },
@@ -241,6 +242,39 @@ test.describe("phone layout", () => {
     await page.getByRole("button", { name: `Swap ${LONG_NAME}` }).click();
     await page.getByRole("button", { name: "Create custom exercise" }).click();
     await expectDialogToFit("Swap exercise");
+  });
+
+  test("Spending and Transactions, with their dialogs", async ({ page }) => {
+    await seedMoney(uid, LONG_NAME);
+    const expectDialogToFit = async (name: string) => {
+      await expect(page.getByRole("dialog", { name })).toBeVisible();
+      expect(await brokenOnPhones(page, "[role=dialog]")).toEqual([]);
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog", { name })).toBeHidden();
+    };
+
+    await page.goto("/money");
+    await expect(page.getByRole("region", { name: "Left to spend" })).toBeVisible();
+    await expect(page.getByRole("button", { name: `More for ${LONG_NAME}` })).toHaveCount(2);
+    expect(await brokenOnPhones(page)).toEqual([]);
+    await page.getByRole("button", { name: "Transfer", exact: true }).click();
+    await expect(page.getByLabel("From", { exact: true })).toBeVisible();
+    expect(await brokenOnPhones(page)).toEqual([]);
+
+    await page.getByRole("button", { name: "Start fresh" }).click();
+    await page.getByRole("checkbox").check();
+    await expect(page.getByRole("dialog").getByLabel(LONG_NAME)).toBeVisible();
+    await expectDialogToFit("Start fresh");
+    await page.getByRole("button", { name: "Add fee" }).click();
+    await expectDialogToFit("Add fee");
+
+    await page.goto("/money/transactions?dateScope=custom");
+    await page.getByRole("button", { name: "More filters" }).click();
+    await expect(page.getByRole("button", { name: `More for ${LONG_NAME}` })).toBeVisible();
+    expect(await brokenOnPhones(page)).toEqual([]);
+    await page.getByRole("button", { name: `More for ${LONG_NAME}` }).click();
+    await page.getByRole("menuitem", { name: "Edit" }).click();
+    await expectDialogToFit("Edit transaction");
   });
 
   test("a chat with Nori and its list of chats", async ({ page }) => {

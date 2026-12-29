@@ -10,7 +10,7 @@ import {
   serverTimestamp,
   updateDoc,
 } from "firebase/firestore";
-import { CalendarClock, Pencil, Plus, Power, Trash2, X } from "lucide-react";
+import { Pause, Pencil, Play, Trash2 } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -28,33 +28,29 @@ import type {
   RecurringFeeCadence,
   RecurringFeeDoc,
 } from "@/lib/db/types";
+import { InlineError } from "@/components/ui/Card";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import { SelectField, TextField } from "@/components/ui/Field";
+import PageDialog, { PageDialogBody, PageDialogFooter } from "@/components/ui/PageDialog";
+import RowMenu from "@/components/ui/RowMenu";
 import {
   displayCategory,
   listExpenseCategories,
 } from "@/lib/money/categories";
+import { formatMinorMoney } from "@/lib/money/currency";
+import { lateLabel, monthDay } from "@/lib/today/dates";
+import { CARD_BUTTON_CLASS, SUBMIT_BUTTON_CLASS } from "@/lib/ui/heroStyles";
 
 type RecurringRow = { id: string; data: RecurringFeeDoc };
-
-export interface RecurringSummary {
-  monthlyCommitted: number;
-  activeCount: number;
-  dueSoonCount: number;
-}
 
 interface Props {
   uid: string;
   profile: Profile | null;
   currency: string;
   today: string;
-  variant?: "manage" | "overview";
+  hideAmounts?: boolean;
+  /** Off where the section already sits inside a card, as in Settings. */
   framed?: boolean;
-  onSummaryChange?: (summary: RecurringSummary) => void;
-}
-
-import { formatMinorMoney } from "@/lib/money/currency";
-
-function formatMoney(minor: number, currency: string): string {
-  return formatMinorMoney(minor, currency || "PHP");
 }
 
 function daysUntil(fromIso: string, toIso: string): number {
@@ -105,10 +101,11 @@ export default function RecurringFeesSection({
   profile,
   currency,
   today,
-  variant = "manage",
+  hideAmounts = false,
   framed = true,
-  onSummaryChange,
 }: Props) {
+  const money = (minor: number, code: string) =>
+    formatMinorMoney(minor, code || "PHP", hideAmounts);
   const [rows, setRows] = useState<RecurringRow[] | null>(null);
   const [name, setName] = useState("");
   const [amount, setAmount] = useState("");
@@ -122,7 +119,7 @@ export default function RecurringFeesSection({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const canManage = variant === "manage";
+  const [deleting, setDeleting] = useState<RecurringRow | null>(null);
 
   const categoryOptions = useMemo(
     () => listExpenseCategories(profile),
@@ -147,7 +144,7 @@ export default function RecurringFeesSection({
     return () => unsub();
   }, [uid]);
 
-  const summary = useMemo<RecurringSummary>(() => {
+  const summary = useMemo(() => {
     let monthlyCommitted = 0;
     let activeCount = 0;
     let dueSoonCount = 0;
@@ -163,10 +160,6 @@ export default function RecurringFeesSection({
     }
     return { monthlyCommitted, activeCount, dueSoonCount };
   }, [rows, today]);
-
-  useEffect(() => {
-    onSummaryChange?.(summary);
-  }, [onSummaryChange, summary]);
 
   const activeRows = useMemo(
     () =>
@@ -206,7 +199,6 @@ export default function RecurringFeesSection({
     setBillingDay(String(row.data.billingDay ?? 1));
     setError(null);
     setFormOpen(true);
-    window.requestAnimationFrame(() => document.getElementById("recurring-fee-form")?.scrollIntoView({ behavior: "smooth", block: "start" }));
   }, [today]);
 
   const handleSubmit = useCallback(
@@ -296,287 +288,247 @@ export default function RecurringFeesSection({
     [uid],
   );
 
-  const shellClass = framed
-    ? "rounded-xl border border-border bg-neutral-900/40 p-4"
-    : "space-y-0";
+  const summaryText = [
+    `${summary.activeCount} active`,
+    summary.monthlyCommitted > 0 ? `${money(summary.monthlyCommitted, currency)} a month` : null,
+    summary.dueSoonCount > 0 ? `${summary.dueSoonCount} due soon` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
-    <section className={shellClass}>
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h2 className="text-sm font-semibold text-neutral-100">
-            Upcoming Fees
-          </h2>
-          <p className="mt-0.5 text-xs text-muted">
-            {summary.activeCount} active · {formatMoney(summary.monthlyCommitted, currency)} recurring monthly
-          </p>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          {summary.dueSoonCount > 0 ? (
-            <span className="shrink-0 rounded-md border border-amber-400/30 bg-amber-400/10 px-2 py-1 text-[11px] font-medium text-amber-300">
-              {summary.dueSoonCount} due soon
-            </span>
-          ) : null}
-          {canManage ? (
-            <button
-              type="button"
-              onClick={() => formOpen ? resetForm() : setFormOpen(true)}
-              aria-expanded={formOpen}
-              aria-controls="recurring-fee-form"
-              className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-md border border-border px-3 text-xs font-semibold text-neutral-200 transition-colors hover:border-neutral-600 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-            >
-              {formOpen ? (
-                <X aria-hidden="true" className="h-4 w-4" />
-              ) : (
-                <Plus aria-hidden="true" className="h-4 w-4" />
-              )}
-              {formOpen ? "Close form" : "Add fee"}
-            </button>
-          ) : null}
-        </div>
+    <section
+      aria-labelledby="fees-heading"
+      className={framed ? "min-w-0 rounded-2xl bg-[#18181a] p-4 sm:p-6" : undefined}
+    >
+      <div className="flex min-h-11 items-center justify-between gap-3">
+        <h2 id="fees-heading" className="text-base font-semibold text-white">
+          Upcoming fees
+        </h2>
+        <button type="button" onClick={() => setFormOpen(true)} className={CARD_BUTTON_CLASS}>
+          Add fee
+        </button>
       </div>
 
-      {canManage ? (
+      {formOpen ? null : <InlineError>{error}</InlineError>}
+
+      {loadError ? (
+        <InlineError>Couldn&apos;t load your fees. Reload the page to try again.</InlineError>
+      ) : rows === null ? (
+        <p className="mt-2 text-sm text-neutral-400">Loading fees...</p>
+      ) : activeRows.length === 0 ? (
+        <p className="mt-2 text-sm text-neutral-400">
+          Add rent, subscriptions or a pay later payment to see what is due next.
+        </p>
+      ) : (
+        <>
+          <p className="text-sm tabular-nums text-neutral-400">{summaryText}</p>
+          <ul className="mt-2 divide-y divide-white/10">
+            {activeRows.map((row) => {
+              const { name, kind, active, cadence, amountMinor } = row.data;
+              const isPayLater = kind === "pay_later";
+              const due = getNextDue(row.data, today);
+              const dueIn = due ? daysUntil(today, due) : null;
+              const isLate = active && dueIn !== null && dueIn < 0;
+              const status = !active
+                ? isPayLater
+                  ? "Dismissed"
+                  : "Paused"
+                : !due
+                  ? null
+                  : isLate
+                    ? lateLabel(due, today)
+                    : dueIn === 0
+                      ? "Due today"
+                      : `Due ${monthDay(due)}`;
+              const details = [
+                isPayLater ? "Pay later" : `${displayCategory(row.data.category)}, ${cadence}`,
+                active && !isPayLater && cadence !== "monthly"
+                  ? `${money(monthlyEquivalent(row.data), currency)} a month`
+                  : null,
+              ].filter(Boolean);
+              return (
+                <li key={row.id} className="flex items-center gap-1 py-2 text-sm">
+                  <div className="min-w-0 flex-1">
+                    <p
+                      className={`line-clamp-2 break-words ${active ? "text-neutral-100" : "text-neutral-400"}`}
+                    >
+                      {name}
+                    </p>
+                    {status ? (
+                      <p className={isLate ? "text-rose-300" : "text-neutral-400"}>{status}</p>
+                    ) : null}
+                    <p className="break-words tabular-nums text-neutral-400">
+                      {details.join(" · ")}
+                    </p>
+                  </div>
+                  <span className="shrink-0 pl-2 tabular-nums text-neutral-100">
+                    {money(amountMinor, row.data.currency)}
+                  </span>
+                  <div className="-mr-2">
+                    <RowMenu
+                      name={name}
+                      actions={[
+                        {
+                          label: "Edit",
+                          Icon: Pencil,
+                          onSelect: () => startEdit(row),
+                          opensDialog: true,
+                        },
+                        {
+                          label: isPayLater
+                            ? active
+                              ? "Dismiss reminder"
+                              : "Reopen reminder"
+                            : active
+                              ? "Pause"
+                              : "Resume",
+                          Icon: active ? Pause : Play,
+                          onSelect: () => void toggleActive(row),
+                        },
+                        {
+                          label: "Delete",
+                          Icon: Trash2,
+                          onSelect: () => setDeleting(row),
+                          danger: true,
+                          opensDialog: true,
+                        },
+                      ]}
+                    />
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+
+      <PageDialog
+        open={formOpen}
+        onOpenChange={(open) => {
+          if (!open) resetForm();
+        }}
+        title={editingId ? "Edit fee" : "Add fee"}
+        description="A reminder only. It never logs an expense for you."
+      >
         <form
           id="recurring-fee-form"
-          hidden={!formOpen}
           onSubmit={handleSubmit}
-          className="mt-4 space-y-4 border-t border-border/60 pt-4"
+          className="flex min-h-0 flex-1 flex-col"
         >
-          {editingId ? <h3 className="text-sm font-semibold text-neutral-100">Edit fee</h3> : null}
-          <div>
-            <label htmlFor="fee-kind" className="text-xs font-medium text-neutral-300">Fee type</label>
-            <select
-              id="fee-kind"
-              value={feeKind}
-              onChange={(e) => setFeeKind(e.target.value as "recurring" | "pay_later")}
-              className="mt-1.5 h-10 w-full rounded-md border border-border bg-neutral-900 px-3 text-sm text-neutral-100 focus:border-accent focus:outline-none"
-            >
-              <option value="recurring">Recurring</option>
-              <option value="pay_later">Credit / Pay Later</option>
-            </select>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-[1.4fr_0.8fr]">
-            <div>
-              <label htmlFor="recurring-fee-name" className="text-xs font-medium text-neutral-300">
-                Name
-              </label>
-              <input
+          <PageDialogBody>
+            <div className="space-y-4 pt-1">
+              <SelectField
+                id="fee-kind"
+                label="Fee type"
+                value={feeKind}
+                onChange={(e) => setFeeKind(e.target.value as "recurring" | "pay_later")}
+              >
+                <option value="recurring">Recurring</option>
+                <option value="pay_later">Credit / Pay Later</option>
+              </SelectField>
+              <TextField
                 id="recurring-fee-name"
-                type="text"
+                label="Name"
                 required
+                maxLength={200}
+                placeholder="e.g. Spotify"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Spotify"
-                maxLength={200}
-                className="mt-1.5 h-10 w-full rounded-md border border-border bg-neutral-900 px-3 text-sm text-neutral-100 placeholder:text-muted focus:border-accent focus:outline-none"
               />
-            </div>
-            <div>
-              <label htmlFor="recurring-fee-amount" className="text-xs font-medium text-neutral-300">
-                Amount ({editingCurrency})
-              </label>
-              <input
+              <TextField
                 id="recurring-fee-amount"
+                label="Amount"
+                unit={editingCurrency}
                 type="number"
                 inputMode="decimal"
                 step="0.01"
                 min="0.01"
                 required
+                placeholder="0.00"
+                className="tabular-nums"
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
-                placeholder="0.00"
-                className="mt-1.5 h-10 w-full rounded-md border border-border bg-neutral-900 px-3 text-sm text-neutral-100 placeholder:text-muted focus:border-accent focus:outline-none"
               />
+              {feeKind === "pay_later" ? (
+                <TextField
+                  id="pay-later-due-date"
+                  label="Payment due date"
+                  type="date"
+                  required
+                  className="cashflow-date-input [color-scheme:dark]"
+                  value={dueDate}
+                  onChange={(e) => setDueDate(e.target.value)}
+                />
+              ) : (
+                <>
+                  <SelectField
+                    id="recurring-fee-category"
+                    label="Category"
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
+                  >
+                    {categoryOptions.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.label}
+                      </option>
+                    ))}
+                    {category && !categoryOptions.some((option) => option.id === category) ? (
+                      <option value={category}>{displayCategory(category)} (existing)</option>
+                    ) : null}
+                  </SelectField>
+                  <div className="grid grid-cols-2 gap-3">
+                    <SelectField
+                      id="recurring-fee-cadence"
+                      label="How often"
+                      value={cadence}
+                      onChange={(e) => setCadence(e.target.value as RecurringFeeCadence)}
+                    >
+                      <option value="monthly">Monthly</option>
+                      <option value="weekly">Weekly</option>
+                      <option value="yearly">Yearly</option>
+                    </SelectField>
+                    <TextField
+                      id="recurring-fee-billing-day"
+                      label="Billing day"
+                      type="number"
+                      inputMode="numeric"
+                      min="1"
+                      max="31"
+                      className="tabular-nums"
+                      value={billingDay}
+                      onChange={(e) => setBillingDay(e.target.value)}
+                    />
+                  </div>
+                </>
+              )}
             </div>
-          </div>
-          {feeKind === "pay_later" ? (
-            <div>
-              <label htmlFor="pay-later-due-date" className="text-xs font-medium text-neutral-300">Payment due date</label>
-              <input
-                id="pay-later-due-date"
-                type="date"
-                required
-                value={dueDate}
-                onChange={(e) => setDueDate(e.target.value)}
-                className="mt-1.5 h-10 w-full rounded-md border border-border bg-neutral-900 px-3 text-sm text-neutral-100 focus:border-accent focus:outline-none"
-              />
-              <p className="mt-1 text-xs text-muted">A reminder only. Adding it does not log an expense or repayment.</p>
-            </div>
-          ) : (
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div>
-              <label htmlFor="recurring-fee-category" className="text-xs font-medium text-neutral-300">
-                Category
-              </label>
-              <select
-                id="recurring-fee-category"
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                className="mt-1.5 h-10 w-full rounded-md border border-border bg-neutral-900 px-3 text-sm text-neutral-100 focus:border-accent focus:outline-none"
-              >
-                {categoryOptions.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.label}
-                  </option>
-                ))}
-                {category && !categoryOptions.some((option) => option.id === category) ? (
-                  <option value={category}>{displayCategory(category)} (existing)</option>
-                ) : null}
-              </select>
-            </div>
-            <div>
-              <label htmlFor="recurring-fee-cadence" className="text-xs font-medium text-neutral-300">
-                Cadence
-              </label>
-              <select
-                id="recurring-fee-cadence"
-                value={cadence}
-                onChange={(e) =>
-                  setCadence(e.target.value as RecurringFeeCadence)
-                }
-                className="mt-1.5 h-10 w-full rounded-md border border-border bg-neutral-900 px-3 text-sm text-neutral-100 focus:border-accent focus:outline-none"
-              >
-                <option value="monthly">Monthly</option>
-                <option value="weekly">Weekly</option>
-                <option value="yearly">Yearly</option>
-              </select>
-            </div>
-            <div>
-              <label htmlFor="recurring-fee-billing-day" className="text-xs font-medium text-neutral-300">
-                Billing day
-              </label>
-              <input
-                id="recurring-fee-billing-day"
-                type="number"
-                min="1"
-                max="31"
-                value={billingDay}
-                onChange={(e) => setBillingDay(e.target.value)}
-                className="mt-1.5 h-10 w-full rounded-md border border-border bg-neutral-900 px-3 text-sm text-neutral-100 focus:border-accent focus:outline-none"
-              />
-            </div>
-          </div>
-          )}
-          <div className="flex flex-col-reverse gap-2 border-t border-border/60 pt-3 sm:flex-row sm:justify-end">
-            <button
-              type="button"
-              onClick={resetForm}
-              className="h-10 w-full rounded-md border border-border px-4 text-sm font-medium text-neutral-200 transition-colors hover:border-neutral-600 sm:w-auto"
-            >
-              Cancel
-            </button>
+          </PageDialogBody>
+          <PageDialogFooter>
             <button
               type="submit"
               disabled={saving || !name.trim() || !amount}
-              className="h-10 w-full rounded-md bg-accent px-4 text-sm font-semibold text-accent-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+              className={`${SUBMIT_BUTTON_CLASS} w-full`}
             >
-              {saving ? "Saving…" : editingId ? "Save changes" : "Add fee"}
+              {saving ? "Saving..." : editingId ? "Save changes" : "Add fee"}
             </button>
-          </div>
+            <InlineError>{error}</InlineError>
+          </PageDialogFooter>
         </form>
-      ) : null}
+      </PageDialog>
 
-      {error ? (
-        <div className="mt-3 rounded-md border border-red-500/40 bg-red-500/10 px-2.5 py-1.5 text-xs text-red-300">
-          {error}
-        </div>
-      ) : null}
-
-      <ul className="mt-4 divide-y divide-border overflow-hidden rounded-lg border border-border">
-        {loadError ? (
-          <li role="alert" className="px-3 py-3 text-sm text-red-300">
-            Could not load upcoming fees: {loadError}
-          </li>
-        ) : rows === null ? (
-          <li className="px-3 py-3 text-sm text-muted">Loading fees…</li>
-        ) : activeRows.length === 0 ? (
-          <li className="px-3 py-4 text-sm text-muted">
-            No upcoming fees yet. Add a recurring fee or a Credit / Pay Later payment.
-          </li>
-        ) : (
-          activeRows.map((row) => {
-            const due = getNextDue(row.data, today);
-            const dueIn = due ? daysUntil(today, due) : null;
-            return (
-              <li
-                key={row.id}
-                className="px-3 py-3 sm:flex sm:items-center sm:gap-3"
-              >
-                <div className="flex min-w-0 items-start gap-3 sm:flex-1 sm:items-center">
-                <CalendarClock
-                  aria-hidden
-                  className={
-                    row.data.active
-                      ? "mt-0.5 h-4 w-4 shrink-0 text-accent sm:mt-0"
-                      : "mt-0.5 h-4 w-4 shrink-0 text-muted sm:mt-0"
-                  }
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                    <span className="min-w-0 break-words text-sm font-medium text-neutral-100">
-                      {row.data.name}
-                    </span>
-                    <span className="shrink-0 text-[11px] text-muted">
-                      {row.data.kind === "pay_later" ? "Credit / Pay Later" : "Recurring"}
-                    </span>
-                    {!row.data.active ? (
-                      <span className="text-[11px] text-muted">{row.data.kind === "pay_later" ? "dismissed" : "paused"}</span>
-                    ) : null}
-                  </div>
-                  <div className="mt-0.5 text-xs text-muted">
-                    {row.data.kind === "pay_later" ? "Payment" : `${displayCategory(row.data.category)} · ${row.data.cadence}`}
-                    {due && row.data.active
-                      ? ` · ${dueIn === 0 ? "due today" : dueIn !== null && dueIn < 0 ? `${Math.abs(dueIn)}d overdue` : `due in ${dueIn}d`}`
-                      : ""}
-                  </div>
-                </div>
-                </div>
-                <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 sm:mt-0 sm:shrink-0 sm:flex-nowrap sm:gap-3">
-                <div className="shrink-0 text-left sm:text-right">
-                  <div className="text-sm font-semibold tabular-nums text-neutral-100">
-                    {formatMoney(row.data.amountMinor, row.data.currency)}
-                  </div>
-                  {row.data.kind !== "pay_later" && row.data.cadence !== "monthly" ? (
-                    <div className="text-[11px] text-muted">
-                      {formatMoney(monthlyEquivalent(row.data), currency)}/mo
-                    </div>
-                  ) : null}
-                </div>
-                {canManage ? (
-                  <div className="ml-auto flex shrink-0 items-center gap-0.5 sm:ml-0">
-                    <button
-                      type="button"
-                      onClick={() => startEdit(row)}
-                      aria-label={`Edit ${row.data.name} fee`}
-                      className="flex h-10 w-10 items-center justify-center rounded-md text-muted hover:bg-neutral-800 hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:h-8 sm:w-8"
-                    >
-                      <Pencil aria-hidden="true" className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => toggleActive(row)}
-                      aria-label={row.data.kind === "pay_later" ? (row.data.active ? "Dismiss payment reminder" : "Reopen payment reminder") : (row.data.active ? "Pause fee" : "Resume fee")}
-                      className="flex h-10 w-10 items-center justify-center rounded-md text-muted hover:bg-neutral-800 hover:text-neutral-100 sm:h-8 sm:w-8"
-                    >
-                      <Power className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => remove(row.id)}
-                      aria-label="Delete recurring fee"
-                      className="flex h-10 w-10 items-center justify-center rounded-md text-muted hover:bg-red-500/10 hover:text-red-300 sm:h-8 sm:w-8"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
-                ) : null}
-                </div>
-              </li>
-            );
-          })
-        )}
-      </ul>
+      <ConfirmDialog
+        open={deleting !== null}
+        tone="danger"
+        title={`Delete "${deleting?.data.name ?? ""}"?`}
+        description="You won't be reminded of it any more. Expenses you already logged stay."
+        confirmLabel="Delete"
+        onConfirm={() => {
+          if (deleting) void remove(deleting.id);
+          setDeleting(null);
+        }}
+        onCancel={() => setDeleting(null)}
+      />
     </section>
   );
 }
