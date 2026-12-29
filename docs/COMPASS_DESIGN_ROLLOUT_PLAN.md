@@ -4,7 +4,7 @@ One page pattern for every page, phone first. Written against commit `bcd7fc9` o
 
 - Designs: [Compass single design pattern](https://claude.ai/artifact/1UZzMNMsDBZdWjS9vV1Mzm) (private). Start on its Phone page.
 - Rules: [DESIGN.md](../DESIGN.md). Step 2 updates it with what the pattern adds.
-- Status: steps 0 to 6 are built. Next is step 7.
+- Status: steps 0 to 7 are built. Next is step 8.
 
 ## What we are fixing
 
@@ -176,6 +176,8 @@ Built. The parts now live in `src/components/nutrition/`; `MealLogger` and `Food
 - Tests: `nutrition-redesign`, `nutrition-targets`.
 
 ### Step 7. Fitness
+
+Built. An unfinished workout takes over the block, and the next one moves to a card. The week strip, its arrows and the weekly targets are on Overview only. `/workout` and the Strength tab are one page. The exercise editor and picker are restyled too, so step 13's workout screen already has them.
 
 - Files: `fitness/page.tsx`, `running`, `sports`, `weight-lifting`, `FitnessTabs.tsx`, the run and sport loggers, and `workout/page.tsx` with its `landing/` cards.
 - The next workout becomes the block. "Fitness Hub" becomes "Fitness".

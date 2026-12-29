@@ -1,129 +1,66 @@
-"use client";
-
-import { ArrowDown, ArrowUp, Flame } from "lucide-react";
-
-import { Progress } from "@/components/ui/progress";
+import Card from "@/components/ui/Card";
+import MeterRow from "@/components/ui/MeterRow";
 import type { UnitSystem } from "@/lib/db/types";
-import {
-  kgToDisplay,
-  roundDisplayWeight,
-  weightUnitLabel,
-} from "@/lib/workout/units";
+import { countLabel } from "@/lib/fitness/format";
 import type { WeeklyStats } from "@/lib/workout/landingStats";
+import { formatVolume } from "@/lib/workout/units";
 
-/**
- * Three-column weekly progress card: workouts vs target, volume + week-over-
- * week delta, and current streak.
- *
- * The card is presentational; numbers come from `computeWeeklyStats` in the
- * page above.
- */
-
-export interface WeeklyProgressCardProps {
-  weeklyStats: WeeklyStats;
-  unitSystem?: UnitSystem;
-}
-
+/** This week's workouts, volume and days in a row. */
 export default function WeeklyProgressCard({
-  weeklyStats,
-  unitSystem = "imperial",
-}: WeeklyProgressCardProps) {
-  const {
-    workoutsThisWeek,
-    workoutsTarget,
-    volumeThisWeekKg,
-    volumeDeltaPct,
-    streakDays,
-  } = weeklyStats;
-
-  const targetSafe = Math.max(1, workoutsTarget ?? 1);
-  const pct = Math.max(
-    0,
-    Math.min(100, Math.round((workoutsThisWeek / targetSafe) * 100)),
-  );
-
-  const unit = weightUnitLabel(unitSystem);
-  const volumeDisplay = roundDisplayWeight(
-    kgToDisplay(volumeThisWeekKg, unitSystem),
-  );
-  const volumeLabel = volumeDisplay.toLocaleString(undefined, {
-    maximumFractionDigits: 0,
-  });
-
-  const deltaRounded = Math.round(volumeDeltaPct);
-  const deltaIsPositive = deltaRounded >= 0;
-  const DeltaIcon = deltaIsPositive ? ArrowUp : ArrowDown;
-  const deltaText =
-    deltaRounded === 0
-      ? "Even with last week"
-      : `${deltaIsPositive ? "↑" : "↓"} ${Math.abs(deltaRounded)}% vs last week`;
-  const deltaTone = deltaIsPositive
-    ? "text-emerald-400"
-    : "text-red-400";
+  stats,
+  unitSystem,
+}: {
+  stats: WeeklyStats;
+  unitSystem: UnitSystem;
+}) {
+  const { workoutsThisWeek, workoutsTarget, volumeThisWeekKg, volumeLastWeekKg, streakDays } =
+    stats;
+  const change = Math.round(stats.volumeDeltaPct);
+  const comparison =
+    volumeLastWeekKg <= 0
+      ? null
+      : change === 0
+        ? "Same as last week"
+        : `${Math.abs(change)}% ${change > 0 ? "more" : "less"} than last week`;
 
   return (
-    <div className="rounded-2xl border border-border bg-panel/60 p-4 sm:p-5">
-      <div className="flex items-baseline justify-between gap-2">
-        <h3 className="text-sm font-semibold text-neutral-100">
-          Weekly Progress
-        </h3>
-        <span className="text-[10px] uppercase tracking-wide text-muted">
-          This week
-        </span>
-      </div>
-
-      <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
-        {/* Workouts */}
-        <div>
-          <p className="text-[10px] uppercase tracking-wide text-muted">
-            Workouts
-          </p>
-          <p className="mt-1 text-2xl font-semibold tabular-nums text-neutral-100">
-            {workoutsThisWeek}
-            {workoutsTarget != null ? <span className="text-muted"> / {workoutsTarget}</span> : null}
-          </p>
-          {workoutsTarget != null ? (
-            <Progress value={pct} className="mt-2 h-1.5 bg-neutral-800" />
-          ) : (
-            <p className="mt-2 text-xs text-muted">No weekly target set</p>
-          )}
+    <Card id="strength-week" title="This week">
+      {workoutsTarget ? (
+        <div className="mb-2 mt-2">
+          <MeterRow
+            label="Workouts"
+            value={`${workoutsThisWeek} of ${workoutsTarget}`}
+            share={workoutsThisWeek / workoutsTarget}
+          />
         </div>
+      ) : null}
+      <dl className="divide-y divide-white/10 text-sm">
+        {workoutsTarget ? null : (
+          <Row label="Workouts" value={workoutsThisWeek > 0 ? `${workoutsThisWeek}` : "None yet"} />
+        )}
+        {volumeThisWeekKg > 0 ? (
+          <Row
+            label="Volume"
+            value={formatVolume(volumeThisWeekKg, unitSystem)}
+            detail={comparison}
+          />
+        ) : null}
+        {streakDays > 0 ? (
+          <Row label="Streak" value={countLabel(streakDays, "day")} />
+        ) : null}
+      </dl>
+    </Card>
+  );
+}
 
-        {/* Volume */}
-        <div>
-          <p className="text-[10px] uppercase tracking-wide text-muted">
-            Volume
-          </p>
-          <p className="mt-1 text-2xl font-semibold tabular-nums text-neutral-100">
-            {volumeLabel}
-            <span className="text-muted"> {unit}</span>
-          </p>
-          <p
-            className={`mt-1 inline-flex items-center gap-1 text-xs font-medium ${deltaTone}`}
-          >
-            <DeltaIcon aria-hidden="true" className="h-3 w-3" />
-            {deltaText.replace(/^[↑↓]\s/, "")}
-          </p>
-        </div>
-
-        {/* Streak */}
-        <div>
-          <p className="text-[10px] uppercase tracking-wide text-muted">
-            Streak
-          </p>
-          <p className="mt-1 text-2xl font-semibold tabular-nums text-neutral-100">
-            {streakDays}
-            <span className="text-muted">
-              {" "}
-              {streakDays === 1 ? "day" : "days"}
-            </span>
-          </p>
-          <p className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-amber-400">
-            <Flame aria-hidden="true" className="h-3 w-3" />
-            {streakDays > 0 ? "Keep it up!" : "Start today"}
-          </p>
-        </div>
-      </div>
+function Row({ label, value, detail }: { label: string; value: string; detail?: string | null }) {
+  return (
+    <div className="flex justify-between gap-3 py-3">
+      <dt className="text-neutral-100">{label}</dt>
+      <dd className="text-right tabular-nums text-neutral-100">
+        {value}
+        {detail ? <span className="block text-neutral-400">{detail}</span> : null}
+      </dd>
     </div>
   );
 }

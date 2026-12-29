@@ -21,21 +21,22 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import {
   GripVertical,
-  Pencil,
   Plus,
-  StickyNote,
   Trash2,
-  X,
 } from "lucide-react";
+import clsx from "clsx";
 import { onSnapshot, type QuerySnapshot } from "firebase/firestore";
 
 import type { Exercise, PlannedExercise } from "@/lib/db/types";
 import { EXERCISE_MASTER } from "@/lib/data/exerciseMaster";
 import { exercisesPath } from "@/lib/db/paths";
 import { useAuth } from "@/lib/auth/useAuth";
-import { useBodyScrollLock } from "@/lib/ui/useBodyScrollLock";
 import { pushRecent } from "@/lib/workout/recentExercises";
+import { InlineError } from "@/components/ui/Card";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import { FIELD_CLASS, FIELD_LABEL_CLASS } from "@/components/ui/Field";
+import PageDialog, { PageDialogBody, PageDialogFooter } from "@/components/ui/PageDialog";
+import { CARD_BUTTON_CLASS, SUBMIT_BUTTON_CLASS } from "@/lib/ui/heroStyles";
 import ExerciseSwapPicker, { buildPickerPool } from "./ExerciseSwapPicker";
 
 /**
@@ -219,8 +220,6 @@ export default function EditPlannedExercisesDialog({
   // Form-level error banner shown when save is blocked.
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  useBodyScrollLock(open);
-
   // Track the last `initial` reference we reset against so we can detect when
   // the parent swapped in a new array while the dialog stayed open (e.g. the
   // user navigated between sessions without closing the editor). Without this
@@ -258,16 +257,6 @@ export default function EditPlannedExercisesDialog({
     setSaveError(null);
   }, [open, initial]);
 
-  // Esc to cancel (only when no nested picker/confirm is open).
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !picker && !confirm) onCancel();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, picker, confirm, onCancel]);
-
   const draftIds = useMemo(() => draft.map((d) => d.exerciseId), [draft]);
 
   // Sensors — short delay on touch so tapping inputs doesn't start a drag,
@@ -291,8 +280,6 @@ export default function EditPlannedExercisesDialog({
     () => draft.map((d, i) => validateRow(d, repsText[i] ?? "")),
     [draft, repsText],
   );
-
-  if (!open) return null;
 
   // ---------------------------------------------------------------------------
   // Mutators
@@ -505,216 +492,128 @@ export default function EditPlannedExercisesDialog({
 
   return (
     <>
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        className="ui-modal-backdrop fixed inset-0 z-[60] flex items-end justify-center bg-black/65 backdrop-blur sm:items-center p-4"
-        onClick={onCancel}
+      <PageDialog
+        open={open}
+        onOpenChange={(next) => {
+          if (!next) onCancel();
+        }}
+        title={title}
+        description="Tap a name to swap it. Drag the handle to reorder."
       >
-        <div
-          className="ui-bottom-sheet flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-lg border border-border bg-panel shadow-2xl"
-          onClick={(e) => e.stopPropagation()}
-        >
-          {/* Header */}
-          <div className="flex items-center gap-2.5 border-b border-border px-4 py-3.5">
-            <Pencil className="h-4 w-4 text-accent" />
-            <h2 className="text-sm font-semibold text-neutral-100">{title}</h2>
-            <button
-              type="button"
-              onClick={onCancel}
-              aria-label="Close"
-              className="ui-icon-pressable ml-auto inline-flex h-8 w-8 items-center justify-center rounded-md text-muted hover:bg-neutral-800 hover:text-neutral-100"
+        <PageDialogBody>
+          {draft.length === 0 ? (
+            <p className="py-2 text-sm text-neutral-400">No exercises in this session yet.</p>
+          ) : (
+            <DndContext
+              sensors={sensors}
+              collisionDetection={closestCenter}
+              onDragEnd={handleDragEnd}
             >
-              <X aria-hidden="true" className="h-4 w-4" />
-            </button>
-          </div>
-
-          {/* Top-level validation banner */}
-          {saveError ? (
-            <div
-              role="alert"
-              aria-live="polite"
-              className="border-b border-red-500/40 bg-red-500/10 px-4 py-2 text-xs text-red-300"
-            >
-              {saveError}
-            </div>
-          ) : null}
-
-          {/* Body */}
-          <div className="flex-1 overflow-y-auto px-3 py-3">
-            {draft.length === 0 ? (
-              <p className="px-1 py-6 text-center text-sm text-muted">
-                No exercises in this session. Tap “Add exercise” below.
-              </p>
-            ) : (
-              <DndContext
-                sensors={sensors}
-                collisionDetection={closestCenter}
-                onDragEnd={handleDragEnd}
-              >
-                <SortableContext
-                  items={ids}
-                  strategy={verticalListSortingStrategy}
-                >
-                  <ul className="space-y-2">
-                    {draft.map((ex, i) => {
-                      const wasLogged =
-                        loggedExerciseIds?.has(ex.exerciseId) ?? false;
-                      const rowError = rowErrors[i];
-                      const reps = repsText[i] ?? "";
-                      const notesShown =
-                        notesOpenForIndex.has(i) ||
-                        (ex.notes && ex.notes.length > 0);
-                      return (
-                        <SortableRow
-                          key={ids[i]}
-                          id={ids[i]}
-                          wasLogged={wasLogged}
-                          error={rowError}
+              <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+                <ul className="divide-y divide-white/10">
+                  {draft.map((ex, i) => {
+                    const showsNotes = notesOpenForIndex.has(i) || Boolean(ex.notes);
+                    return (
+                      <SortableRow
+                        key={ids[i]}
+                        id={ids[i]}
+                        name={ex.name}
+                        onRemove={() => requestRemove(i)}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setPicker({ mode: "swap", index: i })}
+                          aria-label={`Swap ${ex.name}`}
+                          className="min-h-11 w-full rounded-lg text-left text-sm font-medium text-neutral-100 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
                         >
-                          {/* Main content */}
-                          <div className="min-w-0 flex-1">
-                            <button
-                              type="button"
-                              onClick={() => setPicker({ mode: "swap", index: i })}
-                              className="group flex w-full items-center gap-1.5 text-left"
-                              aria-label={`Swap ${ex.name}`}
-                            >
-                              <span className="min-w-0 flex-1 truncate text-sm font-medium text-neutral-100">
-                                {ex.name}
-                              </span>
-                              <Pencil
-                                aria-hidden="true"
-                                className="h-3 w-3 shrink-0 text-muted opacity-60 group-hover:opacity-100"
-                              />
-                            </button>
-                            {wasLogged ? (
-                              <p className="mt-0.5 text-[10px] uppercase tracking-wide text-amber-300/80">
-                                Already logged this session
-                              </p>
-                            ) : null}
-
-                            {/* Sets + single reps input */}
-                            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-                              <label className="flex items-center gap-1 text-muted">
-                                <span>Sets</span>
-                                <input
-                                  type="number"
-                                  min={1}
-                                  max={20}
-                                  value={ex.targetSets}
-                                  onChange={(e) =>
-                                    updateSets(i, Number(e.target.value))
-                                  }
-                                  className="h-8 w-14 rounded-md border border-border bg-bg px-2 text-center text-sm text-neutral-100 outline-none focus:border-accent"
-                                />
-                              </label>
-                              <label className="flex items-center gap-1 text-muted">
-                                <span>Reps</span>
-                                <input
-                                  type="text"
-                                  inputMode="numeric"
-                                  value={reps}
-                                  onChange={(e) =>
-                                    updateRepsText(i, e.target.value)
-                                  }
-                                  placeholder="8-12"
-                                  className="h-8 w-20 rounded-md border border-border bg-bg px-2 text-center text-sm text-neutral-100 outline-none focus:border-accent"
-                                />
-                              </label>
-                              {!notesShown ? (
-                                <button
-                                  type="button"
-                                  onClick={() => openNotes(i)}
-                                  className="inline-flex h-8 items-center gap-1 rounded-md border border-border bg-neutral-900 px-2 text-[11px] font-medium text-muted hover:bg-neutral-800 hover:text-neutral-100"
-                                >
-                                  <StickyNote
-                                    aria-hidden="true"
-                                    className="h-3 w-3"
-                                  />
-                                  Add note
-                                </button>
-                              ) : null}
-                            </div>
-
-                            {notesShown ? (
-                              <div className="mt-2">
-                                <label className="sr-only" htmlFor={`notes-${i}`}>
-                                  Notes for {ex.name}
-                                </label>
-                                <textarea
-                                  id={`notes-${i}`}
-                                  value={ex.notes ?? ""}
-                                  onChange={(e) => updateNotes(i, e.target.value)}
-                                  maxLength={500}
-                                  rows={2}
-                                  placeholder="e.g. tempo 3-1-1, drop set on last"
-                                  className="w-full resize-y rounded-md border border-border bg-bg px-2 py-1.5 text-xs text-neutral-100 outline-none focus:border-accent"
-                                />
-                                <p className="mt-0.5 text-right text-[10px] text-muted/70">
-                                  {(ex.notes ?? "").length}/500
-                                </p>
-                              </div>
-                            ) : null}
-
-                            {rowError ? (
-                              <p
-                                role="alert"
-                                className="mt-1 text-[11px] text-red-300"
-                              >
-                                {rowError}
-                              </p>
-                            ) : null}
+                          <span className="line-clamp-2 break-words">{ex.name}</span>
+                        </button>
+                        {loggedExerciseIds?.has(ex.exerciseId) ? (
+                          <p className="text-sm text-amber-200">Already logged this session</p>
+                        ) : null}
+                        <div className="mt-1 grid grid-cols-2 gap-3">
+                          <div>
+                            <label htmlFor={`sets-${i}`} className={FIELD_LABEL_CLASS}>
+                              Sets
+                            </label>
+                            <input
+                              id={`sets-${i}`}
+                              type="number"
+                              inputMode="numeric"
+                              min={1}
+                              max={20}
+                              value={ex.targetSets}
+                              onChange={(e) => updateSets(i, Number(e.target.value))}
+                              className={clsx(FIELD_CLASS, "mt-1 h-11 tabular-nums")}
+                            />
                           </div>
-
-                          {/* Remove */}
+                          <div>
+                            <label htmlFor={`reps-${i}`} className={FIELD_LABEL_CLASS}>
+                              Reps
+                            </label>
+                            {/* A phone's number pad has no dash for "8-12". */}
+                            <input
+                              id={`reps-${i}`}
+                              type="text"
+                              autoComplete="off"
+                              value={repsText[i] ?? ""}
+                              onChange={(e) => updateRepsText(i, e.target.value)}
+                              placeholder="8-12"
+                              className={clsx(FIELD_CLASS, "mt-1 h-11 tabular-nums")}
+                            />
+                          </div>
+                        </div>
+                        {showsNotes ? (
+                          <div className="mt-3">
+                            <label htmlFor={`notes-${i}`} className={FIELD_LABEL_CLASS}>
+                              Note
+                              <span className="text-xs text-neutral-400">
+                                {(ex.notes ?? "").length} of 500
+                              </span>
+                            </label>
+                            <textarea
+                              id={`notes-${i}`}
+                              value={ex.notes ?? ""}
+                              onChange={(e) => updateNotes(i, e.target.value)}
+                              maxLength={500}
+                              rows={2}
+                              placeholder="e.g. tempo 3-1-1, drop set on last"
+                              className={clsx(FIELD_CLASS, "mt-1 py-2")}
+                            />
+                          </div>
+                        ) : (
                           <button
                             type="button"
-                            onClick={() => requestRemove(i)}
-                            aria-label={`Remove ${ex.name}`}
-                            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted hover:bg-red-500/10 hover:text-red-300"
+                            onClick={() => openNotes(i)}
+                            className="mt-1 min-h-11 rounded-lg text-sm font-medium text-accent hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
                           >
-                            <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+                            Add note
                           </button>
-                        </SortableRow>
-                      );
-                    })}
-                  </ul>
-                </SortableContext>
-              </DndContext>
-            )}
-
-            {/* Add exercise */}
-            <button
-              type="button"
-              onClick={() => setPicker({ mode: "add" })}
-              className="mt-3 inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-border bg-neutral-900/30 px-3 text-xs font-medium text-neutral-200 hover:bg-neutral-900/60"
-            >
-              <Plus aria-hidden="true" className="h-3.5 w-3.5" />
-              Add exercise
-            </button>
-          </div>
-
-          {/* Footer */}
-          <div className="flex items-center justify-end gap-2 border-t border-border bg-neutral-900/40 px-4 py-3">
-            <button
-              type="button"
-              onClick={onCancel}
-              className="h-9 rounded-md border border-border bg-neutral-900 px-3 text-xs font-medium text-neutral-100 hover:bg-neutral-800"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={handleSave}
-              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-accent px-3 text-xs font-semibold text-neutral-900 hover:brightness-110"
-            >
-              Save
-            </button>
-          </div>
-        </div>
-      </div>
+                        )}
+                        <InlineError>{rowErrors[i]}</InlineError>
+                      </SortableRow>
+                    );
+                  })}
+                </ul>
+              </SortableContext>
+            </DndContext>
+          )}
+          <button
+            type="button"
+            onClick={() => setPicker({ mode: "add" })}
+            className={`${CARD_BUTTON_CLASS} mt-3`}
+          >
+            <Plus aria-hidden="true" className="h-4 w-4" />
+            Add exercise
+          </button>
+        </PageDialogBody>
+        <PageDialogFooter>
+          <button type="button" onClick={handleSave} className={`${SUBMIT_BUTTON_CLASS} w-full`}>
+            Save
+          </button>
+          <InlineError>{saveError}</InlineError>
+        </PageDialogFooter>
+      </PageDialog>
 
       {/* Nested swap / add picker */}
       {user?.uid ? (
@@ -762,62 +661,45 @@ export default function EditPlannedExercisesDialog({
  */
 function SortableRow({
   id,
-  wasLogged,
-  error,
+  name,
+  onRemove,
   children,
 }: {
   id: string;
-  wasLogged: boolean;
-  error: string | null;
+  name: string;
+  onRemove: () => void;
   children: React.ReactNode;
 }) {
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    transform,
-    transition,
-    isDragging,
-  } = useSortable({ id });
-
-  const style: React.CSSProperties = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-    zIndex: isDragging ? 5 : undefined,
-    opacity: isDragging ? 0.85 : 1,
-  };
-
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
+    useSortable({ id });
   return (
     <li
       ref={setNodeRef}
-      style={style}
-      className={[
-        "rounded-lg border bg-neutral-900/40 p-2.5",
-        error
-          ? "border-red-500/60"
-          : wasLogged
-            ? "border-amber-500/40"
-            : "border-border",
-        isDragging ? "shadow-lg" : "",
-      ]
-        .filter(Boolean)
-        .join(" ")}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+      className={clsx(
+        "flex items-start gap-1 py-3",
+        isDragging && "relative z-[5] rounded-lg bg-[#2a2a2e] shadow-lg",
+      )}
     >
-      <div className="flex items-start gap-2">
-        {/* Drag handle — only this element gets the dnd listeners. */}
-        <button
-          type="button"
-          ref={null}
-          {...attributes}
-          {...listeners}
-          aria-label="Drag to reorder"
-          className="inline-flex h-8 w-6 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-muted hover:bg-neutral-800 hover:text-neutral-200 active:cursor-grabbing"
-        >
-          <GripVertical aria-hidden="true" className="h-4 w-4" />
-        </button>
-
-        {children}
-      </div>
+      {/* Drag handle: only this element gets the dnd listeners. */}
+      <button
+        type="button"
+        {...attributes}
+        {...listeners}
+        aria-label={`Move ${name}`}
+        className="-ml-3 inline-flex h-11 w-11 shrink-0 cursor-grab touch-none items-center justify-center rounded-full text-neutral-400 hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-white active:cursor-grabbing"
+      >
+        <GripVertical aria-hidden="true" className="h-5 w-5" />
+      </button>
+      <div className="min-w-0 flex-1">{children}</div>
+      <button
+        type="button"
+        onClick={onRemove}
+        aria-label={`Remove ${name}`}
+        className="-mr-3 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-neutral-400 hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+      >
+        <Trash2 aria-hidden="true" className="h-4 w-4" />
+      </button>
     </li>
   );
 }

@@ -1,8 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { X, Search, ArrowLeftRight, Plus, Library, Archive } from "lucide-react";
-import clsx from "clsx";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Archive, Plus, Search } from "lucide-react";
 import { serverTimestamp, setDoc, updateDoc } from "firebase/firestore";
 
 import { EXERCISE_MASTER, type SeedExercise } from "@/lib/data/exerciseMaster";
@@ -15,9 +14,13 @@ import type {
 } from "@/lib/db/types";
 import { suggestSubstitutes } from "@/lib/workout/exerciseSubs";
 import { generateCustomId } from "@/lib/workout/customExerciseId";
-import { useBodyScrollLock } from "@/lib/ui/useBodyScrollLock";
 import { getRecent, pushRecent } from "@/lib/workout/recentExercises";
+import { InlineError } from "@/components/ui/Card";
+import Choice from "@/components/ui/Choice";
+import { FIELD_CLASS, FIELD_LABEL_CLASS, TextField } from "@/components/ui/Field";
+import PageDialog, { PageDialogBody } from "@/components/ui/PageDialog";
 import Skeleton from "@/components/ui/Skeleton";
+import { CARD_BUTTON_CLASS, SUBMIT_BUTTON_CLASS } from "@/lib/ui/heroStyles";
 
 /**
  * Modal that picks a replacement exercise for a swap, or any exercise for an
@@ -187,7 +190,6 @@ export default function ExerciseSwapPicker({
   const [libRowErrors, setLibRowErrors] = useState<Record<string, string>>({});
   const libAbortRef = useRef<AbortController | null>(null);
 
-  useBodyScrollLock(open);
 
   // Reset state whenever the picker is opened. Read "recent" from localStorage
   // once at open time (it's a snapshot; updates don't need to be reactive).
@@ -225,16 +227,6 @@ export default function ExerciseSwapPicker({
       libAbortRef.current = null;
     };
   }, []);
-
-  // Esc to close
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onCancel();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onCancel]);
 
   const excludeSet = useMemo(() => {
     const s = new Set<string>(excludeIds ?? []);
@@ -597,312 +589,251 @@ export default function ExerciseSwapPicker({
     }
   }
 
-  return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-      className="ui-modal-backdrop fixed inset-0 z-[70] flex items-end justify-center bg-black/65 backdrop-blur sm:items-center p-4"
-      onClick={onCancel}
-    >
-      <div
-        className="ui-bottom-sheet flex max-h-[85vh] w-full max-w-md flex-col overflow-hidden rounded-lg border border-border bg-panel shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="flex items-center gap-2.5 border-b border-border px-4 py-3.5">
-          <ArrowLeftRight className="h-4 w-4 text-accent" />
-          <h2 className="text-sm font-semibold text-neutral-100">{title}</h2>
-          <button
-            type="button"
-            onClick={onCancel}
-            aria-label="Close"
-            className="ml-auto inline-flex h-8 w-8 items-center justify-center rounded-md text-muted hover:bg-neutral-800 hover:text-neutral-100"
-          >
-            <X aria-hidden="true" className="h-4 w-4" />
-          </button>
-        </div>
-
-        {/* Muscle filter chips */}
-        <div className="border-b border-border px-2 py-2">
-          <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+  const custom = (
+    <section aria-label="Create custom exercise" className="border-t border-white/10 pt-4">
+      {createOpen ? (
+        <div className="space-y-4">
+          <TextField
+            id="custom-exercise-name"
+            label="Name"
+            autoFocus
+            maxLength={100}
+            value={createName}
+            onChange={(e) => setCreateName(e.target.value)}
+            placeholder="Hack Squat"
+          />
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="custom-exercise-muscle" className={FIELD_LABEL_CLASS}>
+                Main muscle
+              </label>
+              <select
+                id="custom-exercise-muscle"
+                value={createMuscle}
+                onChange={(e) => setCreateMuscle(e.target.value as MuscleGroup)}
+                className={`${FIELD_CLASS} mt-2 h-11 capitalize`}
+              >
+                {MUSCLE_FILTERS.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="custom-exercise-category" className={FIELD_LABEL_CLASS}>
+                Category
+              </label>
+              <select
+                id="custom-exercise-category"
+                value={createCategory}
+                onChange={(e) => setCreateCategory(e.target.value as ExerciseCategory)}
+                className={`${FIELD_CLASS} mt-2 h-11 capitalize`}
+              >
+                {CATEGORY_OPTIONS.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div className="flex gap-2">
             <button
               type="button"
+              onClick={() => void handleCreate()}
+              disabled={creating}
+              className={SUBMIT_BUTTON_CLASS}
+            >
+              {creating ? "Creating..." : "Create"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setCreateOpen(false)}
+              disabled={creating}
+              className={CARD_BUTTON_CLASS}
+            >
+              Cancel
+            </button>
+          </div>
+          <InlineError>{createError}</InlineError>
+        </div>
+      ) : (
+        <button type="button" onClick={() => setCreateOpen(true)} className={CARD_BUTTON_CLASS}>
+          <Plus aria-hidden="true" className="h-4 w-4" />
+          Create custom exercise
+        </button>
+      )}
+    </section>
+  );
+
+  return (
+    <PageDialog
+      open
+      onOpenChange={(next) => {
+        if (!next) onCancel();
+      }}
+      title={title}
+      description="Pick one below, search the full library, or create your own."
+    >
+      <PageDialogBody>
+        <div className="space-y-5 pt-1">
+          <div
+            role="group"
+            aria-label="Muscle"
+            className="-mx-4 flex gap-2 overflow-x-auto px-4 py-0.5 [scrollbar-width:none] sm:-mx-6 sm:px-6 [&::-webkit-scrollbar]:hidden"
+          >
+            <Choice
+              selected={muscleFilter === null}
               onClick={() => setMuscleFilter(null)}
-              className={clsx(
-                "shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-medium uppercase tracking-wide transition",
-                muscleFilter === null
-                  ? "border-accent/60 bg-accent/15 text-accent"
-                  : "border-border bg-neutral-900 text-muted hover:bg-neutral-800",
-              )}
-              aria-pressed={muscleFilter === null}
+              className="shrink-0"
             >
               All
-            </button>
+            </Choice>
             {MUSCLE_FILTERS.map((m) => (
-              <button
+              <Choice
                 key={m}
-                type="button"
+                selected={muscleFilter === m}
                 onClick={() => setMuscleFilter(m)}
-                className={clsx(
-                  "shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-medium uppercase tracking-wide transition",
-                  muscleFilter === m
-                    ? "border-accent/60 bg-accent/15 text-accent"
-                    : "border-border bg-neutral-900 text-muted hover:bg-neutral-800",
-                )}
-                aria-pressed={muscleFilter === m}
+                className="shrink-0 capitalize"
               >
                 {m}
-              </button>
+              </Choice>
             ))}
           </div>
-        </div>
 
-        {/* Search (visible when "show all" toggled on OR a query is typed) */}
-        {showSearch ? (
-          <div className="border-b border-border p-2">
-            <div className="relative">
-              <Search
-                aria-hidden="true"
-                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
-              />
-              <input
-                type="search"
-                autoFocus
-                placeholder="Search exercises…"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                className="h-10 w-full rounded-md border border-border bg-bg pl-9 pr-3 text-sm text-neutral-100 outline-none focus:border-accent"
-              />
-            </div>
-          </div>
-        ) : null}
-
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto px-3 py-2">
-          {/* Recent — only when not searching and not muscle-filtering */}
-          {!hasMuscleOrSearch && recentItems.length > 0 ? (
-            <div className="mb-3">
-              <p className="px-1 py-1 text-[10px] font-medium uppercase tracking-wider text-muted">
-                Recent
-              </p>
-              <ul className="space-y-1">
-                {recentItems.map((e) => (
-                  <li key={`recent-${e.id}`}>
-                    <button
-                      type="button"
-                      onClick={() => pick(e.id)}
-                      className="flex w-full items-center justify-between gap-2 rounded-md border border-border bg-neutral-900/40 px-3 py-2 text-left text-sm text-neutral-100 transition hover:border-accent/60 hover:bg-neutral-900/70"
-                    >
-                      <span className="min-w-0 flex-1 truncate font-medium">
-                        {e.name}
-                      </span>
-                      <span className="shrink-0 rounded-full border border-border bg-bg px-2 py-0.5 text-[10px] uppercase tracking-wide text-muted">
-                        {e.primaryMuscle}
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
+          {showSearch ? (
+            <SearchField
+              autoFocus
+              label="Search exercises"
+              value={query}
+              onChange={setQuery}
+            />
           ) : null}
 
-          {/* Suggestions / Common adds — only when not searching/filtering */}
+          {!hasMuscleOrSearch && recentItems.length > 0 ? (
+            <ExerciseGroup title="Recent">
+              {recentItems.map((e) => (
+                <li key={e.id}>
+                  <ExerciseButton name={e.name} detail={e.primaryMuscle} onPick={() => pick(e.id)} />
+                </li>
+              ))}
+            </ExerciseGroup>
+          ) : null}
+
           {!hasMuscleOrSearch && suggestions.length > 0 ? (
-            <>
-              <p className="px-1 py-1 text-[10px] font-medium uppercase tracking-wider text-muted">
-                {forExerciseId ? "Suggestions" : "Common adds"}
-              </p>
-              <ul className="space-y-1">
+            <div>
+              <ExerciseGroup title={forExerciseId ? "Suggestions" : "Common adds"}>
                 {suggestions.map((e) => (
-                  <li key={`sug-${e.id}`}>
-                    <button
-                      type="button"
-                      onClick={() => pick(e.id)}
-                      className="flex w-full items-center justify-between gap-2 rounded-md border border-border bg-neutral-900/40 px-3 py-2 text-left text-sm text-neutral-100 transition hover:border-accent/60 hover:bg-neutral-900/70"
-                    >
-                      <span className="min-w-0 flex-1 truncate font-medium">
-                        {e.name}
-                      </span>
-                      <span className="shrink-0 rounded-full border border-border bg-bg px-2 py-0.5 text-[10px] uppercase tracking-wide text-muted">
-                        {e.primaryMuscle}
-                      </span>
-                      <span
-                        className={clsx(
-                          "shrink-0 rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wide",
-                          e.category === "compound"
-                            ? "border border-accent/40 bg-accent/10 text-accent"
-                            : "border border-border bg-bg text-muted",
-                        )}
-                      >
-                        {e.category}
-                      </span>
-                    </button>
+                  <li key={e.id}>
+                    <ExerciseButton
+                      name={e.name}
+                      detail={`${e.primaryMuscle}, ${e.category}`}
+                      onPick={() => pick(e.id)}
+                    />
                   </li>
                 ))}
-              </ul>
-
+              </ExerciseGroup>
               {!showAll ? (
                 <button
                   type="button"
                   onClick={() => setShowAll(true)}
-                  className="mt-2 inline-flex h-8 items-center justify-center rounded-md border border-border bg-neutral-900 px-3 text-[11px] font-medium text-neutral-200 hover:bg-neutral-800"
+                  className={`${CARD_BUTTON_CLASS} mt-2`}
                 >
                   Show all exercises
                 </button>
               ) : null}
-            </>
+            </div>
           ) : null}
 
-          {/* Full library — shown when filter/search active OR "show all" OR no suggestions */}
-          {(showAll || hasMuscleOrSearch || suggestions.length === 0) ? (
-            <div
-              className={
-                !hasMuscleOrSearch && suggestions.length > 0
-                  ? "mt-4 border-t border-border pt-3"
-                  : ""
-              }
-            >
-              <p className="px-1 py-1 text-[10px] font-medium uppercase tracking-wider text-muted">
-                All exercises
-              </p>
-              {grouped.length === 0 ? (
-                <p className="px-1 py-6 text-center text-sm text-muted">
-                  No matches.
-                </p>
-              ) : (
-                grouped.map((g) => (
-                  <div key={g.muscle} className="mb-3 last:mb-0">
-                    <p className="px-1 py-1 text-[10px] font-medium uppercase tracking-wider text-muted/70">
-                      {g.muscle}
-                    </p>
-                    <ul className="space-y-1">
-                      {g.items.map((e) => {
-                        // User-owned: source is "api" or "custom" (not "master" and not undefined from EXERCISE_MASTER pass-through).
-                        const isUserOwned = e.source === "api" || e.source === "custom";
-                        const isConfirming = archiveConfirming === e.id;
-                        const isArchiving = archiving === e.id;
-                        return (
-                        <li key={`all-${e.id}`}>
-                          {isConfirming ? (
-                            <div className="rounded-md border border-border bg-neutral-900/60 px-3 py-2 text-[11px] text-neutral-200">
-                              <div className="flex items-center gap-2">
-                                <span className="min-w-0 flex-1 truncate">Archive <span className="font-medium">{e.name}</span>? Old logged sets keep this name.</span>
-                                <button
-                                  type="button"
-                                  disabled={isArchiving}
-                                  onClick={() => void handleArchive(e.id)}
-                                  className="shrink-0 rounded-md bg-amber-600/80 px-2 py-1 text-[11px] font-semibold text-neutral-100 hover:bg-amber-600 disabled:opacity-50"
-                                >
-                                  {isArchiving ? "Archiving…" : archiveErrors[e.id] ? "Retry" : "Archive"}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    clearArchiveError(e.id);
-                                    setArchiveConfirming(null);
-                                  }}
-                                  className="shrink-0 rounded-md border border-border bg-neutral-800 px-2 py-1 text-[11px] font-medium text-neutral-300 hover:bg-neutral-700"
-                                >
-                                  Cancel
-                                </button>
-                              </div>
-                              {archiveErrors[e.id] ? (
-                                <p
-                                  role="alert"
-                                  aria-live="polite"
-                                  className="mt-1.5 rounded border border-red-500/40 bg-red-500/10 px-2 py-1 text-[11px] text-red-300"
-                                >
-                                  {archiveErrors[e.id]}
-                                </p>
-                              ) : null}
-                            </div>
-                          ) : (
-                          <div className="flex items-center gap-1">
+          {showAll || hasMuscleOrSearch || suggestions.length === 0 ? (
+            grouped.length === 0 ? (
+              <p className="text-sm text-neutral-400">No exercise matches that.</p>
+            ) : (
+              grouped.map((g) => (
+                <ExerciseGroup key={g.muscle} title={g.muscle}>
+                  {g.items.map((e) => (
+                    <li key={e.id}>
+                      {archiveConfirming === e.id ? (
+                        <div className="py-2 text-sm">
+                          <p className="break-words text-neutral-100">
+                            Archive {e.name}? Old logged sets keep this name.
+                          </p>
+                          <div className="mt-2 flex gap-2">
                             <button
                               type="button"
-                              onClick={() => pick(e.id)}
-                              className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-sm text-neutral-200 transition hover:bg-neutral-800"
+                              disabled={archiving === e.id}
+                              onClick={() => void handleArchive(e.id)}
+                              className={CARD_BUTTON_CLASS}
                             >
-                              <span className="min-w-0 flex-1 truncate">
-                                {e.name}
-                              </span>
-                              <span className="shrink-0 text-[10px] uppercase tracking-wide text-muted">
-                                {e.category}
-                              </span>
+                              {archiving === e.id
+                                ? "Archiving..."
+                                : archiveErrors[e.id]
+                                  ? "Try again"
+                                  : "Archive"}
                             </button>
-                            {isUserOwned ? (
-                              <button
-                                type="button"
-                                onClick={() => setArchiveConfirming(e.id)}
-                                aria-label={`Archive ${e.name}`}
-                                className="shrink-0 inline-flex h-8 w-8 items-center justify-center rounded-md text-muted hover:bg-neutral-800 hover:text-amber-400"
-                              >
-                                <Archive aria-hidden="true" className="h-3.5 w-3.5" />
-                              </button>
-                            ) : null}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                clearArchiveError(e.id);
+                                setArchiveConfirming(null);
+                              }}
+                              className={CARD_BUTTON_CLASS}
+                            >
+                              Cancel
+                            </button>
                           </div>
-                          )}
-                        </li>
-                        );
-                      })}
-                    </ul>
-                  </div>
-                ))
-              )}
-            </div>
+                          <InlineError>{archiveErrors[e.id]}</InlineError>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-1">
+                          <ExerciseButton
+                            name={e.name}
+                            detail={e.category}
+                            onPick={() => pick(e.id)}
+                          />
+                          {/* Only exercises the user added can be archived. */}
+                          {e.source === "api" || e.source === "custom" ? (
+                            <button
+                              type="button"
+                              onClick={() => setArchiveConfirming(e.id)}
+                              aria-label={`Archive ${e.name}`}
+                              className="-mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-neutral-400 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+                            >
+                              <Archive aria-hidden="true" className="h-4 w-4" />
+                            </button>
+                          ) : null}
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ExerciseGroup>
+              ))
+            )
           ) : null}
 
-          {/* Library search — lazy ExerciseDB lookup with dedup. */}
-          <div className="mt-4 border-t border-border pt-3">
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <p className="text-[10px] font-medium uppercase tracking-wider text-muted">
-                <Library
-                  aria-hidden="true"
-                  className="mr-1 inline-block h-3 w-3 -translate-y-px"
-                />
-                Can&apos;t find it? Search the library
-              </p>
-              <span className="shrink-0 rounded-full border border-border bg-bg px-1.5 py-0.5 text-[9px] uppercase tracking-wide text-muted">
-                External
-              </span>
-            </div>
-            <div className="relative">
-              <Search
-                aria-hidden="true"
-                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
-              />
-              <input
-                type="search"
-                value={libQuery}
-                onChange={(e) => setLibQuery(e.target.value)}
-                placeholder="Search 1500+ exercises…"
-                className="h-10 w-full rounded-md border border-border bg-bg pl-9 pr-3 text-sm text-neutral-100 outline-none focus:border-accent"
-              />
-            </div>
-
-            {libError ? (
-              <p
-                role="alert"
-                className="mt-2 rounded-md border border-red-500/40 bg-red-500/10 px-2 py-1.5 text-xs text-red-300"
-              >
-                Couldn&apos;t reach the exercise library. Try again later.
-              </p>
-            ) : null}
+          <section aria-labelledby="library-heading" className="border-t border-white/10 pt-4">
+            <h3 id="library-heading" className="mb-2 text-sm font-semibold text-white">
+              Can&apos;t find it?
+            </h3>
+            <SearchField
+              label="Search 1500+ exercises online"
+              value={libQuery}
+              onChange={setLibQuery}
+            />
+            <InlineError>
+              {libError ? "Couldn't reach the exercise library. Try again later." : null}
+            </InlineError>
 
             {libLoading ? (
-              <ul className="mt-2 space-y-1.5">
-                {Array.from({ length: 3 }).map((_, i) => (
-                  <li
-                    key={`lib-skel-${i}`}
-                    className="flex items-center gap-3 rounded-md border border-border bg-neutral-900/40 p-2"
-                  >
+              <ul aria-hidden="true" className="mt-2 divide-y divide-white/10">
+                {[0, 1, 2].map((row) => (
+                  <li key={row} className="flex items-center gap-3 py-3">
                     <Skeleton className="h-14 w-14 shrink-0" />
-                    <div className="flex-1 space-y-1.5">
-                      <Skeleton className="h-3.5 w-3/4" />
+                    <div className="flex-1 space-y-2">
+                      <Skeleton className="h-4 w-3/4" />
                       <Skeleton className="h-3 w-1/2" />
                     </div>
-                    <Skeleton className="h-7 w-20 shrink-0" />
                   </li>
                 ))}
               </ul>
@@ -913,26 +844,21 @@ export default function ExerciseSwapPicker({
             libSearched &&
             libResults.length === 0 &&
             libQuery.trim().length >= SEARCH_MIN_LEN ? (
-              <p className="mt-3 px-1 text-center text-xs text-muted">
-                No matches in ExerciseDB. Try another search or use
-                &quot;Create custom exercise&quot; below.
+              <p className="mt-3 text-sm text-neutral-400">
+                Nothing found. Try another search, or create it below.
               </p>
             ) : null}
 
             {!libLoading && libResults.length > 0 ? (
-              <ul className="mt-2 space-y-1.5">
+              <ul className="mt-2 divide-y divide-white/10">
                 {libResults.map((r) => {
                   const dedup = resolveDedup(r);
-                  const rowError = libRowErrors[r.apiId];
                   const adding = libAddingId === r.apiId;
-                  const primaryDisplay =
-                    r.targetMuscles[0] || r.bodyParts[0] || "—";
-                  const equipDisplay = r.equipments[0];
+                  const about = [r.targetMuscles[0] || r.bodyParts[0], r.equipments[0]]
+                    .filter(Boolean)
+                    .join(", ");
                   return (
-                    <li
-                      key={`lib-${r.apiId || r.name}`}
-                      className="rounded-md border border-border bg-neutral-900/40 p-2"
-                    >
+                    <li key={r.apiId || r.name} className="py-3 text-sm">
                       <div className="flex items-center gap-3">
                         {r.gifUrl ? (
                           // eslint-disable-next-line @next/next/no-img-element -- animated GIFs from external host; next/image cannot animate them
@@ -942,36 +868,18 @@ export default function ExerciseSwapPicker({
                             loading="lazy"
                             width={56}
                             height={56}
-                            className="h-14 w-14 shrink-0 rounded-md border border-border bg-bg object-cover"
+                            className="h-14 w-14 shrink-0 rounded-lg bg-white object-cover"
                           />
-                        ) : (
-                          <div
-                            aria-hidden
-                            className="h-14 w-14 shrink-0 rounded-md border border-border bg-bg"
-                          />
-                        )}
+                        ) : null}
                         <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-medium text-neutral-100">
-                            {r.name}
-                          </p>
-                          <div className="mt-1 flex flex-wrap items-center gap-1">
-                            <span className="rounded-full border border-border bg-bg px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted">
-                              {primaryDisplay}
-                            </span>
-                            {equipDisplay ? (
-                              <span className="rounded-full border border-border bg-bg px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted">
-                                {equipDisplay}
-                              </span>
-                            ) : null}
-                          </div>
+                          <p className="line-clamp-2 break-words text-neutral-100">{r.name}</p>
+                          <p className="text-neutral-400 first-letter:uppercase">{about}</p>
                         </div>
                         {dedup.kind === "match" ? (
                           <button
                             type="button"
-                            onClick={() =>
-                              pick(dedup.existingId, dedup.existingName)
-                            }
-                            className="shrink-0 rounded-md border border-border bg-neutral-900 px-2 py-1.5 text-[11px] font-medium text-neutral-200 hover:bg-neutral-800"
+                            onClick={() => pick(dedup.existingId, dedup.existingName)}
+                            className={CARD_BUTTON_CLASS}
                           >
                             Select
                           </button>
@@ -980,138 +888,90 @@ export default function ExerciseSwapPicker({
                             type="button"
                             onClick={() => void handleAddFromLibrary(r)}
                             disabled={adding}
-                            className="inline-flex shrink-0 items-center gap-1 rounded-md bg-accent px-2 py-1.5 text-[11px] font-semibold text-neutral-900 hover:brightness-110 disabled:opacity-50"
+                            aria-label={`Add ${r.name} to library`}
+                            className={CARD_BUTTON_CLASS}
                           >
-                            <Plus aria-hidden="true" className="h-3 w-3" />
-                            {adding ? "Adding…" : "Add to library"}
+                            {adding ? "Adding..." : "Add"}
                           </button>
                         )}
                       </div>
                       {dedup.kind === "match" ? (
-                        <p className="mt-1.5 text-[11px] text-muted">
-                          Already in library: {dedup.existingName}
+                        <p className="mt-1 text-neutral-400">
+                          Already in your exercises: {dedup.existingName}
                         </p>
                       ) : null}
-                      {rowError ? (
-                        <p
-                          role="alert"
-                          className="mt-1.5 rounded border border-red-500/40 bg-red-500/10 px-2 py-1 text-[11px] text-red-300"
-                        >
-                          {rowError}
-                        </p>
-                      ) : null}
+                      <InlineError>{libRowErrors[r.apiId]}</InlineError>
                     </li>
                   );
                 })}
               </ul>
             ) : null}
-          </div>
+          </section>
 
-          {/* Create custom exercise */}
-          <div className="mt-4 border-t border-border pt-3">
-            {createOpen ? (
-              <div className="rounded-lg border border-border bg-neutral-900/40 p-3 space-y-2">
-                <p className="text-[11px] font-medium uppercase tracking-wider text-muted">
-                  Create custom exercise
-                </p>
-                <label className="block">
-                  <span className="text-[11px] text-muted">Name</span>
-                  <input
-                    type="text"
-                    autoFocus
-                    maxLength={100}
-                    value={createName}
-                    onChange={(e) => setCreateName(e.target.value)}
-                    placeholder="Hack Squat"
-                    className="mt-1 h-9 w-full rounded-md border border-border bg-bg px-2 text-sm text-neutral-100 outline-none focus:border-accent"
-                  />
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <label className="block">
-                    <span className="text-[11px] text-muted">Primary muscle</span>
-                    <select
-                      value={createMuscle}
-                      onChange={(e) =>
-                        setCreateMuscle(e.target.value as MuscleGroup)
-                      }
-                      className="mt-1 h-9 w-full rounded-md border border-border bg-bg px-2 text-sm text-neutral-100 outline-none focus:border-accent"
-                    >
-                      {MUSCLE_FILTERS.map((m) => (
-                        <option key={m} value={m}>
-                          {m}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="block">
-                    <span className="text-[11px] text-muted">Category</span>
-                    <select
-                      value={createCategory}
-                      onChange={(e) =>
-                        setCreateCategory(e.target.value as ExerciseCategory)
-                      }
-                      className="mt-1 h-9 w-full rounded-md border border-border bg-bg px-2 text-sm text-neutral-100 outline-none focus:border-accent"
-                    >
-                      {CATEGORY_OPTIONS.map((c) => (
-                        <option key={c} value={c}>
-                          {c}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-                {createError ? (
-                  <p
-                    role="alert"
-                    className="rounded-md border border-red-500/40 bg-red-500/10 px-2 py-1 text-xs text-red-300"
-                  >
-                    {createError}
-                  </p>
-                ) : null}
-                <div className="flex items-center justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setCreateOpen(false)}
-                    disabled={creating}
-                    className="h-8 rounded-md border border-border bg-neutral-900 px-3 text-[11px] font-medium text-neutral-100 hover:bg-neutral-800 disabled:opacity-50"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleCreate()}
-                    disabled={creating}
-                    className="inline-flex h-8 items-center gap-1 rounded-md bg-accent px-3 text-[11px] font-semibold text-neutral-900 hover:brightness-110 disabled:opacity-50"
-                  >
-                    {creating ? "Creating…" : "Create"}
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setCreateOpen(true)}
-                className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-border bg-neutral-900/30 px-3 text-xs font-medium text-neutral-200 hover:bg-neutral-900/60"
-              >
-                <Plus aria-hidden="true" className="h-3.5 w-3.5" />
-                Create custom exercise
-              </button>
-            )}
-          </div>
+          {custom}
         </div>
+      </PageDialogBody>
+    </PageDialog>
+  );
+}
 
-        {/* Footer */}
-        <div className="flex items-center justify-end gap-2 border-t border-border bg-neutral-900/40 px-4 py-3">
-          <button
-            type="button"
-            onClick={onCancel}
-            className="h-9 rounded-md border border-border bg-neutral-900 px-3 text-xs font-medium text-neutral-100 hover:bg-neutral-800"
-          >
-            Cancel
-          </button>
-        </div>
-      </div>
+function SearchField({
+  label,
+  value,
+  onChange,
+  autoFocus,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  autoFocus?: boolean;
+}) {
+  return (
+    <div className="relative">
+      <Search
+        aria-hidden="true"
+        className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400"
+      />
+      <input
+        type="search"
+        aria-label={label}
+        placeholder={label}
+        autoFocus={autoFocus}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className={`${FIELD_CLASS} h-11 pl-9`}
+      />
     </div>
+  );
+}
+
+function ExerciseGroup({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section aria-label={title}>
+      <h3 className="text-sm font-semibold text-white first-letter:uppercase">{title}</h3>
+      <ul className="mt-1 divide-y divide-white/10">{children}</ul>
+    </section>
+  );
+}
+
+function ExerciseButton({
+  name,
+  detail,
+  onPick,
+}: {
+  name: string;
+  detail: string;
+  onPick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onPick}
+      className="-mx-2 flex min-h-12 w-[calc(100%+1rem)] min-w-0 flex-1 items-center justify-between gap-3 rounded-lg px-2 py-2 text-left text-sm transition-colors hover:bg-white/5 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white"
+    >
+      <span className="line-clamp-2 min-w-0 break-words text-neutral-100">{name}</span>
+      <span className="shrink-0 text-neutral-400 first-letter:uppercase">{detail}</span>
+    </button>
   );
 }
 

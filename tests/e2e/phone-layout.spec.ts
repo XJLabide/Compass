@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { clearEmulators, seedUserDocument, signIn } from "./fixtures/auth";
+import { seedActivity, seedProgram } from "./fixtures/fitness";
 import { daysAgo, seedBusyHome } from "./fixtures/home";
 
 /**
@@ -16,10 +17,10 @@ const PAGES: { path: string; known: Rule[] }[] = [
   { path: "/", known: [] },
   { path: "/nutrition", known: [] },
   { path: "/nutrition/history", known: [] },
-  { path: "/fitness", known: ["small controls", "tiny text", "zooming fields"] },
-  { path: "/fitness/running", known: ["tiny text"] },
-  { path: "/fitness/sports", known: ["tiny text"] },
-  { path: "/workout", known: ["small controls", "tiny text"] },
+  { path: "/fitness", known: [] },
+  { path: "/fitness/running", known: [] },
+  { path: "/fitness/sports", known: [] },
+  { path: "/workout", known: [] },
   { path: "/calendar", known: ["cut off", "small controls"] },
   { path: "/projects", known: ["cut off", "small controls", "zooming fields"] },
   { path: "/goals", known: ["small controls"] },
@@ -203,6 +204,43 @@ test.describe("phone layout", () => {
     await page.locator("details summary").first().click();
     await expect(page.getByRole("link", { name: "Open this day" })).toBeVisible();
     expect(await brokenOnPhones(page)).toEqual([]);
+  });
+
+  test("Fitness with a program, activity and its dialogs", async ({ page }) => {
+    test.slow();
+    await seedProgram(uid, LONG_NAME);
+    await seedActivity(uid, LONG_NAME);
+    const expectDialogToFit = async (name: string) => {
+      await expect(page.getByRole("dialog", { name })).toBeVisible();
+      expect(await brokenOnPhones(page, "[role=dialog]")).toEqual([]);
+    };
+
+    for (const path of ["/fitness", "/workout", "/fitness/running", "/fitness/sports"]) {
+      await page.goto(path);
+      const recent = page.getByRole("region", { name: /^(Last workout|Recent)/ });
+      await expect(recent).toBeVisible();
+      expect(await brokenOnPhones(page), path).toEqual([]);
+    }
+
+    await page.getByRole("button", { name: "Log sport" }).click();
+    await page.getByRole("button", { name: "Competitive match" }).click();
+    await expectDialogToFit("Log sport");
+    await page.goto("/fitness");
+    await page.getByRole("button", { name: "Log run" }).click();
+    await expectDialogToFit("Log run");
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Set targets" }).click();
+    await expectDialogToFit("Weekly targets");
+
+    await page.goto("/workout");
+    await page.getByRole("button", { name: `More for ${LONG_NAME}` }).click();
+    await page.getByRole("menuitem", { name: "View details" }).click();
+    await expectDialogToFit(LONG_NAME);
+    await page.getByRole("button", { name: "Swap" }).click();
+    await expectDialogToFit("Edit Lower body");
+    await page.getByRole("button", { name: `Swap ${LONG_NAME}` }).click();
+    await page.getByRole("button", { name: "Create custom exercise" }).click();
+    await expectDialogToFit("Swap exercise");
   });
 
   test("a chat with Nori and its list of chats", async ({ page }) => {

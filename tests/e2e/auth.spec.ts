@@ -82,7 +82,9 @@ test("signed-in user can complete onboarding", async ({ page }) => {
     `onboarding-${Date.now()}@compass.test`,
   );
   const profilePath = `users/${uid}/profile/profile`;
-  expect(await readFirestoreFields(page, profilePath)).toBeNull();
+  // Signing in creates a starter profile, which may already be there.
+  const starter = await readFirestoreFields(page, profilePath);
+  expect(starter?.onboarded?.booleanValue).not.toBe(true);
   await expect(page.getByText(/step 1 of 6/i)).toBeVisible({ timeout: 10_000 });
 
   await completeOnboarding(page, { requireWizard: true, currency: "EUR" });

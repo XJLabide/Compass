@@ -20,6 +20,7 @@ export type FitnessWeekTotals = {
   running: number;
   walking: number;
   sports: number;
+  sportsMinutes: number;
 };
 
 const DAY_MS = 86_400_000;
@@ -169,6 +170,7 @@ export function weekTotals(rows: FitnessSessionRow[], start: string): FitnessWee
     running: 0,
     walking: 0,
     sports: 0,
+    sportsMinutes: 0,
   };
   for (const { session } of fitnessSummaryRows(rows)) {
     if (!isCompleted(session) || session.healthKitStatus === "deleted" || session.localDate < start || session.localDate >= end) continue;
@@ -181,7 +183,10 @@ export function weekTotals(rows: FitnessSessionRow[], start: string): FitnessWee
       totals.runningKm += session.distanceKm ?? 0;
     }
     if (type === "walking") totals.walking += 1;
-    if (type === "sports") totals.sports += 1;
+    if (type === "sports") {
+      totals.sports += 1;
+      totals.sportsMinutes += session.durationMin ?? 0;
+    }
   }
   totals.runningKm = Math.round(totals.runningKm * 10) / 10;
   return totals;

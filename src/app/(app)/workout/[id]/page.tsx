@@ -899,9 +899,6 @@ export default function WorkoutSessionPage() {
       {/* Save-swap-to-program prompt */}
       <SaveSwapPrompt
         open={!!programSaveDraft}
-        planChanges
-        fromName=""
-        toName=""
         sessionName={programSaveDraft?.sessionName ?? ""}
         error={programSaveError}
         busy={savingSwap}
