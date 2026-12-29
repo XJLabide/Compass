@@ -8,15 +8,8 @@ import {
 } from "@/components/checkin/DatePicker";
 import type { LocalDate } from "@/lib/db/types";
 import { SOLID_BUTTON_CLASS } from "@/lib/ui/heroStyles";
+import { openPicker } from "@/lib/ui/openPicker";
 import { cn } from "@/lib/utils";
-
-function openPicker(input: HTMLInputElement) {
-  try {
-    input.showPicker();
-  } catch {
-    // Unsupported or not allowed: the browser's own tap or typing still works.
-  }
-}
 
 /**
  * A "Past days" pill, an icon alone on phones, covered by a transparent native date input. The tap lands

@@ -10,6 +10,9 @@ export const FIELD_TEXT_CLASS = "text-base md:text-sm";
 /** A field on a card or in a dialog. Add a height or padding. */
 export const FIELD_CLASS = `block w-full rounded-lg border border-white/15 bg-[#202023] px-3 ${FIELD_TEXT_CLASS} text-neutral-100 placeholder:text-neutral-400 focus:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40`;
 
+/** The same field on the blue block. */
+export const BLOCK_FIELD_CLASS = `block w-full rounded-lg border border-white/15 bg-[#0e2b3c] px-3 ${FIELD_TEXT_CLASS} text-white placeholder:text-[#c1d2da] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-white disabled:cursor-not-allowed disabled:opacity-60`;
+
 export const FIELD_LABEL_CLASS =
   "flex items-baseline justify-between text-sm font-medium text-neutral-200";
 

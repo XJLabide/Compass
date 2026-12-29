@@ -274,3 +274,38 @@ export async function completeOnboarding(
   await page.getByRole("button", { name: /start today/i }).click();
   await expect(wizard).not.toBeVisible({ timeout: 10_000 });
 }
+
+type Seed = string | number | boolean | Date | Seed[] | { [field: string]: Seed };
+
+function toFirestoreValue(seed: Seed): Record<string, unknown> {
+  if (typeof seed === "string") return { stringValue: seed };
+  if (typeof seed === "boolean") return { booleanValue: seed };
+  if (typeof seed === "number") {
+    return Number.isInteger(seed) ? { integerValue: String(seed) } : { doubleValue: seed };
+  }
+  if (seed instanceof Date) return { timestampValue: seed.toISOString() };
+  if (Array.isArray(seed)) return { arrayValue: { values: seed.map(toFirestoreValue) } };
+  const fields = Object.entries(seed).map(([key, value]) => [key, toFirestoreValue(value)]);
+  return { mapValue: { fields: Object.fromEntries(fields) } };
+}
+
+/** Write a user's document past the rules, with its created and updated times. */
+export async function seedUserDocument(
+  uid: string,
+  path: string,
+  seed: { [field: string]: Seed },
+): Promise<void> {
+  const now = new Date();
+  const { mapValue } = toFirestoreValue({ createdAt: now, updatedAt: now, ...seed }) as {
+    mapValue: { fields: Record<string, unknown> };
+  };
+  const res = await fetch(
+    `http://127.0.0.1:8281/v1/projects/${PROJECT_ID}/databases/p-tracker/documents/users/${uid}/${path}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer owner" },
+      body: JSON.stringify({ fields: mapValue.fields }),
+    },
+  );
+  if (!res.ok) throw new Error(`Seeding ${path} failed (${res.status}): ${await res.text()}`);
+}

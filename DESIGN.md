@@ -85,6 +85,7 @@ System sans. Size and weight carry the hierarchy.
 - Every tap target is at least 44px, including checkboxes and icon buttons. The whole row can be the target.
 - Focus is always visible: 2px white on coloured blocks and in dialogs, 2px accent or white elsewhere.
 - Icons come from Lucide, 16px to 20px, one colour, and only where they help recognition. Section headings do not need one.
+- Tapping a row does its main thing. Its other actions share one menu, so rows stay easy to hit.
 - Anything that does something is a real button with a visible shape. Plain text links are only for going to another page.
 - Secondary buttons are solid pills: `bg-[#202023]`, hover `#2a2a2e`, white semibold text. Use them for actions that matter but aren't the next step, such as "End day" in the morning.
 
@@ -141,9 +142,12 @@ Use these instead of drawing a page's own version. All are in `src/components/ui
 | `PageHeader` | The title row |
 | `Block` | The one coloured block |
 | `Card` | Everything else on the page |
+| `PageTabs` | Switching what a page shows |
 | `CheckRow` | A row that is ticked off |
+| `RowMenu` | Everything else a row can do: edit, move, delete |
 | `Field` | Text fields and notes |
 | `PageDialog` | Dialogs |
+| `ConfirmDialog` | Asking before something is lost |
 
 ## Known differences
 

@@ -158,7 +158,7 @@ export function ManageRoutinesDialog({
                 <X className="h-5 w-5" />
               </Dialog.Close>
             </div>
-            <RoutinesTab />
+            <RoutinesTab inDialog />
           </Dialog.Content>
         </Dialog.Overlay>
       </Dialog.Portal>

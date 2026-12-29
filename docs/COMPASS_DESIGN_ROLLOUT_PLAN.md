@@ -4,7 +4,7 @@ One page pattern for every page, phone first. Written against commit `bcd7fc9` o
 
 - Designs: [Compass single design pattern](https://claude.ai/artifact/1UZzMNMsDBZdWjS9vV1Mzm) (private). Start on its Phone page.
 - Rules: [DESIGN.md](../DESIGN.md). Step 2 updates it with what the pattern adds.
-- Status: steps 0 to 2 are built. Next is step 3.
+- Status: steps 0 to 3 are built. Next is step 4.
 
 ## What we are fixing
 
@@ -114,7 +114,15 @@ New parts, so pages stop drawing their own:
 
 ### Step 3. Todos and Routines
 
-The worst pages for tapping, so they come first.
+The worst pages for tapping, so they come first. Built.
+
+Changed while building:
+
+- The add box shows days and time of day only once a routine has a name, so the list starts higher on a phone.
+- The history strip opens the three days you can still fix, at full size. Missed days are grey, not red, because `DESIGN.md` says not to nag.
+- Times of day with no routines are hidden. They are still in "Edit times of day".
+- Deleting a todo asks first. Adding or editing offline no longer gets stuck on "Adding…" or "Saving…".
+- `ConfirmDialog`, which other pages share, has the new look.
 
 - Files: `todos/page.tsx`, `TodosTab.tsx`, `RoutinesTab.tsx`, `TimeBlockManager.tsx`.
 - Todos: the add box moves into the block, with date and repeat under it. Groups keep their names: Overdue, Today, Upcoming, No date, Done.

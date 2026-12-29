@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { clearEmulators, signIn } from "./fixtures/auth";
+import { clearEmulators, seedUserDocument, signIn } from "./fixtures/auth";
 
 /**
  * The phone rules every restyled page must meet. See
@@ -22,8 +22,8 @@ const PAGES: { path: string; known: Rule[] }[] = [
   { path: "/calendar", known: ["cut off", "small controls"] },
   { path: "/projects", known: ["cut off", "small controls", "zooming fields"] },
   { path: "/goals", known: ["small controls"] },
-  { path: "/todos", known: ["small controls", "zooming fields"] },
-  { path: "/todos?tab=routines", known: ["small controls", "tiny text", "zooming fields"] },
+  { path: "/todos", known: [] },
+  { path: "/todos?tab=routines", known: [] },
   { path: "/money", known: ["small controls", "tiny text", "zooming fields"] },
   { path: "/money/transactions", known: ["small controls", "zooming fields"] },
   { path: "/nori", known: ["small controls", "tiny text", "zooming fields"] },
@@ -31,8 +31,11 @@ const PAGES: { path: string; known: Rule[] }[] = [
   { path: "/check-in", known: [] },
 ];
 
-async function brokenRules(page: Page): Promise<Rule[]> {
-  return page.evaluate(() => {
+async function brokenRules(
+  page: Page,
+  within = "main, nav[aria-label='Primary']",
+): Promise<Rule[]> {
+  return page.evaluate((within) => {
     const width = document.documentElement.clientWidth;
     const isShown = (element: Element) => {
       const box = element.getBoundingClientRect();
@@ -45,7 +48,9 @@ async function brokenRules(page: Page): Promise<Rule[]> {
       return false;
     };
     const fontSize = (element: Element) => parseFloat(getComputedStyle(element).fontSize);
-    const shown = [...document.querySelectorAll("main *, nav[aria-label='Primary'] *")].filter(isShown);
+    const shown = [...document.querySelectorAll(within)]
+      .flatMap((root) => [...root.querySelectorAll("*")])
+      .filter(isShown);
     const controls = shown.filter((element) =>
       element.matches(
         "button, a[href], select, textarea, input:not([type=hidden]):not([type=checkbox]):not([type=radio])",
@@ -77,14 +82,41 @@ async function brokenRules(page: Page): Promise<Rule[]> {
       ],
     ];
     return rules.filter(([, broken]) => broken).map(([rule]) => rule);
-  }) as Promise<Rule[]>;
+  }, within) as Promise<Rule[]>;
 }
+
+/** What the page breaks at any of the phone widths. */
+async function brokenOnPhones(page: Page, within?: string): Promise<Rule[]> {
+  const found = new Set<Rule>();
+  for (const width of [390, 360, 320]) {
+    await page.setViewportSize({ width, height: 740 });
+    for (const rule of await brokenRules(page, within)) found.add(rule);
+  }
+  return [...found].sort();
+}
+
+const LONG_NAME =
+  "Finish the quarterly report for the accounting department and send it to everyone";
 
 test.describe("phone layout", () => {
   test.beforeEach(async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== "mobile-chromium", "Phone sizes only");
     await clearEmulators();
-    await signIn(page);
+    const uid = await signIn(page);
+    await seedUserDocument(uid, "todos/report", {
+      title: LONG_NAME,
+      done: false,
+      dueDate: "2024-01-15",
+      recurrence: "weekly",
+      priority: "high",
+    });
+    await seedUserDocument(uid, "routines/report", {
+      name: LONG_NAME,
+      weekdays: [0, 1, 2, 3, 4, 5, 6],
+      active: true,
+      done: {},
+      timeBlock: "morning",
+    });
   });
 
   for (const { path, known } of PAGES) {
@@ -93,12 +125,43 @@ test.describe("phone layout", () => {
       await expect(page.locator("main h1").first()).toBeVisible();
       await expect(page.locator("main .animate-pulse")).toHaveCount(0);
 
-      const found = new Set<Rule>();
-      for (const width of [390, 360, 320]) {
-        await page.setViewportSize({ width, height: 740 });
-        for (const rule of await brokenRules(page)) found.add(rule);
-      }
-      expect([...found].sort()).toEqual([...known].sort());
+      expect(await brokenOnPhones(page)).toEqual([...known].sort());
     });
   }
+
+  test("todo and routine dialogs", async ({ page }) => {
+    const expectDialogToFit = async (name: string) => {
+      await expect(page.getByRole("dialog", { name })).toBeVisible();
+      expect(await brokenOnPhones(page, "[role=dialog]")).toEqual([]);
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog", { name })).toBeHidden();
+    };
+    const openFromMenu = async (item: string) => {
+      await page.getByRole("button", { name: `More for ${LONG_NAME}` }).click();
+      await page.getByRole("menuitem", { name: item }).click();
+    };
+
+    await page.goto("/todos");
+    await openFromMenu("Edit");
+    await expectDialogToFit("Edit todo");
+    await openFromMenu("Delete");
+    await expectDialogToFit(`Delete "${LONG_NAME}"?`);
+
+    await page.goto("/todos?tab=routines");
+    await openFromMenu("Edit");
+    await expectDialogToFit("Edit routine");
+    await page.getByRole("button", { name: /change an earlier day/i }).click();
+    await expectDialogToFit(LONG_NAME);
+    await page.getByRole("button", { name: "Edit times of day" }).click();
+    await expectDialogToFit("Times of day");
+
+    // The choices that appear once a routine is being named.
+    await page.getByPlaceholder("New routine").fill("Read");
+    await expect(page.getByRole("group", { name: "Time of day" })).toBeVisible();
+    expect(await brokenOnPhones(page)).toEqual([]);
+
+    await page.goto("/today");
+    await page.getByRole("button", { name: "Manage routines" }).click();
+    await expectDialogToFit("Manage routines");
+  });
 });

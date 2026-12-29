@@ -7,8 +7,8 @@ import clsx from "clsx";
 import { useBodyScrollLock } from "@/lib/ui/useBodyScrollLock";
 
 /**
- * In-app confirmation modal. Renders as a centered card over a dimmed
- * backdrop. Replaces `window.confirm()` calls so prompts match the app's
+ * In-app confirmation modal, over a dimmed backdrop: from the bottom on
+ * phones, centred from 768px. Replaces `window.confirm()` calls so prompts match the app's
  * theme and don't trigger the OS-default alert UI.
  *
  * Controlled component — the parent owns `open` and handles open/close via
@@ -61,11 +61,11 @@ export default function ConfirmDialog({
       aria-modal="true"
       aria-labelledby="confirm-title"
       aria-describedby={description || children ? "confirm-desc" : undefined}
-      className="ui-modal-backdrop fixed inset-0 z-[60] flex items-center justify-center bg-black/65 backdrop-blur p-4"
+      className="ui-modal-backdrop fixed inset-0 z-[60] flex items-end justify-center bg-black/65 backdrop-blur md:items-center md:p-4"
       onClick={busy ? undefined : onCancel}
     >
       <div
-        className="ui-centered-panel w-full max-w-sm overflow-hidden rounded-lg border border-border bg-panel shadow-2xl"
+        className="ui-centered-panel w-full max-w-xl overflow-hidden rounded-t-2xl bg-[#1b1b1e] shadow-2xl md:max-w-sm md:rounded-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start gap-3 p-5">
@@ -82,7 +82,7 @@ export default function ConfirmDialog({
           <div className="min-w-0 flex-1">
             <h2
               id="confirm-title"
-              className="text-sm font-semibold text-neutral-100"
+              className="text-base font-semibold text-white"
             >
               {title}
             </h2>
@@ -93,7 +93,7 @@ export default function ConfirmDialog({
             ) : description ? (
               <p
                 id="confirm-desc"
-                className="mt-1 text-xs leading-relaxed text-muted"
+                className="mt-1 text-sm leading-relaxed text-neutral-400"
               >
                 {description}
               </p>
@@ -101,12 +101,12 @@ export default function ConfirmDialog({
           </div>
         </div>
 
-        <div className="flex items-center justify-end gap-2 border-t border-border bg-neutral-900/40 px-4 py-3">
+        <div className="flex items-center justify-end gap-2 px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
           <button
             type="button"
             onClick={onCancel}
             disabled={busy}
-            className="ui-pressable h-9 rounded-md border border-border bg-neutral-900 px-3 text-xs font-medium text-neutral-100 hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-50"
+            className="ui-pressable h-11 rounded-full bg-[#2a2a2e] px-5 text-sm font-semibold text-white hover:bg-[#343438] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {cancelLabel}
           </button>
@@ -116,9 +116,9 @@ export default function ConfirmDialog({
             disabled={busy}
             autoFocus
             className={clsx(
-              "ui-pressable h-9 rounded-md px-3 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50",
+              "ui-pressable h-11 rounded-full px-5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50",
               tone === "danger"
-                ? "bg-red-500 text-white hover:brightness-110"
+                ? "bg-red-600 text-white hover:brightness-110"
                 : "bg-accent text-neutral-900 hover:brightness-110",
             )}
           >
