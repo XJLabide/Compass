@@ -136,8 +136,8 @@ export default function MorningStep({
       </section>
       {children}
       {pinStart ? (
-        // Level with the quick capture button and clear of it on the right.
-        <div className="sticky bottom-[calc(env(safe-area-inset-bottom)+4.25rem)] z-20 mr-14 md:bottom-6">
+        // On tablets, level with the quick capture button and clear of it on the right.
+        <div className="sticky bottom-[calc(env(safe-area-inset-bottom)+4.25rem)] z-20 md:bottom-6 md:mr-14">
           <div className="rounded-[28px] bg-[#0e2b3c] p-1.5 pl-4 shadow-lg shadow-black/50 ring-1 ring-white/15">
             <div className="flex items-center justify-between gap-2">
               {count}

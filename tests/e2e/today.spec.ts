@@ -623,6 +623,6 @@ test.describe("Today", () => {
     const captureBox = (await page
       .getByRole("button", { name: "Quick capture" })
       .boundingBox())!;
-    expect(startBox.x + startBox.width).toBeLessThanOrEqual(captureBox.x);
+    expect(startBox.y + startBox.height).toBeLessThanOrEqual(captureBox.y);
   });
 });

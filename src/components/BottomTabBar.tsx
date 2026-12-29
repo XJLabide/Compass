@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
 import clsx from "clsx";
 
+import { useQuickCapture } from "@/lib/ui/quickCapture";
 import { useBodyScrollLock } from "@/lib/ui/useBodyScrollLock";
 import {
   Home,
@@ -13,6 +14,7 @@ import {
   CheckSquare,
   Wallet,
   MoreHorizontal,
+  Plus,
   CalendarDays,
   KanbanSquare,
   Settings,
@@ -30,10 +32,10 @@ type Tab = {
 };
 
 /**
- * Mobile bottom tab bar. The first four cells navigate to primary routes via
- * <Link>. The fifth cell ("More") is a button that opens a bottom-sheet
- * listing secondary routes — so the user gets a real "more" hub instead of
- * being jumped straight to settings.
+ * Mobile bottom tab bar. Four cells navigate to primary routes via <Link>,
+ * with quick capture in the middle, in reach of a thumb. The last cell
+ * ("More") is a button that opens a bottom-sheet listing secondary routes, so
+ * the user gets a real "more" hub instead of being jumped straight to settings.
  */
 const PRIMARY_TABS: Tab[] = [
   { href: "/today", label: "Today", Icon: Sun },
@@ -71,6 +73,7 @@ export default function BottomTabBar() {
   const pathname = usePathname() ?? "/";
   const router = useRouter();
   const [moreOpen, setMoreOpen] = useState(false);
+  const { open: captureOpen, setOpen: setCaptureOpen } = useQuickCapture();
 
   // Close the sheet on route change (covers cases other than the explicit
   // link clicks, e.g. browser back).
@@ -90,6 +93,30 @@ export default function BottomTabBar() {
 
   const moreActive = isInMoreSection(pathname);
 
+  const renderTab = ({ href, label, Icon }: Tab) => {
+    const active = isActive(pathname, href);
+    return (
+      <li key={href} className="flex-1">
+        <Link
+          href={href}
+          aria-current={active ? "page" : undefined}
+          className={clsx(
+            "ui-pressable flex h-14 min-w-11 flex-col items-center justify-center gap-0.5 text-xs",
+            active
+              ? "text-accent"
+              : "text-muted hover:text-neutral-200"
+          )}
+        >
+          <Icon
+            aria-hidden="true"
+            className={clsx("h-5 w-5", active && "stroke-[2.25]")}
+          />
+          <span>{label}</span>
+        </Link>
+      </li>
+    );
+  };
+
   return (
     <>
       <nav
@@ -97,29 +124,20 @@ export default function BottomTabBar() {
         className="fixed bottom-0 inset-x-0 z-40 border-t border-border bg-panel/95 backdrop-blur pb-[env(safe-area-inset-bottom)] md:hidden"
       >
         <ul className="mx-auto flex max-w-md items-stretch justify-around">
-          {PRIMARY_TABS.map(({ href, label, Icon }) => {
-            const active = isActive(pathname, href);
-            return (
-              <li key={href} className="flex-1">
-                <Link
-                  href={href}
-                  aria-current={active ? "page" : undefined}
-                  className={clsx(
-                    "ui-pressable flex h-14 min-w-11 flex-col items-center justify-center gap-0.5 text-xs",
-                    active
-                      ? "text-accent"
-                      : "text-muted hover:text-neutral-200"
-                  )}
-                >
-                  <Icon
-                    aria-hidden="true"
-                    className={clsx("h-5 w-5", active && "stroke-[2.25]")}
-                  />
-                  <span>{label}</span>
-                </Link>
-              </li>
-            );
-          })}
+          {PRIMARY_TABS.slice(0, 2).map(renderTab)}
+          <li className="flex flex-1 items-center justify-center">
+            <button
+              type="button"
+              onClick={() => setCaptureOpen(true)}
+              aria-label="Quick capture"
+              aria-haspopup="dialog"
+              aria-expanded={captureOpen}
+              className="ui-icon-pressable flex h-11 w-11 items-center justify-center rounded-full bg-[#2a2a2e] text-accent hover:bg-[#343438] focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+            >
+              <Plus aria-hidden="true" className="h-6 w-6" />
+            </button>
+          </li>
+          {PRIMARY_TABS.slice(2).map(renderTab)}
           <li className="flex-1">
             <button
               type="button"

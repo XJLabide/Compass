@@ -29,6 +29,7 @@ import { usePathname } from "next/navigation";
 import StartDayPrompt from "@/components/day/StartDayPrompt";
 import { useUserData } from "@/lib/data/UserDataProvider";
 import { useActiveDay } from "@/lib/day/ActiveDayProvider";
+import { useQuickCapture } from "@/lib/ui/quickCapture";
 import { useBodyScrollLock } from "@/lib/ui/useBodyScrollLock";
 import {
   accountsPath,
@@ -58,7 +59,7 @@ import { isLegacySeededAccount } from "@/lib/money/legacyFinanceSeeds";
  * without leaving the current page.
  *
  * Positioning:
- *   - Mobile: bottom-right, just above the bottom tab bar and iOS home inset
+ *   - Mobile: the middle of the bottom tab bar, which opens this sheet
  *   - Desktop (md+): bottom-right of the viewport, larger inset
  */
 type CaptureKind = "weight" | "mood" | "water" | "expense" | "todo" | null;
@@ -82,13 +83,13 @@ export default function QuickCaptureFab() {
     isCarriedOver,
   } = useActiveDay();
 
-  const [open, setOpen] = useState(false);
+  const { open, setOpen } = useQuickCapture();
   const [kind, setKind] = useState<CaptureKind>(null);
 
   const close = useCallback(() => {
     setOpen(false);
     setKind(null);
-  }, []);
+  }, [setOpen]);
 
   // Close on Escape
   useEffect(() => {
@@ -102,19 +103,25 @@ export default function QuickCaptureFab() {
 
   useBodyScrollLock(open);
 
+  if (!uid) return null;
+
   // These pages have their own bottom actions that the button would cover.
-  if (!uid || pathname === "/money" || pathname === "/check-in") return null;
+  const showButton = pathname !== "/money" && pathname !== "/check-in";
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        aria-label="Quick capture"
-        className="ui-pressable fixed bottom-[calc(env(safe-area-inset-bottom)+4.75rem)] right-3 z-30 flex h-12 w-12 items-center justify-center rounded-lg border border-border bg-panel text-accent shadow-md shadow-black/30 hover:border-accent/50 hover:bg-neutral-900 active:bg-neutral-800 md:bottom-6 md:right-6"
-      >
-        <Plus className="h-5 w-5" />
-      </button>
+      {showButton ? (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-label="Quick capture"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          className="ui-pressable fixed bottom-6 right-6 z-30 hidden h-12 w-12 items-center justify-center rounded-lg border border-border bg-panel text-accent shadow-md shadow-black/30 hover:border-accent/50 hover:bg-neutral-900 active:bg-neutral-800 md:flex"
+        >
+          <Plus className="h-5 w-5" />
+        </button>
+      ) : null}
 
       {open ? (
         <div
@@ -122,12 +129,15 @@ export default function QuickCaptureFab() {
           onClick={close}
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="quick-capture-title"
             className="ui-bottom-sheet w-full max-w-md rounded-t-lg border border-border bg-panel p-3 pb-[max(1rem,calc(env(safe-area-inset-bottom)+0.75rem))] shadow-lg md:rounded-lg md:p-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-border pb-2">
               <div>
-                <span className="text-sm font-semibold text-neutral-200">
+                <span id="quick-capture-title" className="text-sm font-semibold text-neutral-200">
                   {kind ? `Log ${kind}` : "Quick capture"}
                 </span>
                 {hasActiveDay ? (
@@ -140,7 +150,7 @@ export default function QuickCaptureFab() {
                 type="button"
                 onClick={close}
                 aria-label="Close"
-                className="ui-icon-pressable rounded-md p-1.5 text-muted hover:bg-neutral-800 hover:text-neutral-200"
+                className="ui-icon-pressable flex h-11 w-11 items-center justify-center rounded-full text-muted hover:bg-neutral-800 hover:text-neutral-200"
               >
                 <X className="h-4 w-4" />
               </button>
