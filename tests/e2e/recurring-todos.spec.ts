@@ -110,7 +110,7 @@ test.describe("Completing a repeating todo", () => {
     await page.goto("/calendar");
 
     // The agenda view (mobile) also lists tomorrow's copy under the same name.
-    await page.getByRole("button", { name: "Toggle Water plants" }).first().click();
+    await page.getByRole("checkbox", { name: "Water plants" }).first().click();
 
     await expectOneNextOccurrence(page, uid);
   });

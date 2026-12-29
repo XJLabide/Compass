@@ -48,6 +48,7 @@ import {
   BLUE_HERO_CARD_CLASS,
 } from "@/lib/ui/heroStyles";
 import { useMediaQuery } from "@/lib/ui/useMediaQuery";
+import { useMinuteClock } from "@/lib/ui/useMinuteClock";
 import { computeLocalDate } from "@/lib/workout/scheduling";
 
 type CardName = "due" | "schedule" | "routines";
@@ -64,15 +65,6 @@ const CARD_ORDER: Record<DayBlock, CardName[]> = {
 const SIDE_ROUTINES = 5;
 
 const NO_PRIORITIES: DailyPriority[] = [];
-
-function useMinuteClock(): Date {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), 60_000);
-    return () => clearInterval(id);
-  }, []);
-  return now;
-}
 
 export default function TodayPage() {
   const { uid, profile, program, programLoaded } = useUserData();

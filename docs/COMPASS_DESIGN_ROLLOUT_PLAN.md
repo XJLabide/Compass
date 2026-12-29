@@ -4,7 +4,7 @@ One page pattern for every page, phone first. Written against commit `bcd7fc9` o
 
 - Designs: [Compass single design pattern](https://claude.ai/artifact/1UZzMNMsDBZdWjS9vV1Mzm) (private). Start on its Phone page.
 - Rules: [DESIGN.md](../DESIGN.md). Step 2 updates it with what the pattern adds.
-- Status: steps 0 to 8 are built. Next is step 9, Calendar.
+- Status: steps 0 to 9 are built. Next is step 10, Projects.
 
 ## What we are fixing
 
@@ -196,6 +196,8 @@ Built. Calculations and saving are unchanged. Deleting a fee, account or investm
 
 ### Step 9. Calendar
 
+Built. What is saved has not changed. The page is now split into `components/calendar/` and `lib/calendar/items.ts`. Events at the same time sit side by side, and the timeline stretches to fit early and late ones. Agenda lists only days that have something. Planned workouts are in the design but not in Calendar yet; they belong to part 2.
+
 - File: `calendar/page.tsx`.
 - "My Calendar" becomes "Calendar". On phones, month days show dots and the chosen day is listed below.
 - The short block shows what is next, using `nextEntry` from `lib/today/schedule.ts`. It covers today only; later days come in part 2.
@@ -240,7 +242,7 @@ These are not restyling. Each can be added alone, after its page's step.
 | Calories this week, with target line | Nutrition | Exists |
 | Bodyweight, sleep and mood beside the form | Daily log | Exists |
 | Due soon, finished this month, todos finished | Projects | Exists: `dueDate` and `completedAt` |
-| Next event on a later day, quick add | Calendar | Exists |
+| Next event on a later day, quick add, planned workouts | Calendar | Exists |
 | Milestones ahead | Goals | **Needs a date field in the goal form.** The data type allows a milestone date, but the app never asks for one, so your milestones have none. |
 | Add next step to Today | Goals | Exists: same action as the reminder on Today |
 | Category amounts in the budget block | Finances | Exists: `categoryBudgetsMinor` |

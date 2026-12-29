@@ -19,6 +19,7 @@ export interface RowAction {
   disabled?: boolean;
   /** Runs once the menu is gone, so the dialog can take the focus. */
   opensDialog?: boolean;
+  testId?: string;
 }
 
 /** One full-size button for everything a row can do besides its main tap. */
@@ -50,10 +51,11 @@ export default function RowMenu({
         }}
         className="min-w-44 rounded-2xl border-white/10 bg-[#2a2a2e] p-1.5 text-neutral-100"
       >
-        {actions.map(({ label, Icon, onSelect, danger, disabled, opensDialog }) => (
+        {actions.map(({ label, Icon, onSelect, danger, disabled, opensDialog, testId }) => (
           <DropdownMenuItem
             key={label}
             disabled={disabled}
+            data-testid={testId}
             onSelect={() => {
               if (opensDialog) afterClose.current = onSelect;
               else onSelect();

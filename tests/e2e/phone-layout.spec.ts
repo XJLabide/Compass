@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { clearEmulators, seedUserDocument, signIn } from "./fixtures/auth";
+import { seedCalendar } from "./fixtures/calendar";
 import { seedActivity, seedProgram } from "./fixtures/fitness";
 import { daysAgo, seedBusyHome } from "./fixtures/home";
 import { seedMoney, seedWealth } from "./fixtures/money";
@@ -22,7 +23,7 @@ const PAGES: { path: string; known: Rule[] }[] = [
   { path: "/fitness/running", known: [] },
   { path: "/fitness/sports", known: [] },
   { path: "/workout", known: [] },
-  { path: "/calendar", known: ["cut off", "small controls"] },
+  { path: "/calendar", known: [] },
   { path: "/projects", known: ["cut off", "small controls", "zooming fields"] },
   { path: "/goals", known: ["small controls"] },
   { path: "/todos", known: [] },
@@ -319,6 +320,24 @@ test.describe("phone layout", () => {
     await page.getByRole("button", { name: "Add stock or ETF" }).click();
     await expectDialogToFit("Add stock or ETF");
     await openTab("Net worth", "What it is made of");
+  });
+
+  test("every Calendar view, with its dialogs", async ({ page }) => {
+    test.slow();
+    await seedCalendar(uid, LONG_NAME);
+    await page.goto("/calendar");
+    for (const view of ["Agenda", "Day", "Week", "Month"]) {
+      await page.getByRole("tab", { name: view }).click();
+      await expect(page.getByRole("button", { name: `More for ${LONG_NAME}` }).first()).toBeVisible();
+      expect(await brokenOnPhones(page), view).toEqual([]);
+    }
+    await page.getByRole("button", { name: "Add event" }).click();
+    for (const kind of ["Event", "Class", "Todo"]) {
+      await page.getByRole("dialog").getByRole("button", { name: kind, exact: true }).click();
+      expect(await brokenOnPhones(page, "[role=dialog]"), kind).toEqual([]);
+    }
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toBeHidden();
   });
 
   test("a chat with Nori and its list of chats", async ({ page }) => {
