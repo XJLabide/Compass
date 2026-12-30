@@ -2,12 +2,21 @@
 
 import { Timestamp } from "firebase/firestore";
 import { useEffect, useState } from "react";
+import clsx from "clsx";
 
-import type { DailyDoc, FavoriteFood, LoggedMealItem, Profile } from "@/lib/db/types";
+import type {
+  DailyDoc,
+  FavoriteFood,
+  LocalDate,
+  LoggedMealItem,
+  Profile,
+} from "@/lib/db/types";
 import { countLabel } from "@/lib/fitness/format";
 import { MEALS, sumFood, type MealCategory, type NewMealItem } from "@/lib/nutrition/meals";
 import { hourIn, mealAtHour, quickFoods } from "@/lib/nutrition/quickFoods";
 import { CARD_BUTTON_CLASS } from "@/lib/ui/heroStyles";
+import { calorieWeek } from "@/lib/nutrition/week";
+import CalorieWeekCard from "./CalorieWeekCard";
 import CaloriesBlock from "./CaloriesBlock";
 import CopyDayDialog from "./CopyDayDialog";
 import FoodLibraryDialog from "./FoodLibraryDialog";
@@ -24,6 +33,7 @@ export default function NutritionDay({
   title,
   items,
   profile,
+  date,
   isToday,
   recentDays,
   dayBefore,
@@ -37,11 +47,12 @@ export default function NutritionDay({
   title: string;
   items: LoggedMealItem[];
   profile: Profile;
+  date: LocalDate;
   isToday: boolean;
   /** The two weeks before this day. */
   recentDays: DailyDoc[];
   /** The date of the day before this one. */
-  dayBefore: string;
+  dayBefore: LocalDate;
   readOnly: boolean;
   /** The library's button sits in the page's title row. */
   libraryOpen: boolean;
@@ -68,6 +79,7 @@ export default function NutritionDay({
 
   const totals = sumFood(items);
   const calorieTarget = profile.calorieTargetKcal || 2000;
+  const week = calorieWeek(recentDays, date, totals.calories, isToday);
   const macros: Macro[] = [
     {
       label: "Protein",
@@ -111,8 +123,9 @@ export default function NutritionDay({
   };
 
   return (
-    <div className="space-y-3">
-      <div className="grid gap-3 lg:grid-cols-[minmax(0,1.18fr)_minmax(0,1fr)]">
+    <>
+      {/* On wide screens: calories and macros, then foods and the week, then meals. */}
+      <div className="grid gap-3 lg:grid-cols-[minmax(0,1.18fr)_minmax(0,1fr)] [&>*]:min-w-0">
         <CaloriesBlock
           title={title}
           logged={totals.calories}
@@ -123,9 +136,10 @@ export default function NutritionDay({
         />
         {/* Second on phones, so a usual food is one tap away. */}
         {readOnly ? null : (
-          <div className="lg:order-last lg:col-span-2">
+          <div className={clsx("grid lg:order-1", !week && "lg:col-span-2")}>
             <QuickFoodsCard
               {...suggestions}
+              isWide={!week}
               meal={meal}
               onMealChange={setMeal}
               onAdd={(food) => {
@@ -137,6 +151,25 @@ export default function NutritionDay({
           </div>
         )}
         <MacrosCard macros={macros} calorieTarget={calorieTarget} hasFood={items.length > 0} />
+        <div className="lg:order-2 lg:col-span-2">
+          <MealCards
+            items={items}
+            onLog={readOnly ? undefined : startLogging}
+            onDelete={
+              readOnly
+                ? undefined
+                : (deleted) => {
+                    onItemsChange(items.filter(({ id }) => id !== deleted.id));
+                    setAdded(null);
+                  }
+            }
+          />
+        </div>
+        {week ? (
+          <div className={clsx("grid lg:order-1", readOnly && "lg:col-span-2")}>
+            <CalorieWeekCard {...week} target={calorieTarget} date={date} isToday={isToday} />
+          </div>
+        ) : null}
       </div>
       {readOnly ? null : (
         <AddedNotice
@@ -147,18 +180,6 @@ export default function NutritionDay({
           }}
         />
       )}
-      <MealCards
-        items={items}
-        onLog={readOnly ? undefined : startLogging}
-        onDelete={
-          readOnly
-            ? undefined
-            : (deleted) => {
-                onItemsChange(items.filter(({ id }) => id !== deleted.id));
-                setAdded(null);
-              }
-        }
-      />
       {readOnly ? null : (
         <>
           <LogFoodDialog
@@ -200,7 +221,7 @@ export default function NutritionDay({
           />
         </>
       )}
-    </div>
+    </>
   );
 }
 

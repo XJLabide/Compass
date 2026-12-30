@@ -259,7 +259,7 @@ These are not restyling. Each can be added alone, after its page's step.
 | Setup checklist and starter buttons | Home, Today, Todos | Exists: they fill in forms already there |
 | Program cards | Fitness | Exists: four programs in `programTemplates.ts` |
 | Quick foods on the page, copy yesterday | Nutrition | **Built.** "Log again" sits right under the calories on phones, not at the end as drawn, so a usual food is one tap away. |
-| Calories this week, with target line | Nutrition | Exists |
+| Calories this week, with target line | Nutrition | **Built.** Shows from three finished days with food. Today and days without food are left out of the average. Tapping a bar opens that day. |
 | Bodyweight, sleep and mood beside the form | Daily log | Exists |
 | Due soon, finished this month, todos finished | Projects | Exists: `dueDate` and `completedAt` |
 | Next event on a later day, quick add, planned workouts | Calendar | Exists |

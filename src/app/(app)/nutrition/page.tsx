@@ -132,6 +132,7 @@ export default function NutritionPage() {
             title={isToday ? "Left to eat today" : `Left on ${shortDate(date)}`}
             items={day.items}
             profile={effectiveProfile}
+            date={date}
             isToday={isToday}
             recentDays={recentDays}
             dayBefore={shiftLocalDate(date, -1)}

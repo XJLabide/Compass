@@ -169,7 +169,7 @@ test.describe("phone layout", () => {
 
   test("Nutrition with food, its dialogs and its history", async ({ page }) => {
     const food = { name: LONG_NAME, calories: 1240, proteinG: 82.5, carbsG: 130, fatG: 34 };
-    for (const [index, days] of [0, 9, 18].entries()) {
+    for (const [index, days] of [0, 9, 18, 1, 2, 3].entries()) {
       await seedUserDocument(uid, `daily/${daysAgo(days)}`, {
         localDate: daysAgo(days),
         loggedMeals: ["breakfast", "lunch", "snack"].map((category) => ({

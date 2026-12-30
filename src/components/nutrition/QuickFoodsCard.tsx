@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Check, Plus } from "lucide-react";
+import clsx from "clsx";
 
 import Card from "@/components/ui/Card";
 import { FIELD_CLASS } from "@/components/ui/Field";
@@ -16,6 +17,7 @@ const ADDED_MS = 1_500;
 export default function QuickFoodsCard({
   foods,
   isFromYou,
+  isWide,
   meal,
   onMealChange,
   onAdd,
@@ -23,6 +25,8 @@ export default function QuickFoodsCard({
   foods: QuickFood[];
   /** False while these are only common foods. */
   isFromYou: boolean;
+  /** Has the whole row on wide screens. */
+  isWide: boolean;
   meal: MealCategory;
   onMealChange: (meal: MealCategory) => void;
   onAdd: (food: QuickFood) => void;
@@ -56,7 +60,12 @@ export default function QuickFoodsCard({
         </label>
       }
     >
-      <ul className="divide-y divide-white/10 lg:grid lg:grid-cols-2 lg:gap-x-10 lg:divide-y-0">
+      <ul
+        className={clsx(
+          "divide-y divide-white/10",
+          isWide && "lg:grid lg:grid-cols-2 lg:gap-x-10 lg:divide-y-0",
+        )}
+      >
         {foods.map((food) => {
           const isAdded = added === food.name;
           return (
