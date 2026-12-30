@@ -51,7 +51,7 @@ const UTILITY_ITEMS: NavItem[] = [
 function isActive(pathname: string, href: string): boolean {
   if (href === "/") return pathname === "/";
   if (href === "/fitness") {
-    return pathname === "/fitness" || pathname.startsWith("/fitness/") || pathname === "/workout" || pathname.startsWith("/workout/");
+    return pathname === "/fitness" || pathname.startsWith("/fitness/") || pathname === "/workout" || pathname.startsWith("/workout/") || pathname.startsWith("/exercise/");
   }
   return pathname === href || pathname.startsWith(`${href}/`);
 }

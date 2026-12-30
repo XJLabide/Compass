@@ -499,6 +499,29 @@ test.describe("phone layout", () => {
     await expectDialogToFit("Lower body");
   });
 
+  test("an exercise with a long name and history", async ({ page }) => {
+    await seedWorkout(uid, LONG_NAME);
+    await seedUserDocument(uid, "exercises/back-squat", {
+      name: LONG_NAME,
+      primaryMuscle: "quads",
+      category: "compound",
+      seeded: false,
+    });
+    for (const days of [14, 21, 28]) {
+      await seedUserDocument(uid, `sessions/older-${days}`, {
+        localDate: daysAgo(days),
+        date: new Date(Date.now() - days * 86_400_000),
+        status: "completed",
+        name: LONG_NAME,
+        activityType: "weight_lifting",
+        sets: [{ exerciseId: "back-squat", order: 0, weightKg: 102.5 - days, reps: 12 }],
+      });
+    }
+    await page.goto("/exercise/back-squat");
+    await expect(page.getByRole("region", { name: "Estimated one-rep max" })).toBeVisible();
+    expect(await brokenOnPhones(page)).toEqual([]);
+  });
+
   test("a chat with Nori and its list of chats", async ({ page }) => {
     const messages = [
       { role: "user", content: `${LONG_NAME}, and tell me what is left` },

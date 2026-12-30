@@ -160,7 +160,7 @@ A workout in progress keeps weight, reps and the log button fixed at the bottom 
 
 ## Known differences
 
-Exercise, activity and day details, setup and sign-in have not been rebuilt yet. Do not copy their details.
+Activity and day details, setup and sign-in have not been rebuilt yet. Do not copy their details.
 
 Bank card artwork in Finances is drawn like the real cards, so it is exempt from the 12px rule and its shapes may run past the card's edge. Mark it with `data-artwork`.
 

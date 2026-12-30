@@ -9,11 +9,14 @@ import { countLabel } from "@/lib/fitness/format";
 
 /** What was done, once a workout is over. Its sets can no longer change. */
 export default function FinishedWorkout({
+  workoutId,
   session,
   exercises,
   setsByExercise,
   unitSystem,
 }: {
+  /** So an exercise's history can come back here. */
+  workoutId: string;
   session: SessionDoc;
   exercises: PlannedExercise[];
   setsByExercise: ReadonlyMap<string, LoggedSet[]>;
@@ -48,7 +51,7 @@ export default function FinishedWorkout({
             title={name}
             action={
               <Link
-                href={`/exercise/${exerciseId}`}
+                href={`/exercise/${exerciseId}?from=${workoutId}`}
                 aria-label={`History of ${name}`}
                 className={clsx(CARD_LINK_CLASS, "shrink-0")}
               >

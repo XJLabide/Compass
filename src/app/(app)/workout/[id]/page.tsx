@@ -891,6 +891,7 @@ export default function WorkoutSessionPage() {
             {current ? (
               <CurrentExercise
                 key={current.exerciseId}
+                workoutId={sessionId}
                 exercise={current}
                 setCount={currentSets.length}
                 isDone={currentDone && !oneMore}
@@ -993,6 +994,7 @@ export default function WorkoutSessionPage() {
           ) : null}
           {session.status === "in_progress" ? null : (
             <FinishedWorkout
+              workoutId={sessionId}
               session={session}
               exercises={plannedExercises}
               setsByExercise={

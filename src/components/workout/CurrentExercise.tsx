@@ -20,6 +20,7 @@ export function repRange({ repRangeLow, repRangeHigh }: PlannedExercise, joiner 
 
 /** The exercise being done now: which set, what to aim for, and last time. */
 export default function CurrentExercise({
+  workoutId,
   exercise,
   setCount,
   isDone,
@@ -28,6 +29,8 @@ export default function CurrentExercise({
   gifUrl,
   instructions = [],
 }: {
+  /** So the history page can come back here. */
+  workoutId: string;
   exercise: PlannedExercise;
   /** Sets logged so far. */
   setCount: number;
@@ -81,7 +84,7 @@ export default function CurrentExercise({
           </button>
         ) : null}
         <Link
-          href={`/exercise/${exercise.exerciseId}`}
+          href={`/exercise/${exercise.exerciseId}?from=${workoutId}`}
           aria-label={`History of ${name}`}
           className={QUIET_BUTTON_CLASS}
         >
