@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { CalendarCheck, ChevronLeft, Flag, Pencil, Plus } from "lucide-react";
+import { CalendarCheck, Flag, Pencil, Plus } from "lucide-react";
 import {
   doc,
   onSnapshot,
@@ -25,6 +25,7 @@ import type {
   SessionDoc,
 } from "@/lib/db/types";
 
+import BackLink from "@/components/ui/BackLink";
 import Card, { CARD_LINK_CLASS, CardSkeleton, InlineError } from "@/components/ui/Card";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import RowMenu, { type RowAction } from "@/components/ui/RowMenu";
@@ -787,13 +788,7 @@ export default function WorkoutSessionPage() {
 
   const header = (
     <header className="flex items-center gap-2">
-      <Link
-        href="/workout"
-        aria-label="Back to Fitness"
-        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#202023] text-white transition-colors hover:bg-[#2a2a2e] focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
-      >
-        <ChevronLeft aria-hidden="true" className="h-5 w-5" />
-      </Link>
+      <BackLink href="/workout" label="Back to Fitness" />
       <div className="min-w-0 flex-1">
         <h1 className="line-clamp-2 break-words text-lg font-semibold leading-tight text-white">
           {session?.name ?? "Workout"}

@@ -4,7 +4,7 @@ One page pattern for every page, phone first. Written against commit `bcd7fc9` o
 
 - Designs: [Compass single design pattern](https://claude.ai/artifact/1UZzMNMsDBZdWjS9vV1Mzm) (private). Start on its Phone page.
 - Rules: [DESIGN.md](../DESIGN.md). Step 2 updates it with what the pattern adds.
-- Status: steps 0 to 12 and the workout screen of step 13 are built. Next are the other screens in step 13.
+- Status: steps 0 to 12, and the workout screen and program editor of step 13, are built. Next are the other screens in step 13.
 
 ## What we are fixing
 
@@ -234,6 +234,8 @@ Built. What is saved has not changed. Coming back from Google opens Integrations
 ### Step 13. Remaining screens and clean-up
 
 Workout in progress: built. How sets are saved, synced and recovered has not changed. On purpose, four things work differently: the log button saves one set unless you pick more, the tab bar is hidden during a workout, finishing early asks first, and a finished workout shows a summary that cannot be edited.
+
+Program editor: built. What is stored has not changed. Each dialog saves its own change, so there is no separate Save on the page, and deleting a workout asks first. It shares the exercise editor and picker with the rest of Fitness, so its own picker is gone.
 
 - Workout in progress (`workout/[id]`), program editor, exercise detail, activity detail, `history/[date]`, setup wizard and sign-in. These have no mockups, so design the workout screen on the canvas before building it. It is used mid-set, one-handed and offline (ADR 0009), so it needs its own care.
 - Remove the floating + button on desktop, and old styles that nothing uses.

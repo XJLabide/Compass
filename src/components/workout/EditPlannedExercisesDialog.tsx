@@ -72,6 +72,8 @@ export interface EditPlannedExercisesDialogProps {
    */
   loggedExerciseIds?: Set<string>;
   onSave: (next: PlannedExercise[], swaps: PlannedExerciseSwap[]) => void;
+  /** Why the last save failed, for a parent that keeps this open until it is saved. */
+  error?: string | null;
   onCancel: () => void;
 }
 
@@ -131,6 +133,7 @@ export default function EditPlannedExercisesDialog({
   initial,
   loggedExerciseIds,
   onSave,
+  error,
   onCancel,
 }: EditPlannedExercisesDialogProps) {
   const { user } = useAuth();
@@ -323,8 +326,9 @@ export default function EditPlannedExercisesDialog({
     const trimmed = value.slice(0, 500);
     setDraft((prev) => {
       const next = [...prev];
-      const cleaned = trimmed.length === 0 ? undefined : trimmed;
-      next[index] = { ...next[index], notes: cleaned };
+      // Leave an empty note out: Firestore refuses to save undefined.
+      const { notes: _old, ...rest } = next[index];
+      next[index] = trimmed.length === 0 ? rest : { ...rest, notes: trimmed };
       return next;
     });
   }
@@ -611,7 +615,7 @@ export default function EditPlannedExercisesDialog({
           <button type="button" onClick={handleSave} className={`${SUBMIT_BUTTON_CLASS} w-full`}>
             Save
           </button>
-          <InlineError>{saveError}</InlineError>
+          <InlineError>{saveError ?? error}</InlineError>
         </PageDialogFooter>
       </PageDialog>
 

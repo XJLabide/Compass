@@ -140,6 +140,7 @@ Use these instead of drawing a page's own version. All are in `src/components/ui
 | Part | For |
 | --- | --- |
 | `PageHeader` | The title row |
+| `BackLink` | The way out of a page that is not in the tab bar, before its title |
 | `Block` | The one coloured block |
 | `Card` | Everything else on the page |
 | `PageTabs` | Switching what a page shows |
@@ -159,7 +160,7 @@ A workout in progress keeps weight, reps and the log button fixed at the bottom 
 
 ## Known differences
 
-The program editor, exercise, activity and day details, setup and sign-in have not been rebuilt yet. Do not copy their details.
+Exercise, activity and day details, setup and sign-in have not been rebuilt yet. Do not copy their details.
 
 Bank card artwork in Finances is drawn like the real cards, so it is exempt from the 12px rule and its shapes may run past the card's edge. Mark it with `data-artwork`.
 

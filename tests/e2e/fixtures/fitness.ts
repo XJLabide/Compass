@@ -11,9 +11,13 @@ const planned = (exerciseId: string, name: string, order: number, reps = [8, 12]
 });
 
 /** Two workouts, each planned every other day of the week. */
-export async function seedProgram(uid: string, extraName = "Split squat"): Promise<void> {
+export async function seedProgram(
+  uid: string,
+  extraName = "Split squat",
+  programName = "Upper and lower",
+): Promise<void> {
   await seedUserDocument(uid, "program/active", {
-    name: "Upper and lower",
+    name: programName,
     sessions: [
       {
         id: "lower",

@@ -479,6 +479,26 @@ test.describe("phone layout", () => {
     expect(await brokenOnPhones(page)).toEqual([]);
   });
 
+  test("the program and its dialogs, with long names", async ({ page }) => {
+    test.slow();
+    await seedProgram(uid, LONG_NAME, LONG_NAME);
+    await page.goto("/workout/program");
+    await expect(page.getByRole("region", { name: "Lower body" })).toBeVisible();
+    expect(await brokenOnPhones(page)).toEqual([]);
+    const expectDialogToFit = async (name: string) => {
+      await expect(page.getByRole("dialog", { name })).toBeVisible();
+      expect(await brokenOnPhones(page, "[role=dialog]"), name).toEqual([]);
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog", { name })).toBeHidden();
+    };
+    await page.getByRole("button", { name: "Add workout" }).click();
+    await expectDialogToFit("Add workout");
+    await page.getByRole("button", { name: "Switch program" }).click();
+    await expectDialogToFit("Switch program");
+    await page.getByRole("button", { name: "Edit exercises in Lower body" }).click();
+    await expectDialogToFit("Lower body");
+  });
+
   test("a chat with Nori and its list of chats", async ({ page }) => {
     const messages = [
       { role: "user", content: `${LONG_NAME}, and tell me what is left` },
