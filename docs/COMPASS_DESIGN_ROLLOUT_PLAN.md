@@ -4,7 +4,7 @@ One page pattern for every page, phone first. Written against commit `bcd7fc9` o
 
 - Designs: [Compass single design pattern](https://claude.ai/artifact/1UZzMNMsDBZdWjS9vV1Mzm) (private). Start on its Phone page.
 - Rules: [DESIGN.md](../DESIGN.md). Step 2 updates it with what the pattern adds.
-- Status: steps 0 to 12, and every screen of step 13, are built. Next is the clean-up in step 13.
+- Status: part 1 (steps 0 to 13) is built. Next: check it on a real iPhone, then part 2.
 
 ## What we are fixing
 
@@ -247,6 +247,8 @@ Setup and sign-in: built. Two things work differently on purpose. Finishing setu
 
 - Workout in progress (`workout/[id]`), program editor, exercise detail, activity detail, `history/[date]`, setup wizard and sign-in. These have no mockups, so design the workout screen on the canvas before building it. It is used mid-set, one-handed and offline (ADR 0009), so it needs its own care.
 - Remove the floating + button on desktop, and old styles that nothing uses.
+
+Clean-up: done. On desktop, quick capture is at the top of the sidebar instead of floating. It was planned for the title row, but some pages already have two controls there. The dialog itself still had the old design, so it was rebuilt too. Water is now added to the day's total, where it used to replace it, and saving works offline. Unused components, functions, styles and nine packages are gone.
 
 ## Part 2: new features shown in the designs
 

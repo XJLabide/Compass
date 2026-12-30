@@ -18,8 +18,10 @@ import {
   Sparkles,
   Wallet,
   Flame,
+  Plus,
   type LucideIcon,
 } from "lucide-react";
+import { useQuickCapture } from "@/lib/ui/quickCapture";
 import { useSidebar } from "@/lib/ui/sidebar-state";
 
 type NavItem = {
@@ -142,6 +144,7 @@ function NavSection({
 
 export default function Sidebar() {
   const { collapsed, toggle } = useSidebar();
+  const { open: captureOpen, setOpen: setCaptureOpen } = useQuickCapture();
   const pathname = usePathname() ?? "/";
 
   return (
@@ -188,6 +191,21 @@ export default function Sidebar() {
 
       {/* Nav items */}
       <nav className="flex flex-1 flex-col overflow-y-auto px-2 py-3">
+        <button
+          type="button"
+          onClick={() => setCaptureOpen(true)}
+          aria-label="Quick capture"
+          aria-haspopup="dialog"
+          aria-expanded={captureOpen}
+          title={collapsed ? "Quick capture" : undefined}
+          className={clsx(
+            "mb-3 flex h-11 shrink-0 items-center justify-center gap-2 rounded-full bg-[#2a2a2e] text-sm font-semibold text-white transition-colors hover:bg-[#343438] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70",
+            collapsed && "mx-auto w-11",
+          )}
+        >
+          <Plus aria-hidden="true" className="h-5 w-5 shrink-0 text-accent" />
+          {collapsed ? null : "Quick capture"}
+        </button>
         <div className="space-y-3">
           <NavSection items={NAV_ITEMS} collapsed={collapsed} pathname={pathname} />
           <div className="mx-2 border-t border-border/70" />

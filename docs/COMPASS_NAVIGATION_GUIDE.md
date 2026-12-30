@@ -43,7 +43,7 @@ Make navigation easy to find and use on both mobile and desktop. The user emphas
 ### Quick capture
 
 - On phones, the + in the middle of the bottom bar opens quick capture on every page. The four sections and More keep their order around it.
-- On wider screens it is a button in the corner until every page has the shared title row.
+- On wider screens it is the first button in the sidebar.
 
 ### More menu
 

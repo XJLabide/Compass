@@ -9,7 +9,7 @@ import { ActiveDayProvider } from "@/lib/day/ActiveDayProvider";
 import SidebarAwareMain from "@/components/SidebarAwareMain";
 import OnboardingWizard from "@/components/onboarding/OnboardingWizard";
 import { QuickCaptureProvider } from "@/lib/ui/quickCapture";
-import QuickCaptureFab from "@/components/QuickCaptureFab";
+import QuickCapture from "@/components/capture/QuickCapture";
 import NotificationsManager from "@/components/NotificationsManager";
 import AppearanceRuntime from "@/components/settings/AppearanceRuntime";
 
@@ -36,7 +36,7 @@ export default function AppShellLayout({
                   <SeedErrorBanner />
                   {children}
                 </SidebarAwareMain>
-                <QuickCaptureFab />
+                <QuickCapture />
                 <OnboardingWizard />
                 <NotificationsManager />
               </div>
