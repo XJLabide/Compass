@@ -146,6 +146,7 @@ Use these instead of drawing a page's own version. All are in `src/components/ui
 | `PageTabs` | Switching what a page shows |
 | `CheckRow` | A row that is ticked off |
 | `Choice` | A pill that sets a value |
+| `ChoiceCard` | The same for options that each need a sentence |
 | `FactList` | Labelled values in two columns |
 | `CardColumns` | Cards of different heights, packed into two columns on desktop |
 | `RowMenu` | Everything else a row can do: edit, move, delete |
@@ -161,8 +162,6 @@ Use these instead of drawing a page's own version. All are in `src/components/ui
 A workout in progress keeps weight, reps and the log button fixed at the bottom on phones, in place of the tab bar (`useHideTabBar`). Use this only where one action repeats for the whole visit. The bar rises above the keyboard, the page leaves room under its last button, and the round back button at the top is the way out.
 
 ## Known differences
-
-Setup and sign-in have not been rebuilt yet. Do not copy their details.
 
 Bank card artwork in Finances is drawn like the real cards, so it is exempt from the 12px rule and its shapes may run past the card's edge. Mark it with `data-artwork`.
 

@@ -88,7 +88,7 @@ test("signed-in user can complete onboarding", async ({ page }) => {
   await expect(page.getByText(/step 1 of 6/i)).toBeVisible({ timeout: 10_000 });
 
   await completeOnboarding(page, { requireWizard: true, currency: "EUR" });
-  await expect(page.getByText(/welcome to compass/i)).not.toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 
   // Setup closes once the profile is on the device, before the server has it.
   await expect
@@ -102,7 +102,9 @@ test("signed-in user can complete onboarding", async ({ page }) => {
   expect(profile?.createdAt?.timestampValue).toEqual(expect.any(String));
   expect(profile?.routineTimeBlocks).toBeTruthy();
   expect(profile?.nutritionSetupComplete?.booleanValue).toBe(true);
-  expect(profile?.activeDayDate?.stringValue).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  // Setup does not start the day. That only happens on Today, where it ends.
+  expect(profile?.activeDayDate).toBeUndefined();
+  await expect(page).toHaveURL(/\/today$/);
   expect(profile?.calorieTargetKcal?.integerValue).toBe("3035");
   expect(profile?.proteinTargetG?.integerValue).toBe("128");
   expect(profile?.carbTargetG?.integerValue).toBe("441");
@@ -116,6 +118,11 @@ test("signed-in user can complete onboarding", async ({ page }) => {
 
   // A fresh account has its profile only; it doesn't inherit the old starter plan.
   expect(await readFirestoreFields(page, `users/${uid}/program/active`)).toBeNull();
+
+  await page.getByRole("button", { name: /^start/i }).first().click();
+  await expect
+    .poll(async () => (await readFirestoreFields(page, profilePath))?.activeDayDate?.stringValue)
+    .toMatch(/^\d{4}-\d{2}-\d{2}$/);
 
   await page.goto("/money");
   await expect(page.getByRole("heading", { name: "Finances" })).toBeVisible();
@@ -160,7 +167,7 @@ test("onboarding finished offline is kept and saved after reconnecting", async (
   await expect(page.getByText(/step 6 of 6/i)).toBeVisible();
 
   await context.setOffline(true);
-  await page.getByRole("button", { name: /start today/i }).click();
+  await page.getByRole("button", { name: /finish setup/i }).click();
   // The profile is stored on the device first, so setup can close straight away.
   await expect(page.getByRole("dialog")).toBeHidden();
   const readOnboarded = async () =>

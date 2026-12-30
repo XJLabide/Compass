@@ -275,7 +275,6 @@ export function useNutritionOnboardingState({
     ageYears,
     hasAge,
     isManualTargetMode,
-    isAdultTargetMode,
     heightCm,
     currentWeightKg,
     calculation,

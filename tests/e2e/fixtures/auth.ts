@@ -271,7 +271,7 @@ export async function completeOnboarding(
     await page.getByRole("button", { name: /^next$/i }).click();
   }
   await expect(page.getByText(/step 6 of 6/i)).toBeVisible();
-  await page.getByRole("button", { name: /start today/i }).click();
+  await page.getByRole("button", { name: /finish setup/i }).click();
   await expect(wizard).not.toBeVisible({ timeout: 10_000 });
 }
 

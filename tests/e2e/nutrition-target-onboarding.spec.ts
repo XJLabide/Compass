@@ -4,6 +4,7 @@ import {
   clearEmulators,
   ensureTestUser,
   readFirestoreFields,
+  seedUserDocument,
   signInWithoutOnboarding,
 } from "./fixtures/auth";
 
@@ -26,13 +27,13 @@ async function finishTargetSetup(wizard: Locator) {
   });
   await expect(wizard.getByLabel(/daily calories/i)).toHaveValue("3035");
   await expect(wizard.getByLabel(/daily protein/i)).toHaveValue("128");
-  await expect(wizard.getByLabel(/daily carbohydrates/i)).toHaveValue("441");
+  await expect(wizard.getByLabel(/daily carbs/i)).toHaveValue("441");
   await expect(wizard.getByLabel(/daily fat/i)).toHaveValue("84");
 
   await wizard.getByLabel(/daily calories/i).fill("3500");
   await wizard.getByLabel(/daily calories/i).press("Tab");
-  await expect(wizard.getByRole("button", { name: /start today/i })).toBeEnabled();
-  await wizard.getByRole("button", { name: /start today/i }).click();
+  await expect(wizard.getByRole("button", { name: /finish setup/i })).toBeEnabled();
+  await wizard.getByRole("button", { name: /finish setup/i }).click();
 }
 
 async function startFreshWizard(page: Page, email: string) {
@@ -98,7 +99,7 @@ test("new profile completes required Nutrition target setup and saves editable t
 
   await finishTargetSetup(wizard);
   await expect(wizard).not.toBeVisible({ timeout: 10_000 });
-  await expect(page).toHaveURL(/\/nutrition$/);
+  await expect(page).toHaveURL(/\/today$/);
 
   await expect
     .poll(async () => {
@@ -109,7 +110,7 @@ test("new profile completes required Nutrition target setup and saves editable t
   const profile = await readFirestoreFields(page, `users/${uid}/profile/profile`);
   expect(profile?.onboarded?.booleanValue).toBe(true);
   expect(profile?.nutritionSetupComplete?.booleanValue).toBe(true);
-  expect(profile?.activeDayDate?.stringValue).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  expect(profile?.activeDayDate).toBeUndefined(); // Only Today starts a day.
   expect(profile?.calorieTargetKcal?.integerValue).toBe("3500");
   expect(profile?.proteinTargetG?.integerValue).toBe("128");
   expect(profile?.carbTargetG?.integerValue).toBe("441");
@@ -143,8 +144,8 @@ test("converts height and weight independently and enables fat-loss targets", as
     activity: /^lightly active\b/i,
     afterMeasurements: async (measurementWizard) => {
       await measurementWizard.getByRole("button", { name: /^ft \+ in$/i }).click();
-      await expect(measurementWizard.getByRole("spinbutton", { name: /^feet ft$/i })).toHaveValue("5");
-      await expect(measurementWizard.getByRole("spinbutton", { name: /^inches in$/i })).toHaveValue("5");
+      await expect(measurementWizard.getByRole("spinbutton", { name: /^height, feet$/i })).toHaveValue("5");
+      await expect(measurementWizard.getByRole("spinbutton", { name: /^inches$/i })).toHaveValue("5");
       await measurementWizard.getByRole("button", { name: /^lb$/i }).click();
       await expect(measurementWizard.getByRole("spinbutton", { name: /^current weight lb$/i })).toHaveValue("165.3");
       await measurementWizard.getByRole("button", { name: /^cm$/i }).click();
@@ -156,17 +157,17 @@ test("converts height and weight independently and enables fat-loss targets", as
 
   const summary = (label: string) =>
     wizard.getByRole("listitem").filter({ hasText: label });
-  await expect(summary("Resting estimate")).toContainText("1,672 kcal/day");
-  await expect(summary("Activity factor")).toContainText("Lightly active");
-  await expect(summary("Estimated maintenance")).toContainText("2,299 kcal/day");
+  await expect(summary("At rest you burn about")).toContainText("1,672 kcal");
+  await expect(summary("Your activity")).toContainText("Lightly active");
+  await expect(summary("To stay the same weight")).toContainText("2,299 kcal");
   await expect(wizard.getByText(/height 165\.1 cm,\s+and weight 75 kg/i)).toBeVisible();
   await expect(wizard.getByLabel(/daily calories/i)).toHaveValue("2069");
   await expect(wizard.getByLabel(/daily protein/i)).toHaveValue("135");
-  await expect(wizard.getByLabel(/daily carbohydrates/i)).toHaveValue("253");
-  await expect(wizard.getByRole("button", { name: /start today/i })).toBeEnabled();
-  await wizard.getByRole("button", { name: /start today/i }).click();
+  await expect(wizard.getByLabel(/daily carbs/i)).toHaveValue("253");
+  await expect(wizard.getByRole("button", { name: /finish setup/i })).toBeEnabled();
+  await wizard.getByRole("button", { name: /finish setup/i }).click();
   await expect(wizard).not.toBeVisible({ timeout: 10_000 });
-  await expect(page).toHaveURL(/\/nutrition$/);
+  await expect(page).toHaveURL(/\/today$/);
 
   const profile = await readFirestoreFields(page, `users/${uid}/profile/profile`);
   const savedTargetProfile = profile?.nutritionTargetProfile as unknown as
@@ -182,7 +183,7 @@ test("converts height and weight independently and enables fat-loss targets", as
   });
 });
 
-test("maintenance targets can also start today", async ({ page }) => {
+test("maintenance targets can also finish setup", async ({ page }) => {
   const { wizard } = await startFreshWizard(
     page,
     `nutrition-maintenance-${Date.now()}@compass.test`,
@@ -197,10 +198,10 @@ test("maintenance targets can also start today", async ({ page }) => {
   });
 
   await expect(wizard.getByLabel(/daily calories/i)).toHaveValue("2759");
-  await expect(wizard.getByRole("button", { name: /start today/i })).toBeEnabled();
-  await wizard.getByRole("button", { name: /start today/i }).click();
+  await expect(wizard.getByRole("button", { name: /finish setup/i })).toBeEnabled();
+  await wizard.getByRole("button", { name: /finish setup/i }).click();
   await expect(wizard).not.toBeVisible({ timeout: 10_000 });
-  await expect(page).toHaveURL(/\/nutrition$/);
+  await expect(page).toHaveURL(/\/today$/);
 });
 
 test("existing profiles without Nutrition inputs continue at target setup", async ({ page }) => {
@@ -238,7 +239,7 @@ test("existing profiles without Nutrition inputs continue at target setup", asyn
   // Existing accounts are asked only when they open Nutrition.
   await page.goto("/nutrition");
 
-  const wizard = page.getByRole("dialog", { name: /welcome to compass|nutrition setup/i });
+  const wizard = page.getByRole("dialog", { name: /nutrition setup/i });
   await expect(wizard).toBeVisible({ timeout: 10_000 });
   await expect(wizard.getByText(/step 3 of 6/i)).toBeVisible();
   await expect(wizard.getByRole("heading", { name: "What do you want to work toward?" })).toBeVisible();
@@ -249,7 +250,7 @@ test("existing profiles without Nutrition inputs continue at target setup", asyn
 
   const profile = await readFirestoreFields(page, `users/${uid}/profile/profile`);
   expect(profile?.nutritionSetupComplete?.booleanValue).toBe(true);
-  expect(profile?.activeDayDate?.stringValue).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  expect(profile?.activeDayDate).toBeUndefined(); // Only Today starts a day.
   expect(profile?.calorieTargetKcal?.integerValue).toBe("3500");
 });
 
@@ -299,7 +300,7 @@ test("people under 19 complete setup with manually supplied targets", async ({ p
 
   await wizard.getByLabel(/^age/i).fill("18");
   await expect(
-    wizard.getByText(/mifflin–st jeor estimates are available from age 19/i),
+    wizard.getByText(/can estimate targets from age 19/i),
   ).toBeVisible();
   await wizard.getByRole("button", { name: /^next$/i }).click();
 
@@ -307,13 +308,13 @@ test("people under 19 complete setup with manually supplied targets", async ({ p
   await wizard.getByLabel(/daily calories/i).press("Tab");
   await wizard.getByLabel(/daily protein/i).fill("130");
   await wizard.getByLabel(/daily protein/i).press("Tab");
-  await wizard.getByLabel(/daily carbohydrates/i).fill("260");
-  await wizard.getByLabel(/daily carbohydrates/i).press("Tab");
+  await wizard.getByLabel(/daily carbs/i).fill("260");
+  await wizard.getByLabel(/daily carbs/i).press("Tab");
   await wizard.getByLabel(/daily fat/i).fill("70");
   await wizard.getByLabel(/daily fat/i).press("Tab");
   await wizard.getByRole("button", { name: /^next$/i }).click();
   await expect(wizard.getByText(/these are the targets you entered/i)).toBeVisible();
-  await wizard.getByRole("button", { name: /start today/i }).click();
+  await wizard.getByRole("button", { name: /finish setup/i }).click();
   await expect(wizard).not.toBeVisible({ timeout: 10_000 });
   await expect(page).toHaveURL(/\/nutrition$/);
 
@@ -329,9 +330,44 @@ test("people under 19 complete setup with manually supplied targets", async ({ p
     | undefined;
   expect(profile).toMatchObject({
     nutritionSetupComplete: { booleanValue: true },
-    activeDayDate: { stringValue: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) },
     calorieTargetKcal: { integerValue: "2200" },
   });
   expect(savedTargetProfile?.mapValue?.fields?.method?.stringValue).toBe("manual");
   expect(savedTargetProfile?.mapValue?.fields?.sexForEquation).toBeUndefined();
+});
+
+test("an existing account can leave setup for later, and keeps its open day", async ({ page }) => {
+  const email = `nutrition-later-${Date.now()}@compass.test`;
+  const uid = await ensureTestUser(email, TEST_PASSWORD);
+  await seedUserDocument(uid, "profile/profile", {
+    displayName: "Existing Owner",
+    unitSystem: "metric",
+    proteinTargetG: 0,
+    weeklyGainLb: 0,
+    timezone: "UTC",
+    currency: "PHP",
+    onboarded: true,
+    activeDayDate: "2026-01-05",
+  });
+  await page.goto("/login");
+  await page.getByPlaceholder(/you@example/i).fill(email);
+  await page.getByPlaceholder(/•+/).fill(TEST_PASSWORD);
+  await page.getByRole("button", { name: /^sign in$/i }).click();
+  await page.waitForURL((url) => !url.pathname.startsWith("/login"), { timeout: 15_000 });
+
+  await page.goto("/nutrition");
+  const wizard = page.getByRole("dialog", { name: /nutrition setup/i });
+  await wizard.getByRole("button", { name: "Not now" }).click({ timeout: 20_000 });
+  await expect(page).toHaveURL(/\/today$/);
+  await expect(wizard).toHaveCount(0);
+
+  await page.goto("/nutrition");
+  await finishTargetSetup(wizard);
+  await expect(wizard).not.toBeVisible({ timeout: 10_000 });
+  await expect
+    .poll(async () => {
+      const profile = await readFirestoreFields(page, `users/${uid}/profile/profile`);
+      return [profile?.nutritionSetupComplete?.booleanValue, profile?.activeDayDate?.stringValue];
+    })
+    .toEqual([true, "2026-01-05"]);
 });

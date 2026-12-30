@@ -8,17 +8,17 @@ test.beforeEach(async () => {
 test("app boots — / redirects to /login when signed out", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveURL(/\/login/);
-  await expect(page.getByText(/welcome back/i)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sign in to Compass" })).toBeVisible();
 });
 
 test("login page shows Compass brand + form", async ({ page, viewport }) => {
   await page.goto("/login");
-  await expect(page.getByText(/welcome back/i)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sign in to Compass" })).toBeVisible();
   await expect(page.getByPlaceholder(/you@example/i)).toBeVisible();
   await expect(page.getByRole("button", { name: /^sign in$/i })).toBeVisible();
-  // The hero column is `lg:flex` (≥1024px). Skip the hero check on mobile.
+  // The block beside it is `lg:grid` (≥1024px). Skip it on mobile.
   if (viewport && viewport.width >= 1024) {
-    await expect(page.getByText(/track your day/i)).toBeVisible();
+    await expect(page.getByText(/know what to do next/i)).toBeVisible();
   }
 });
 

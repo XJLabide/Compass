@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import clsx from "clsx";
+
+import { SOLID_BUTTON_CLASS } from "@/lib/ui/heroStyles";
 
 type Props = {
   onSignIn: () => Promise<void>;
@@ -36,18 +37,10 @@ export default function GoogleSignInButton({
       onClick={handleClick}
       disabled={busy || disabled}
       aria-busy={busy}
-      className={clsx(
-        "flex h-12 w-full items-center justify-center gap-3 rounded-lg",
-        "border border-white/10 bg-white/5 px-4 text-sm font-medium text-neutral-100",
-        "transition duration-150 ease-out",
-        "hover:border-white/15 hover:bg-white/[0.08]",
-        "active:scale-[0.99]",
-        "disabled:opacity-60 disabled:cursor-not-allowed",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
-      )}
+      className={`${SOLID_BUTTON_CLASS} w-full`}
     >
       <GoogleGlyph aria-hidden="true" />
-      <span>{busy ? "Signing in…" : "Continue with Google"}</span>
+      <span>{busy ? "Signing in..." : "Continue with Google"}</span>
     </button>
   );
 }
@@ -59,20 +52,17 @@ function mapGoogleError(err: unknown): string {
       : "";
   switch (code) {
     case "auth/operation-not-allowed":
-      return "Google sign-in is not enabled for this Firebase project. Enable the Google provider in Firebase Authentication, then try again.";
+      return "Signing in with Google is not set up yet.";
     case "auth/popup-blocked":
-      return "Popup blocked by your browser. Allow popups and try again.";
+      return "Your browser blocked the Google window. Allow pop-ups and try again.";
     case "auth/popup-closed-by-user":
     case "auth/cancelled-popup-request":
       return "Sign-in was cancelled.";
     case "auth/network-request-failed":
-      return "Network error. Check your connection and try again.";
-    case "auth/internal-error":
-      return "Something went wrong. Please try again.";
+      return "Couldn't reach Google. Check your connection and try again.";
     default:
-      return code
-        ? `Sign-in failed (${code}).`
-        : "Sign-in failed. Please try again.";
+      console.error("Signing in with Google failed", err);
+      return "Couldn't sign you in. Try again.";
   }
 }
 
