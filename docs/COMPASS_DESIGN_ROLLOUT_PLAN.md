@@ -4,7 +4,7 @@ One page pattern for every page, phone first. Written against commit `bcd7fc9` o
 
 - Designs: [Compass single design pattern](https://claude.ai/artifact/1UZzMNMsDBZdWjS9vV1Mzm) (private). Start on its Phone page.
 - Rules: [DESIGN.md](../DESIGN.md). Step 2 updates it with what the pattern adds.
-- Status: steps 0 to 12, and the workout, program, exercise and activity pages of step 13, are built. Next are the other screens in step 13.
+- Status: steps 0 to 12, and the workout, program, exercise, activity and past day pages of step 13, are built. Next are the other screens in step 13.
 
 ## What we are fixing
 
@@ -240,6 +240,8 @@ Program editor: built. What is stored has not changed. Each dialog saves its own
 Exercise detail: built. The history still covers 26 weeks and the estimate is worked out the same way. Bodyweight sets now show, instead of the page saying there are none. History opened from a workout goes back to that workout.
 
 Activity detail: built. It opens on the result, with editing in a dialog. Only the fields that were changed are checked and saved, so a watch's exact time and pace survive other edits. A run logged with only a distance can now be edited.
+
+Past day (`history/[date]`): built. Nothing led to it, so the calendar button on Daily log now opens days older than a week there. It also shows what it used to leave out: carbs, fat, priorities, wins, struggles, the plan for the next day, and that day's activity. It is still read-only.
 
 - Workout in progress (`workout/[id]`), program editor, exercise detail, activity detail, `history/[date]`, setup wizard and sign-in. These have no mockups, so design the workout screen on the canvas before building it. It is used mid-set, one-handed and offline (ADR 0009), so it needs its own care.
 - Remove the floating + button on desktop, and old styles that nothing uses.

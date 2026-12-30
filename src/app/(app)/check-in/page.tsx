@@ -45,6 +45,7 @@ export default function CheckInPage() {
             date={isEditable ? requested : today}
             today={today}
             onPick={pickDate}
+            onPickOlder={(date) => router.push(`/history/${date}`)}
           />
         ) : null}
       </PageHeader>

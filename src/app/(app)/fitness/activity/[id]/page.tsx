@@ -4,13 +4,14 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { onSnapshot, serverTimestamp, updateDoc } from "firebase/firestore";
-import clsx from "clsx";
 
 import EditActivityDialog from "@/components/fitness/EditActivityDialog";
 import WatchLinkCard from "@/components/fitness/WatchLinkCard";
 import BackLink from "@/components/ui/BackLink";
 import Block, { BLOCK_STATEMENT_CLASS } from "@/components/ui/Block";
 import Card, { CARD_LINK_CLASS, CardSkeleton, InlineError } from "@/components/ui/Card";
+import CardColumns from "@/components/ui/CardColumns";
+import FactList, { facts } from "@/components/ui/FactList";
 import { useAuth } from "@/lib/auth/useAuth";
 import { useActiveDay } from "@/lib/day/ActiveDayProvider";
 import { sessionPath } from "@/lib/db/paths";
@@ -24,32 +25,9 @@ import { isPastEditWindow } from "@/lib/workout/recovery";
 
 const INTENSITY_LABELS = { low: "Low", moderate: "Moderate", high: "High" } as const;
 
-interface Fact {
-  label: string;
-  value: string;
-}
-
-/** Keeps the facts that have a value. */
-function facts(items: [string, string | 0 | null | undefined][]): Fact[] {
-  return items.flatMap(([label, value]) => (value ? [{ label, value }] : []));
-}
-
 function lapTime(totalSeconds: number): string {
   const seconds = Math.round(totalSeconds);
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-}
-
-function FactList({ items }: { items: Fact[] }) {
-  return (
-    <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
-      {items.map(({ label, value }) => (
-        <div key={label} className="min-w-0">
-          <dt className="text-sm text-neutral-400">{label}</dt>
-          <dd className="break-words font-medium tabular-nums text-neutral-100">{value}</dd>
-        </div>
-      ))}
-    </dl>
-  );
 }
 
 /** `/fitness/activity/[id]`: one run, walk, sport, or workout from a watch. */
@@ -165,14 +143,6 @@ export default function ActivityPage() {
         ? `/fitness/activity/health-${session.linkedHealthKitWorkoutUUID}`
         : null;
 
-  const hasNotes = Boolean(session.notes?.trim());
-  const cardCount = [
-    numbers.length > 0,
-    laps.length > 0,
-    hasNotes,
-    isImported || linkedHref !== null,
-  ].filter(Boolean).length;
-
   return (
     <div className="space-y-3">
       {header}
@@ -216,13 +186,7 @@ export default function ActivityPage() {
         />
       ) : null}
 
-      {/* Columns, so short and long cards pack together on wide screens. */}
-      <div
-        className={clsx(
-          "[&>*:not(:last-child)]:mb-3 [&>*]:break-inside-avoid",
-          cardCount > 1 && "md:columns-2 md:gap-3",
-        )}
-      >
+      <CardColumns>
         {numbers.length > 0 ? (
           <Card id="activity-numbers" title="Effort">
             <FactList items={numbers} />
@@ -242,7 +206,7 @@ export default function ActivityPage() {
             </ol>
           </Card>
         ) : null}
-        {hasNotes ? (
+        {session.notes?.trim() ? (
           <Card id="activity-notes" title="Notes">
             <p className="whitespace-pre-wrap break-words text-neutral-200">{session.notes}</p>
           </Card>
@@ -273,7 +237,7 @@ export default function ActivityPage() {
             ) : null}
           </Card>
         ) : null}
-      </div>
+      </CardColumns>
 
       <EditActivityDialog
         open={editing}

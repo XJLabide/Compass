@@ -567,6 +567,30 @@ test.describe("phone layout", () => {
     expect(await brokenOnPhones(page, "[role=dialog]")).toEqual([]);
   });
 
+  test("a past day with everything on it", async ({ page }) => {
+    await seedActivity(uid, LONG_NAME);
+    await seedUserDocument(uid, `daily/${daysAgo(14)}`, {
+      localDate: daysAgo(14),
+      bodyweightKg: 102.5,
+      sleepHours: 7.5,
+      sleepQuality: 4,
+      mood: 3,
+      waterMl: 2750,
+      steps: 12_480,
+      calories: 2840,
+      proteinG: 182,
+      carbsG: 310,
+      fatG: 84,
+      priorities: [{ id: "a", title: LONG_NAME, outcome: "partly_done" }],
+      note: LONG_NAME,
+      wins: LONG_NAME,
+    });
+    await page.goto(`/history/${daysAgo(14)}`);
+    await expect(page.getByRole("region", { name: "Activity" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Food" })).toBeVisible();
+    expect(await brokenOnPhones(page)).toEqual([]);
+  });
+
   test("a chat with Nori and its list of chats", async ({ page }) => {
     const messages = [
       { role: "user", content: `${LONG_NAME}, and tell me what is left` },

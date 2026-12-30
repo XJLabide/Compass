@@ -146,6 +146,8 @@ Use these instead of drawing a page's own version. All are in `src/components/ui
 | `PageTabs` | Switching what a page shows |
 | `CheckRow` | A row that is ticked off |
 | `Choice` | A pill that sets a value |
+| `FactList` | Labelled values in two columns |
+| `CardColumns` | Cards of different heights, packed into two columns on desktop |
 | `RowMenu` | Everything else a row can do: edit, move, delete |
 | `Field` | Text fields, lists to choose from, and notes |
 | `ChoiceGroup` | A labelled row of `Choice` pills |
@@ -160,7 +162,7 @@ A workout in progress keeps weight, reps and the log button fixed at the bottom 
 
 ## Known differences
 
-Day details, setup and sign-in have not been rebuilt yet. Do not copy their details.
+Setup and sign-in have not been rebuilt yet. Do not copy their details.
 
 Bank card artwork in Finances is drawn like the real cards, so it is exempt from the 12px rule and its shapes may run past the card's edge. Mark it with `data-artwork`.
 

@@ -20,10 +20,13 @@ export default function PastDaysButton({
   date,
   today,
   onPick,
+  onPickOlder,
 }: {
   date: LocalDate;
   today: LocalDate;
   onPick: (date: LocalDate) => void;
+  /** Opens a day too old to edit. Without it only the past week can be picked. */
+  onPickOlder?: (date: LocalDate) => void;
 }) {
   const minDate = backfillMinDate(today);
   return (
@@ -39,7 +42,7 @@ export default function PastDaysButton({
         type="date"
         aria-label="Past days"
         value={date}
-        min={minDate}
+        min={onPickOlder ? undefined : minDate}
         max={today}
         onClick={(event) => openPicker(event.currentTarget)}
         onKeyDown={(event) => {
@@ -49,7 +52,9 @@ export default function PastDaysButton({
         }}
         onChange={(event) => {
           const next = event.target.value;
-          if (next && isWithinBackfillWindow(next, today, minDate)) onPick(next);
+          if (!next) return;
+          if (isWithinBackfillWindow(next, today, minDate)) onPick(next);
+          else if (next < minDate) onPickOlder?.(next);
         }}
         className="absolute inset-0 h-full w-full cursor-pointer appearance-none text-base opacity-0 [color-scheme:dark]"
       />
