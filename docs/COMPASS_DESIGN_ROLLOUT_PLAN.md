@@ -224,7 +224,7 @@ Built. The page is now split into `components/goals/` and `lib/goals/`. A goal o
 
 ### Step 12. Settings
 
-Built. What is saved has not changed. Coming back from Google opens Integrations and says how it went. The Density setting is still there, but nothing in Compass uses it: give it an effect or remove it in step 13.
+Built. What is saved has not changed. Coming back from Google opens Integrations and says how it went. The Density setting did nothing, so it was removed in step 13.
 
 - Files: `settings/page.tsx` and `components/settings/`.
 - One section at a time, with sideways tabs on phones. `#appearance` and the other six section links still open the right one.

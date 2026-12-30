@@ -127,3 +127,20 @@ test("integrations hub shows connected Google sync controls", async ({ page }) =
   await expect(page.getByText("test@example.com")).toBeVisible();
   await expect(page.getByRole("checkbox", { name: "Personal" })).toBeChecked();
 });
+
+test("appearance choices saved before Density was removed are kept", async ({ page }) => {
+  await page.evaluate(() =>
+    localStorage.setItem(
+      "compass.appearance.v1",
+      JSON.stringify({ accent: "lime", density: "compact", motion: "reduced" }),
+    ),
+  );
+  await page.goto("/settings#appearance");
+  await expect(page.getByRole("button", { name: "Lime accent" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(page.getByRole("button", { name: "Reduced" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("Density")).toHaveCount(0);
+  await expect(page.locator("html")).toHaveAttribute("data-ui-motion", "reduced");
+});

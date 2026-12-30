@@ -8,12 +8,10 @@ import Card from "@/components/ui/Card";
 import Choice from "@/components/ui/Choice";
 
 export type AccentId = "cyan" | "lime" | "amber" | "rose" | "violet";
-export type DensityId = "comfortable" | "compact";
 export type MotionId = "full" | "reduced";
 
 export type AppearancePreferences = {
   accent: AccentId;
-  density: DensityId;
   motion: MotionId;
 };
 
@@ -21,7 +19,6 @@ const STORAGE_KEY = "compass.appearance.v1";
 
 const DEFAULT_PREFS: AppearancePreferences = {
   accent: "cyan",
-  density: "comfortable",
   motion: "full",
 };
 
@@ -38,11 +35,6 @@ const ACCENTS: ReadonlyArray<{
   { id: "violet", label: "Violet", rgb: "192 132 252", hex: "#c084fc" },
 ];
 
-const DENSITIES: ReadonlyArray<{ id: DensityId; label: string }> = [
-  { id: "comfortable", label: "Comfortable" },
-  { id: "compact", label: "Compact" },
-];
-
 const MOTION: ReadonlyArray<{ id: MotionId; label: string }> = [
   { id: "full", label: "Full" },
   { id: "reduced", label: "Reduced" },
@@ -52,11 +44,9 @@ function normalizePreferences(value: unknown): AppearancePreferences {
   if (!value || typeof value !== "object") return DEFAULT_PREFS;
   const partial = value as Partial<AppearancePreferences>;
   const accent = ACCENTS.find((item) => item.id === partial.accent)?.id;
-  const density = DENSITIES.find((item) => item.id === partial.density)?.id;
   const motion = MOTION.find((item) => item.id === partial.motion)?.id;
   return {
     accent: accent ?? DEFAULT_PREFS.accent,
-    density: density ?? DEFAULT_PREFS.density,
     motion: motion ?? DEFAULT_PREFS.motion,
   };
 }
@@ -76,7 +66,6 @@ export function applyAppearancePreferences(prefs: AppearancePreferences) {
   if (typeof document === "undefined") return;
   const accent = ACCENTS.find((a) => a.id === prefs.accent) ?? ACCENTS[0];
   document.documentElement.style.setProperty("--app-accent-rgb", accent.rgb);
-  document.documentElement.dataset.uiDensity = prefs.density;
   document.documentElement.dataset.uiMotion = prefs.motion;
 }
 
@@ -131,17 +120,6 @@ export function AppearanceSection() {
               </button>
             );
           })}
-        </SettingRow>
-        <SettingRow title="Density">
-          {DENSITIES.map(({ id, label }) => (
-            <Choice
-              key={id}
-              selected={prefs.density === id}
-              onClick={() => updatePrefs({ density: id })}
-            >
-              {label}
-            </Choice>
-          ))}
         </SettingRow>
         <SettingRow title="Motion" detail="Reduced turns off movement">
           {MOTION.map(({ id, label }) => (
