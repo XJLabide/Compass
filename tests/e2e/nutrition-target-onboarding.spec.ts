@@ -169,6 +169,13 @@ test("converts height and weight independently and enables fat-loss targets", as
   await expect(wizard).not.toBeVisible({ timeout: 10_000 });
   await expect(page).toHaveURL(/\/today$/);
 
+  // Setup closes once the profile is on the device, before the server has it.
+  await expect
+    .poll(async () => {
+      const saved = await readFirestoreFields(page, `users/${uid}/profile/profile`);
+      return saved?.nutritionSetupComplete?.booleanValue;
+    })
+    .toBe(true);
   const profile = await readFirestoreFields(page, `users/${uid}/profile/profile`);
   const savedTargetProfile = profile?.nutritionTargetProfile as unknown as
     | { mapValue?: { fields?: Record<string, Record<string, unknown>> } }
