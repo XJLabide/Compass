@@ -522,6 +522,51 @@ test.describe("phone layout", () => {
     expect(await brokenOnPhones(page)).toEqual([]);
   });
 
+  test("an activity from the watch with everything on it, and its form", async ({ page }) => {
+    const uuid = "0f6b1b0e-3c1d-4f7a-9a51-2b7c5f0d9e11";
+    await seedUserDocument(uid, "sessions/mine", {
+      localDate: daysAgo(1),
+      date: new Date(),
+      status: "completed",
+      source: "compass",
+      name: LONG_NAME,
+      activityType: "running",
+      sets: [],
+    });
+    await seedUserDocument(uid, `sessions/health-${uuid}`, {
+      localDate: daysAgo(1),
+      originalLocalDate: daysAgo(3),
+      date: new Date(),
+      status: "completed",
+      source: "apple_health",
+      healthKitWorkoutUUID: uuid,
+      healthKitStatus: "deleted",
+      healthKitLinkStatus: "needs_review",
+      healthKitLinkCandidates: ["mine"],
+      healthKitSourceName: LONG_NAME,
+      healthKitSourceProductType: "Watch7,5",
+      healthKitSourceBundleIdentifier: "com.apple.health.A1B2C3D4-1234-5678-9ABC-DEF012345678",
+      name: LONG_NAME,
+      activityType: "running",
+      distanceKm: 21.1,
+      durationMin: 118,
+      paceMinPerKm: 5.61,
+      caloriesBurned: 1540,
+      averageHeartRateBpm: 156,
+      minHeartRateBpm: 92,
+      maxHeartRateBpm: 181,
+      runSplits: [1, 2, 3].map((index) => ({ index, durationSeconds: 330 + index })),
+      notes: LONG_NAME,
+      sets: [],
+    });
+    await page.goto(`/fitness/activity/health-${uuid}`);
+    await expect(page.getByRole("button", { name: new RegExp(LONG_NAME.slice(0, 20)) })).toBeVisible();
+    expect(await brokenOnPhones(page)).toEqual([]);
+    await page.getByRole("button", { name: "Edit details" }).click();
+    await expect(page.getByRole("dialog", { name: "Edit details" })).toBeVisible();
+    expect(await brokenOnPhones(page, "[role=dialog]")).toEqual([]);
+  });
+
   test("a chat with Nori and its list of chats", async ({ page }) => {
     const messages = [
       { role: "user", content: `${LONG_NAME}, and tell me what is left` },

@@ -3,7 +3,12 @@ import { ChevronRight } from "lucide-react";
 
 import type { LocalDate, SessionDoc } from "@/lib/db/types";
 import { formatKm, formatPace } from "@/lib/fitness/format";
-import { activityName, activityType, type FitnessSessionRow } from "@/lib/fitness/overview";
+import {
+  activityName,
+  activityType,
+  matchLabel,
+  type FitnessSessionRow,
+} from "@/lib/fitness/overview";
 import { dayName, daysBetween } from "@/lib/today/dates";
 
 const KIND_LABELS = {
@@ -12,8 +17,6 @@ const KIND_LABELS = {
   sports: "Sport",
   weight_lifting: "Strength",
 } as const;
-
-const RESULT_LABELS = { win: "Won", loss: "Lost", draw: "Draw", none: "Match" } as const;
 
 function whenLabel(date: LocalDate, today: LocalDate): string {
   const daysAgo = daysBetween(date, today);
@@ -29,18 +32,6 @@ function watchLabel(session: SessionDoc): string | null {
       : "Apple Watch";
   }
   return session.linkedHealthKitWorkoutUUID ? "Apple Watch linked" : null;
-}
-
-/** "Won 21-18, against Downtown Squad" */
-function matchLabel(session: SessionDoc): string | null {
-  if (session.gameType !== "match") return null;
-  const result = RESULT_LABELS[session.matchOutcome ?? "none"];
-  return [
-    session.score ? `${result} ${session.score}` : result,
-    session.opponent ? `against ${session.opponent}` : null,
-  ]
-    .filter(Boolean)
-    .join(", ");
 }
 
 /** Finished activities, each a link to its details. */

@@ -59,6 +59,20 @@ export function activityName(session: SessionDoc): string {
   return session.name;
 }
 
+const RESULT_LABELS = { win: "Won", loss: "Lost", draw: "Draw", none: "Match" } as const;
+
+/** "Won 21-18, against Downtown Squad" */
+export function matchLabel(session: SessionDoc): string | null {
+  if (session.gameType !== "match") return null;
+  const result = RESULT_LABELS[session.matchOutcome ?? "none"];
+  return [
+    session.score ? `${result} ${session.score}` : result,
+    session.opponent ? `against ${session.opponent}` : null,
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
 export function isCompleted(session: SessionDoc): boolean {
   return session.status === undefined || session.status === "completed";
 }
