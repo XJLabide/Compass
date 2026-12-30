@@ -25,4 +25,3 @@ export function statusForTool(toolName: string): string {
 }
 
 export const STATUS_THINKING = "Thinking…";
-export const STATUS_STREAMING = "";

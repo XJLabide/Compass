@@ -172,10 +172,6 @@ function init(): FirebaseHandles {
   return handles;
 }
 
-export function getFirebase(): FirebaseHandles {
-  return init();
-}
-
 export function getFirebaseAuth(): Auth {
   return init().auth;
 }

@@ -30,8 +30,6 @@ export interface SeedExercise {
   apiId?: string;
 }
 
-export type SeededExerciseDoc = Omit<Exercise, "createdAt">;
-
 export const EXERCISE_MASTER: SeedExercise[] = [
   {
     id: "bench-press",

@@ -244,35 +244,6 @@
       animation-name: ui-page-dialog-out;
     }
   }
-
-  .ui-radix-sheet {
-    animation-duration: 240ms;
-    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-  }
-
-  .ui-radix-sheet[data-state="open"] {
-    animation-name: ui-sheet-up;
-  }
-
-  .ui-radix-sheet[data-state="closed"] {
-    animation-name: ui-sheet-down;
-  }
-
-  .ui-radix-sheet[data-side="right"][data-state="open"] {
-    animation-name: ui-sheet-right-in;
-  }
-
-  .ui-radix-sheet[data-side="right"][data-state="closed"] {
-    animation-name: ui-sheet-right-out;
-  }
-
-  .ui-radix-sheet[data-side="left"][data-state="open"] {
-    animation-name: ui-sheet-left-in;
-  }
-
-  .ui-radix-sheet[data-side="left"][data-state="closed"] {
-    animation-name: ui-sheet-left-out;
-  }
 }
 
 @keyframes ui-backdrop-in {
@@ -301,17 +272,6 @@
   to {
     opacity: 1;
     transform: translate3d(0, 0, 0);
-  }
-}
-
-@keyframes ui-sheet-down {
-  from {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-  to {
-    opacity: 0;
-    transform: translate3d(0, 12px, 0);
   }
 }
 
@@ -377,50 +337,6 @@
   }
 }
 
-@keyframes ui-sheet-right-in {
-  from {
-    opacity: 0;
-    transform: translate3d(18px, 0, 0);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-}
-
-@keyframes ui-sheet-right-out {
-  from {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-  to {
-    opacity: 0;
-    transform: translate3d(12px, 0, 0);
-  }
-}
-
-@keyframes ui-sheet-left-in {
-  from {
-    opacity: 0;
-    transform: translate3d(-18px, 0, 0);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-}
-
-@keyframes ui-sheet-left-out {
-  from {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-  to {
-    opacity: 0;
-    transform: translate3d(-12px, 0, 0);
-  }
-}
-
 @keyframes ui-popover-in {
   from {
     opacity: 0;
@@ -456,7 +372,6 @@
   .ui-bottom-sheet,
   .ui-centered-panel,
   .ui-radix-overlay,
-  .ui-radix-sheet,
   .ui-popover-panel {
     animation: none !important;
     transform: none !important;

@@ -154,16 +154,4 @@ export function toMillis(
   return undefined;
 }
 
-/**
- * Re-exported placeholder for PR detection. Real implementation lands in
- * `fn-4-p9x.4`. Calling it is a no-op so the finish-session code path is
- * stable now; .4 will replace the body without changing the call site.
- */
-export async function runPRDetectionPlaceholder(
-  _uid: string,
-  _sessionId: string,
-): Promise<void> {
-  // Intentionally empty — wired in fn-4-p9x.4 with real PR detection logic.
-}
-
 export type { SessionDoc };

@@ -21,8 +21,7 @@ import type { LoggedSet, PRDoc } from "@/lib/db/types";
  *     repeated finishes upsert rather than spawn duplicates.
  *
  * Everything here is pure and synchronous so it can be unit tested without
- * Firebase. Firestore I/O lives in `src/lib/workout/finishSession.ts` and
- * `src/lib/workout/recomputePRs.ts`.
+ * Firebase. Firestore I/O lives in `src/lib/workout/finishSession.ts`.
  */
 
 /**
@@ -96,8 +95,7 @@ export function epleyE1RM(weightKg: number, reps: number): number {
 /**
  * Deterministic PR doc id. Keeping the id derivable from
  * `(exerciseId, kind, bucket?)` means a re-run of PR detection upserts the
- * same doc instead of duplicating, and `recomputePRs` can wipe just this
- * exercise's PRs without a full scan.
+ * same doc instead of duplicating.
  *
  *   bucket: `pr_{exerciseId}_b{bucket}`
  *   e1rm:   `pr_{exerciseId}_e1rm`

@@ -49,8 +49,7 @@ import {
  *   - PR detection is best-effort. If anything throws we surface the error
  *     to the caller but the session is already marked `completed`, so the
  *     workout is not lost. The page treats errors as non-fatal.
- *   - We never delete or downgrade existing PRs here — `recomputePRs` is the
- *     destructive path used by edit/delete flows (fn-4-p9x.5 hooks it in).
+ *   - We never delete or downgrade existing PRs here.
  */
 
 const db = () => getFirebaseDb();
