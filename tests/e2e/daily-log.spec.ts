@@ -146,7 +146,10 @@ test.describe("Daily log", () => {
     await page.setViewportSize({ width: 360, height: 740 });
     await page.goto("/check-in");
     await expect(page.getByLabel("Note")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Quick capture" })).toHaveCount(0);
+    // In the tab bar, below the pinned save button.
+    const save = (await page.getByRole("button", { name: /^(Save|Update)/ }).boundingBox())!;
+    const capture = (await page.getByRole("button", { name: "Quick capture" }).boundingBox())!;
+    expect(save.y + save.height).toBeLessThanOrEqual(capture.y);
 
     const main = page.getByRole("main");
     expect(await main.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);

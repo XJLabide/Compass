@@ -227,33 +227,22 @@
     animation-name: ui-dialog-out;
   }
 
-  .ui-radix-sheet {
-    animation-duration: 240ms;
-    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-  }
+  /* From the bottom on phones, over the centring that every dialog starts with. */
+  @media (max-width: 767px) {
+    .ui-radix-dialog.ui-page-dialog {
+      top: auto;
+      bottom: var(--keyboard, 0px);
+      transform: translateX(-50%);
+      animation-duration: 240ms;
+    }
 
-  .ui-radix-sheet[data-state="open"] {
-    animation-name: ui-sheet-up;
-  }
+    .ui-radix-dialog.ui-page-dialog[data-state="open"] {
+      animation-name: ui-page-dialog-in;
+    }
 
-  .ui-radix-sheet[data-state="closed"] {
-    animation-name: ui-sheet-down;
-  }
-
-  .ui-radix-sheet[data-side="right"][data-state="open"] {
-    animation-name: ui-sheet-right-in;
-  }
-
-  .ui-radix-sheet[data-side="right"][data-state="closed"] {
-    animation-name: ui-sheet-right-out;
-  }
-
-  .ui-radix-sheet[data-side="left"][data-state="open"] {
-    animation-name: ui-sheet-left-in;
-  }
-
-  .ui-radix-sheet[data-side="left"][data-state="closed"] {
-    animation-name: ui-sheet-left-out;
+    .ui-radix-dialog.ui-page-dialog[data-state="closed"] {
+      animation-name: ui-page-dialog-out;
+    }
   }
 }
 
@@ -286,14 +275,25 @@
   }
 }
 
-@keyframes ui-sheet-down {
+@keyframes ui-page-dialog-in {
+  from {
+    opacity: 0;
+    transform: translate3d(-50%, 18px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes ui-page-dialog-out {
   from {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
+    transform: translate3d(-50%, 0, 0);
   }
   to {
     opacity: 0;
-    transform: translate3d(0, 12px, 0);
+    transform: translate3d(-50%, 12px, 0);
   }
 }
 
@@ -337,50 +337,6 @@
   }
 }
 
-@keyframes ui-sheet-right-in {
-  from {
-    opacity: 0;
-    transform: translate3d(18px, 0, 0);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-}
-
-@keyframes ui-sheet-right-out {
-  from {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-  to {
-    opacity: 0;
-    transform: translate3d(12px, 0, 0);
-  }
-}
-
-@keyframes ui-sheet-left-in {
-  from {
-    opacity: 0;
-    transform: translate3d(-18px, 0, 0);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-}
-
-@keyframes ui-sheet-left-out {
-  from {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-  to {
-    opacity: 0;
-    transform: translate3d(-12px, 0, 0);
-  }
-}
-
 @keyframes ui-popover-in {
   from {
     opacity: 0;
@@ -404,14 +360,18 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  /* Its transform centres it, so only the movement goes. */
+  .ui-radix-dialog {
+    animation: none !important;
+    will-change: auto !important;
+  }
+
   .ui-pressable,
   .ui-icon-pressable,
   .ui-modal-backdrop,
   .ui-bottom-sheet,
   .ui-centered-panel,
   .ui-radix-overlay,
-  .ui-radix-dialog,
-  .ui-radix-sheet,
   .ui-popover-panel {
     animation: none !important;
     transform: none !important;
@@ -420,143 +380,7 @@
   }
 }
 
-/* ---------------------------------------------------------------------------
-   Login hero — animated gradient blobs. Pure CSS (no canvas/WebGL) so the
-   login page stays light and renders without JS. Each blob is a soft radial
-   gradient that drifts on a slow loop; the parent uses `mix-blend-mode:
-   screen` so the blobs blend additively against the dark backdrop.
-   --------------------------------------------------------------------------- */
-.login-hero-bg {
-  isolation: isolate;
-}
-.login-hero-blob {
-  position: absolute;
-  width: 60%;
-  aspect-ratio: 1;
-  border-radius: 9999px;
-  filter: blur(80px);
-  opacity: 0.55;
-  mix-blend-mode: screen;
-  will-change: transform;
-}
-.login-hero-blob--cyan {
-  top: -10%;
-  left: -10%;
-  background: radial-gradient(circle, #22d3ee 0%, rgba(34, 211, 238, 0) 70%);
-  animation: login-blob-cyan 18s ease-in-out infinite;
-}
-.login-hero-blob--lime {
-  bottom: -15%;
-  right: -10%;
-  background: radial-gradient(circle, #a3e635 0%, rgba(163, 230, 53, 0) 70%);
-  animation: login-blob-lime 22s ease-in-out infinite;
-  animation-delay: -7s;
-}
-.login-hero-blob--violet {
-  top: 30%;
-  right: 10%;
-  width: 45%;
-  background: radial-gradient(circle, #8b5cf6 0%, rgba(139, 92, 246, 0) 70%);
-  animation: login-blob-violet 26s ease-in-out infinite;
-  animation-delay: -3s;
-}
-
-@keyframes login-blob-cyan {
-  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
-  33% { transform: translate3d(8%, 12%, 0) scale(1.1); }
-  66% { transform: translate3d(-6%, 6%, 0) scale(0.95); }
-}
-@keyframes login-blob-lime {
-  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
-  50% { transform: translate3d(-10%, -8%, 0) scale(1.15); }
-}
-@keyframes login-blob-violet {
-  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
-  40% { transform: translate3d(-12%, 8%, 0) scale(1.05); }
-  80% { transform: translate3d(6%, -10%, 0) scale(0.92); }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .login-hero-blob {
-    animation: none !important;
-  }
-}
-
-/* ---------------------------------------------------------------------------
-   Demo preview — synthetic "screen recording" used on the login hero. Each
-   element animates on its own offset so the mock feels alive without being
-   distracting. Single 12s loop so the whole mock returns to its initial state.
-   --------------------------------------------------------------------------- */
-.demo-streak {
-  animation: demo-streak-count 12s linear infinite;
-}
-.demo-net {
-  animation: demo-net-count 12s linear infinite;
-}
-.demo-money-bar {
-  animation: demo-money-bar 12s ease-in-out infinite;
-  transform-origin: left center;
-}
-.demo-spark {
-  stroke-dasharray: 200;
-  stroke-dashoffset: 200;
-  animation: demo-spark-draw 12s ease-in-out infinite;
-}
-.demo-todo--done .demo-check {
-  animation: demo-check-fill 12s ease-in-out infinite;
-}
-.demo-todo--done .demo-text {
-  animation: demo-text-strike 12s ease-in-out infinite;
-}
-
-@keyframes demo-streak-count {
-  0%   { content: "14"; }
-  100% { content: "14"; }
-}
-@keyframes demo-net-count {
-  /* CSS counter trick wouldn't work here; we animate opacity in/out instead */
-  0%, 5% { opacity: 0; }
-  10%, 95% { opacity: 1; }
-  100% { opacity: 0; }
-}
-@keyframes demo-money-bar {
-  0% { transform: scaleX(0.2); }
-  60% { transform: scaleX(0.78); }
-  100% { transform: scaleX(0.78); }
-}
-@keyframes demo-spark-draw {
-  0% { stroke-dashoffset: 200; }
-  60% { stroke-dashoffset: 0; }
-  100% { stroke-dashoffset: 0; }
-}
-@keyframes demo-check-fill {
-  0%, 30% {
-    background-color: transparent;
-    border-color: rgba(255, 255, 255, 0.2);
-  }
-  45%, 100% {
-    background-color: rgba(52, 211, 153, 0.2);
-    border-color: rgba(52, 211, 153, 0.6);
-  }
-}
-@keyframes demo-text-strike {
-  0%, 30% {
-    color: #f5f5f5;
-    text-decoration: none;
-  }
-  45%, 100% {
-    color: #8b8b96;
-    text-decoration: line-through;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .demo-streak,
-  .demo-net,
-  .demo-money-bar,
-  .demo-spark,
-  .demo-todo--done .demo-check,
-  .demo-todo--done .demo-text,
   .animate-splash-mark {
     animation: none !important;
   }

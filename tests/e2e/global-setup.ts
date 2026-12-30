@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 /**
@@ -31,6 +31,27 @@ async function waitForPort(port: number, timeoutMs = 30_000): Promise<void> {
     await new Promise((r) => setTimeout(r, 500));
   }
   throw new Error(`Timed out waiting for emulator port ${port}`);
+}
+
+/**
+ * Emulators left running by local development keep the rules they started with
+ * for this project, so load the checked-in rules on every run.
+ */
+async function loadFirestoreRules(): Promise<void> {
+  const content = readFileSync(path.resolve(process.cwd(), "firestore.rules"), "utf8");
+  const response = await fetch(
+    `http://127.0.0.1:${FIRESTORE_PORT}/emulator/v1/projects/${PROJECT_ID}/databases/p-tracker:securityRules`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rules: { files: [{ name: "firestore.rules", content }] } }),
+    },
+  );
+  if (!response.ok) {
+    throw new Error(
+      `Could not load firestore.rules (${response.status}): ${await response.text()}`,
+    );
+  }
 }
 
 export default async function globalSetup(): Promise<void> {
@@ -71,6 +92,8 @@ export default async function globalSetup(): Promise<void> {
 
   // Wait for both ports to come up.
   await Promise.all([waitForPort(FIRESTORE_PORT), waitForPort(AUTH_PORT)]);
+
+  await loadFirestoreRules();
 
   // eslint-disable-next-line no-console
   console.log(

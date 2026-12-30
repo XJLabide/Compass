@@ -43,3 +43,9 @@ export function weightUnitLabel(system: UnitSystem): "kg" | "lb" {
 export function roundDisplayWeight(value: number): number {
   return Math.round(value * 2) / 2;
 }
+
+/** "12,400 lb": weight times reps, added up. */
+export function formatVolume(kg: number, unitSystem: UnitSystem): string {
+  const volume = roundDisplayWeight(kgToDisplay(kg, unitSystem));
+  return `${volume.toLocaleString(undefined, { maximumFractionDigits: 0 })} ${weightUnitLabel(unitSystem)}`;
+}

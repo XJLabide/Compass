@@ -259,7 +259,7 @@ export const NORI_TOOLS: ToolDef[] = [
       },
     },
     isWrite: true,
-    confirmLabel: "Save check-in",
+    confirmLabel: "Save daily log",
   },
   {
     name: "log_food",

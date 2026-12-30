@@ -7,7 +7,7 @@ import { X } from "lucide-react";
 import type { LocalDate } from "@/lib/db/types";
 import { goalNextStep, goalUrgencyLabel, type GoalRow } from "@/lib/today/priorities";
 import { CARD_BUTTON_CLASS } from "@/lib/ui/heroStyles";
-import { CARD_LINK_CLASS } from "./SectionCard";
+import { CARD_LINK_CLASS } from "@/components/ui/Card";
 
 const DISMISSED_KEY = "compass.goalNudgeDismissedOn";
 

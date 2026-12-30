@@ -40,6 +40,11 @@ Make navigation easy to find and use on both mobile and desktop. The user emphas
 - Keep Settings pinned at the bottom while sidebar navigation links scroll; place it above the sidebar collapse control.
 - Selecting a section from global navigation opens that section's hub, not the last visited nested page.
 
+### Quick capture
+
+- On phones, the + in the middle of the bottom bar opens quick capture on every page. The four sections and More keep their order around it.
+- On wider screens it is the first button in the sidebar.
+
 ### More menu
 
 The menu should group its destinations under headings:
@@ -57,7 +62,8 @@ The menu should group its destinations under headings:
 ### End Day behavior
 
 - Provide an **End Day** button for ending the active daily tracking day.
-- Ending the day pauses new daily logs until the user explicitly taps **Start My Day**.
+- Ending the day pauses new daily logs until the user explicitly taps **Start my day** on Today.
+- Today is the only place a day starts. Where logging needs a day, other pages show a notice that links there. It never covers the page, and saved records and earlier dates stay open.
 - Ending the day does not lock the user out of the web app, redirect them away, or prevent navigation to other sections.
 - Saved records remain intact and accessible. Earlier dates can still be viewed or backfilled.
 - Before confirming End Day, the app may show reminders for unfinished daily items; the existing implementation does this.

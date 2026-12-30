@@ -82,14 +82,19 @@ test("signed-in user can complete onboarding", async ({ page }) => {
     `onboarding-${Date.now()}@compass.test`,
   );
   const profilePath = `users/${uid}/profile/profile`;
-  expect(await readFirestoreFields(page, profilePath)).toBeNull();
+  // Signing in creates a starter profile, which may already be there.
+  const starter = await readFirestoreFields(page, profilePath);
+  expect(starter?.onboarded?.booleanValue).not.toBe(true);
   await expect(page.getByText(/step 1 of 6/i)).toBeVisible({ timeout: 10_000 });
 
   await completeOnboarding(page, { requireWizard: true, currency: "EUR" });
-  await expect(page.getByText(/welcome to compass/i)).not.toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 
+  // Setup closes once the profile is on the device, before the server has it.
+  await expect
+    .poll(async () => (await readFirestoreFields(page, profilePath))?.onboarded?.booleanValue)
+    .toBe(true);
   const profile = await readFirestoreFields(page, profilePath);
-  expect(profile?.onboarded?.booleanValue).toBe(true);
   expect(profile?.displayName?.stringValue).toBeTruthy();
   expect(profile?.unitSystem?.stringValue).toBe("metric");
   expect(profile?.timezone?.stringValue).toEqual(expect.any(String));
@@ -97,7 +102,9 @@ test("signed-in user can complete onboarding", async ({ page }) => {
   expect(profile?.createdAt?.timestampValue).toEqual(expect.any(String));
   expect(profile?.routineTimeBlocks).toBeTruthy();
   expect(profile?.nutritionSetupComplete?.booleanValue).toBe(true);
-  expect(profile?.activeDayDate?.stringValue).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  // Setup does not start the day. That only happens on Today, where it ends.
+  expect(profile?.activeDayDate).toBeUndefined();
+  await expect(page).toHaveURL(/\/today$/);
   expect(profile?.calorieTargetKcal?.integerValue).toBe("3035");
   expect(profile?.proteinTargetG?.integerValue).toBe("128");
   expect(profile?.carbTargetG?.integerValue).toBe("441");
@@ -112,9 +119,15 @@ test("signed-in user can complete onboarding", async ({ page }) => {
   // A fresh account has its profile only; it doesn't inherit the old starter plan.
   expect(await readFirestoreFields(page, `users/${uid}/program/active`)).toBeNull();
 
+  await page.getByRole("button", { name: /^start/i }).first().click();
+  await expect
+    .poll(async () => (await readFirestoreFields(page, profilePath))?.activeDayDate?.stringValue)
+    .toMatch(/^\d{4}-\d{2}-\d{2}$/);
+
   await page.goto("/money");
   await expect(page.getByRole("heading", { name: "Finances" })).toBeVisible();
-  await expect(page.getByText("€0.00").first()).toBeVisible();
+  await expect(page.getByLabel(/^Amount/)).toBeVisible();
+  await expect(page.getByText("EUR", { exact: true })).toBeVisible();
   await expect
     .poll(async () => {
       const savedProfile = await readFirestoreFields(page, profilePath);
@@ -122,7 +135,7 @@ test("signed-in user can complete onboarding", async ({ page }) => {
     })
     .toBe("EUR");
 
-  await page.goto("/settings");
+  await page.goto("/settings#preferences");
   await page.getByLabel(/reporting currency/i).selectOption("USD");
   await expect
     .poll(async () => {
@@ -132,11 +145,11 @@ test("signed-in user can complete onboarding", async ({ page }) => {
     .toBe("USD");
 
   await page.goto("/money");
-  await expect(page.getByText("$0.00").first()).toBeVisible();
+  await expect(page.getByText("USD", { exact: true })).toBeVisible();
 });
 
-test("onboarding reports a stalled save and can retry after reconnecting", async ({ page, context }) => {
-  await signInWithoutOnboarding(page, `onboarding-offline-${Date.now()}@compass.test`);
+test("onboarding finished offline is kept and saved after reconnecting", async ({ page, context }) => {
+  const uid = await signInWithoutOnboarding(page, `onboarding-offline-${Date.now()}@compass.test`);
   await expect(page.getByText(/step 1 of 6/i)).toBeVisible({ timeout: 10_000 });
   await page.getByRole("button", { name: /metric/i }).click();
   await page.getByRole("button", { name: /^next$/i }).click();
@@ -154,20 +167,21 @@ test("onboarding reports a stalled save and can retry after reconnecting", async
   await expect(page.getByText(/step 6 of 6/i)).toBeVisible();
 
   await context.setOffline(true);
-  await page.getByRole("button", { name: /start today/i }).click();
-  await expect(
-    page.getByRole("alert").filter({ hasText: /taking too long/i }),
-  ).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByRole("button", { name: /start today/i })).toBeEnabled();
+  await page.getByRole("button", { name: /finish setup/i }).click();
+  // The profile is stored on the device first, so setup can close straight away.
+  await expect(page.getByRole("dialog")).toBeHidden();
+  const readOnboarded = async () =>
+    (await readFirestoreFields(page, `users/${uid}/profile/profile`))
+      ?.nutritionSetupComplete?.booleanValue;
+  expect(await readOnboarded()).not.toBe(true);
 
   await context.setOffline(false);
-  await page.getByRole("button", { name: /start today/i }).click();
-  await expect(page.getByText(/welcome to compass/i)).not.toBeVisible({ timeout: 15_000 });
+  await expect.poll(readOnboarded, { timeout: 20_000 }).toBe(true);
 });
 
 test("delete everything shows a visible error when Firestore stalls", async ({ page }) => {
   await signIn(page);
-  await page.goto("/settings");
+  await page.goto("/settings#account");
   await page.getByRole("button", { name: /delete everything/i }).click();
   const dialog = page.getByRole("dialog", { name: /delete everything\?/i });
   await expect(dialog).toBeVisible();
@@ -186,10 +200,12 @@ test("delete everything shows a visible error when Firestore stalls", async ({ p
 });
 
 test("a different account cannot see another user's goals or calendar data", async ({ page }) => {
+  // Signs in twice, and the login page is slow to start on a busy machine.
+  test.slow();
   const firstUid = await signInAs(page, `owner-${Date.now()}@compass.test`);
   await seedPrivateGoalAndCalendar(page, firstUid, "First account");
 
-  await page.goto("/settings");
+  await page.goto("/settings#account");
   await page.getByRole("button", { name: /sign out/i }).click();
   await expect(page).toHaveURL(/\/login/);
   const secondUid = await signInAs(page, `new-owner-${Date.now()}@compass.test`);
@@ -208,7 +224,7 @@ test("delete everything removes goals and calendar items too", async ({ page }) 
   const uid = await signInAs(page, `delete-all-${Date.now()}@compass.test`);
   await seedPrivateGoalAndCalendar(page, uid, "Wipe test");
 
-  await page.goto("/settings");
+  await page.goto("/settings#account");
   await page.getByRole("button", { name: /delete everything/i }).click();
   const dialog = page.getByRole("dialog", { name: /delete everything\?/i });
   await dialog.getByRole("button", { name: /yes, delete it all/i }).click();

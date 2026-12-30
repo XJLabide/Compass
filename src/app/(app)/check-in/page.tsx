@@ -5,10 +5,12 @@ import { useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
 import CheckInForm from "@/components/checkin/CheckInForm";
-import DatePicker, {
+import {
   backfillMinDate,
   isWithinBackfillWindow,
 } from "@/components/checkin/DatePicker";
+import PastDaysButton from "@/components/today/PastDaysButton";
+import PageHeader from "@/components/ui/PageHeader";
 import Skeleton from "@/components/ui/Skeleton";
 import { useUserData } from "@/lib/data/UserDataProvider";
 import { useActiveDay } from "@/lib/day/ActiveDayProvider";
@@ -37,22 +39,16 @@ export default function CheckInPage() {
 
   return (
     <section>
-      <header className="flex items-center justify-between gap-3">
-        <h1 className="text-[28px] font-semibold tracking-tight text-white">Daily log</h1>
+      <PageHeader title="Daily log">
         {effectiveProfile ? (
-          <div className="[&_input]:h-11">
-            <DatePicker
-              compact
-              id="check-in-date"
-              label="Past days"
-              value={isEditable ? requested : today}
-              today={today}
-              min={minDate}
-              onPick={pickDate}
-            />
-          </div>
+          <PastDaysButton
+            date={isEditable ? requested : today}
+            today={today}
+            onPick={pickDate}
+            onPickOlder={(date) => router.push(`/history/${date}`)}
+          />
         ) : null}
-      </header>
+      </PageHeader>
 
       {!effectiveProfile ? (
         <Skeleton className="mt-4 h-96 w-full rounded-2xl" />
@@ -62,10 +58,9 @@ export default function CheckInPage() {
           initialLocalDate={requested}
           hideHeader
           hideDatePicker
-          showMealLogger={false}
         />
       ) : (
-        <div className="mt-4 rounded-2xl bg-[#18181a] p-5 text-sm text-neutral-400 sm:p-6">
+        <div className="mt-4 rounded-2xl bg-[#18181a] p-4 text-sm text-neutral-400 sm:p-6">
           <p>{longDate(requested)} can no longer be edited here.</p>
           <Link
             href={requested < minDate ? `/history/${requested}` : "/check-in"}

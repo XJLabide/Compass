@@ -160,5 +160,3 @@ export async function authenticateConduitRequest(authorization: string | null) {
   if (expected.length !== received.length || !timingSafeEqual(expected, received)) return null;
   return { uid: data.uid as string };
 }
-
-export const CONDUIT_TOKEN_PREFIX = TOKEN_PREFIX;

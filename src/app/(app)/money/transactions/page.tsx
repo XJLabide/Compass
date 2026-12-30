@@ -22,15 +22,23 @@ import {
   type QueryNonFilterConstraint,
 } from "firebase/firestore";
 import { format, isValid, parseISO } from "date-fns";
-import { ArrowLeft, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Eye, EyeOff, RotateCcw, SlidersHorizontal, X } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 
+import EntryFields from "@/components/money/EntryFields";
+import EntryMessages from "@/components/money/EntryMessages";
+import HideAmountsButton from "@/components/money/HideAmountsButton";
+import Block from "@/components/ui/Block";
+import Card, { CARD_LINK_CLASS, InlineError } from "@/components/ui/Card";
+import { FIELD_CLASS, FIELD_LABEL_CLASS, SelectField, TextField } from "@/components/ui/Field";
+import PageDialog, { PageDialogBody, PageDialogFooter } from "@/components/ui/PageDialog";
+import PageHeader from "@/components/ui/PageHeader";
 import Skeleton from "@/components/ui/Skeleton";
 import TransactionRow, {
   type TransactionRowData,
 } from "@/components/money/TransactionRow";
 import MonthPicker from "@/components/money/MonthPicker";
-import TransferFields from "@/components/money/TransferFields";
 import { useUserData } from "@/lib/data/UserDataProvider";
+import { useActiveDay } from "@/lib/day/ActiveDayProvider";
 import { accountsPath, expensePath, expensesPath } from "@/lib/db/paths";
 import type { AccountBalanceDoc, ExpenseDoc } from "@/lib/db/types";
 import {
@@ -43,6 +51,8 @@ import {
 import { convertMinorAmount, stageAccountBalanceChange } from "@/lib/money/accountBalanceLedger";
 import { isLegacySeededAccount } from "@/lib/money/legacyFinanceSeeds";
 import { formatCurrencyAmount } from "@/lib/money/currency";
+import { useHideAmounts } from "@/lib/money/useHideAmounts";
+import { CARD_BUTTON_CLASS, SUBMIT_BUTTON_CLASS } from "@/lib/ui/heroStyles";
 import {
   buildTransferFields,
   fillTransferSelection,
@@ -171,6 +181,12 @@ function transactionsQuery(
   );
 }
 
+/** "Dec 26, 2026" */
+function shortDay(date: string): string {
+  const parsed = parseISO(date);
+  return isValid(parsed) ? format(parsed, "MMM d, yyyy") : date;
+}
+
 function formatScopeLabel(
   dateScope: DateScopeMode,
   month: string,
@@ -178,9 +194,9 @@ function formatScopeLabel(
   endDate: string,
 ): string {
   if (dateScope === "month") return formatMonth(month);
-  if (dateScope === "all") return "All dates";
-  if (startDate && endDate) return `${startDate} – ${endDate}`;
-  return "Custom date range";
+  if (dateScope === "all") return "all time";
+  if (startDate && endDate) return `${shortDay(startDate)} to ${shortDay(endDate)}`;
+  return "custom dates";
 }
 
 function waitForWriteAcknowledgement(write: Promise<unknown>): Promise<"saved" | "pending"> {
@@ -197,6 +213,7 @@ function waitForWriteAcknowledgement(write: Promise<unknown>): Promise<"saved" |
 
 export default function TransactionsPage() {
   const { uid, profile } = useUserData();
+  const { actualDate: today } = useActiveDay();
   const currency = profile?.currency ?? "PHP";
   const [rows, setRows] = useState<TransactionRowData[] | null>(null);
   const [searchRows, setSearchRows] = useState<TransactionRowData[] | null>(null);
@@ -240,10 +257,7 @@ export default function TransactionsPage() {
   const [editNote, setEditNote] = useState("");
   const [editError, setEditError] = useState<string | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
-  const [hideAmounts, setHideAmounts] = useState<boolean>(() => {
-    if (typeof window === "undefined") return false;
-    return localStorage.getItem("compass_finances_privacy_mode") === "true";
-  });
+  const [hideAmounts, toggleHideAmounts] = useHideAmounts();
 
   const resetPagination = useCallback(() => {
     setPageIndex(0);
@@ -749,7 +763,7 @@ export default function TransactionsPage() {
       const successNotice = isTransfer(row.data)
         ? `${displayCategory(row.data.category)} deleted: ${transferRoute(row.data)}.`
         : `${displayCategory(row.data.category)} transaction deleted.`;
-      const pendingNotice = `${successNotice} Saved locally; syncing to Firestore.`;
+      const pendingNotice = `${successNotice} Saved on this device; it will sync later.`;
       setDeletedExpense(row);
       setDeleteNotice(writeStatus === "pending" ? pendingNotice : successNotice);
       resetPagination();
@@ -806,7 +820,7 @@ export default function TransactionsPage() {
       const successNotice = isTransfer(restored.data)
         ? `${displayCategory(restored.data.category)} restored: ${transferRoute(restored.data)}.`
         : "Transaction restored.";
-      const pendingNotice = `${successNotice} Saved locally; syncing to Firestore.`;
+      const pendingNotice = `${successNotice} Saved on this device; it will sync later.`;
       setDeleteNotice(writeStatus === "pending" ? pendingNotice : successNotice);
       resetPagination();
       setReloadKey((key) => key + 1);
@@ -842,6 +856,7 @@ export default function TransactionsPage() {
   }, [profile]);
 
   const scopeLabel = formatScopeLabel(dateScope, month, customStartDate, customEndDate);
+  const inScope = dateScope === "all" ? "" : ` in ${scopeLabel}`;
   const invalidCustomRange = dateScope === "custom"
     && (!customStartDate || !customEndDate || customStartDate > customEndDate);
   const searchPending = search.trim() !== searchTerm;
@@ -861,19 +876,6 @@ export default function TransactionsPage() {
     || kindFilter !== "all"
     || Boolean(categoryFilter || routeFilter.accountId || search.trim());
   const advancedFilterCount = Number(Boolean(categoryFilter)) + Number(Boolean(routeFilter.accountId));
-  const dateScopePlacement = dateScope === "custom"
-    ? "col-span-2 row-start-1 md:col-span-1 md:col-start-1 md:row-start-1"
-    : "col-start-1 row-start-1";
-  const typeFilterPlacement = dateScope === "custom"
-    ? "col-span-2 row-start-3 md:col-span-3 md:col-start-1 md:row-start-2 xl:col-span-1 xl:col-start-4 xl:row-start-1"
-    : dateScope === "all"
-      ? "col-start-2 row-start-1 md:col-start-2 md:row-start-1 xl:col-start-2"
-      : "col-span-2 row-start-2 md:col-span-1 md:col-start-3 md:row-start-1 xl:col-start-3";
-  const searchPlacement = dateScope === "custom"
-    ? "col-span-2 row-start-4 md:col-span-3 md:col-start-1 md:row-start-3 xl:col-span-4 xl:col-start-1 xl:row-start-2"
-    : dateScope === "all"
-      ? "col-span-2 row-start-2 md:col-span-1 md:col-start-3 md:row-start-1 xl:col-span-2 xl:col-start-3 xl:row-start-1"
-      : "col-span-2 row-start-3 md:col-span-3 md:col-start-1 md:row-start-2 xl:col-span-1 xl:col-start-4 xl:row-start-1";
   const rangeStart = visibleRows.length ? pageIndex * PAGE_SIZE + 1 : 0;
   const rangeEnd = pageIndex * PAGE_SIZE + visibleRows.length;
   const transactionNoun = kindFilter === "all"
@@ -1071,493 +1073,373 @@ export default function TransactionsPage() {
     }
   };
 
-  const pageTitle = routeFilter.accountId
-    ? `Transactions · ${routeFilter.accountName || "Selected account"}`
-    : "All transactions";
-  const pageDescription = routeFilter.accountId
-    ? `Transactions for ${scopeLabel}.`
-    : `Income, expenses, and transfers for ${scopeLabel}.`;
-
-  const toggleHideAmounts = () => {
-    setHideAmounts((previous) => {
-      const next = !previous;
-      localStorage.setItem("compass_finances_privacy_mode", String(next));
-      return next;
-    });
-  };
+  const editing = (editingId && currentRows?.find((row) => row.id === editingId)) || null;
+  const canJump = Boolean(pageCount && pageCount >= 2) && !isLoadingTransactions;
 
   if (!uid) return null;
 
   return (
-    <section className="space-y-6 pb-12">
-      <header className="space-y-4 pb-4">
-        <Link
-          href="/money"
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-muted transition hover:text-neutral-100"
-        >
-          <ArrowLeft aria-hidden="true" className="h-4 w-4" />
-          Finances
-        </Link>
+    <section className="space-y-6">
+      <PageHeader
+        title="Transactions"
+        note={
+          <Link href="/money" className={CARD_LINK_CLASS}>
+            Back to Finances
+          </Link>
+        }
+      >
+        <HideAmountsButton hidden={hideAmounts} onToggle={toggleHideAmounts} />
+      </PageHeader>
 
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="text-xl font-semibold tracking-tight text-neutral-100 sm:text-2xl">
-              {pageTitle}
-            </h1>
-            <p className="mt-1 text-sm text-muted">{pageDescription}</p>
-          </div>
-          <button
-            type="button"
-            onClick={toggleHideAmounts}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-border bg-neutral-800/80 px-3 text-xs font-medium text-muted transition hover:border-neutral-600 hover:text-neutral-100 sm:min-h-9"
-            aria-label={hideAmounts ? "Show transaction amounts" : "Hide transaction amounts"}
-          >
-            {hideAmounts ? (
-              <>
-                <EyeOff aria-hidden="true" className="h-3.5 w-3.5" />
-                Show amounts
-              </>
-            ) : (
-              <>
-                <Eye aria-hidden="true" className="h-3.5 w-3.5" />
-                Hide amounts
-              </>
-            )}
-          </button>
-        </div>
-      </header>
+      <div className="space-y-3">
+        <Block labelledBy="period-totals-title" tone="green">
+          <h2 id="period-totals-title" className="break-words text-base font-semibold">
+            Spent, {scopeLabel}
+          </h2>
+          <p className="mt-1 break-words text-4xl font-semibold tracking-tight tabular-nums sm:text-5xl">
+            {formatPeriodTotal("expenses")}
+          </p>
+          <p className="mt-3 break-words text-sm tabular-nums text-[#c8ded4]">
+            Income {formatPeriodTotal("income")}
+          </p>
+          {routeFilter.accountId ? (
+            <p className="mt-1 break-words text-sm text-[#c8ded4]">
+              {routeFilter.accountName || "One account"} only
+            </p>
+          ) : null}
+          {periodTotalsError ? (
+            <p role="status" className="mt-3 text-sm text-amber-200">
+              Totals couldn&apos;t load. Reload the page to try again.
+            </p>
+          ) : periodFxFallback ? (
+            <p className="mt-3 text-sm text-[#c8ded4]">
+              Some exchange rates are missing, so totals show the original currencies.
+            </p>
+          ) : periodUsesCurrentFx ? (
+            <p className="mt-3 text-sm text-[#c8ded4]">
+              Converted to {currency} at today&apos;s exchange rates.
+            </p>
+          ) : null}
+        </Block>
 
-      <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3 xl:grid-cols-[138px_170px_145px_minmax(220px,1fr)]">
-        <select
-          value={dateScope}
-          onChange={handleDateScopeChange}
-          aria-label="Choose transaction date scope"
-          className={`${dateScopePlacement} h-11 min-w-0 rounded-lg border border-border bg-neutral-800 px-3 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent sm:h-10`}
-        >
-          <option value="month">By month</option>
-          <option value="custom">Custom range</option>
-          <option value="all">All time</option>
-        </select>
-
-        {dateScope === "month" ? (
-          <div
-            role="group"
-            aria-label="Choose transaction month"
-            className="col-start-2 row-start-1 flex h-11 min-w-0 items-center gap-2 rounded-lg border border-border bg-neutral-800 px-3 text-neutral-100 focus-within:border-neutral-600 focus-within:ring-2 focus-within:ring-accent sm:h-10 md:col-start-2 md:row-start-1 xl:col-start-2"
-          >
-            <CalendarDays aria-hidden="true" className="h-4 w-4 shrink-0 text-muted" />
-            <MonthPicker id="transaction-month" value={month} maxMonth={currentMonthKey()} ariaLabel="Choose transaction month" onChange={handleMonthChange} />
-          </div>
-        ) : dateScope === "custom" ? (
-          <div className="col-span-2 row-start-2 grid grid-cols-2 gap-2.5 md:col-start-2 md:row-start-1 md:col-span-2 xl:col-start-2 xl:col-span-2">
-            <label className="sr-only" htmlFor="transaction-start-date">Start date</label>
+        <Card id="filters" title="Find a transaction">
+          <div className="space-y-3">
             <input
-              id="transaction-start-date"
-              type="date"
-              value={customStartDate}
-              onChange={(event) => handleCustomDateChange("start", event.target.value)}
-              aria-label="Start date"
-              className="h-11 min-w-0 rounded-lg border border-border bg-neutral-800 px-2 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent sm:h-10 sm:px-3 [color-scheme:dark]"
+              type="search"
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                resetPagination();
+              }}
+              placeholder={dateScope === "all" ? "Search all transactions" : "Search this period"}
+              aria-label="Search transactions by category, note, date, account, or amount"
+              className={`${FIELD_CLASS} h-11`}
             />
-            <label className="sr-only" htmlFor="transaction-end-date">End date</label>
-            <input
-              id="transaction-end-date"
-              type="date"
-              value={customEndDate}
-              onChange={(event) => handleCustomDateChange("end", event.target.value)}
-              aria-label="End date"
-              className="h-11 min-w-0 rounded-lg border border-border bg-neutral-800 px-2 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent sm:h-10 sm:px-3 [color-scheme:dark]"
-            />
-          </div>
-        ) : null}
-
-        <select
-          value={kindFilter}
-          onChange={(event) => {
-            setKindFilter(event.target.value as TransactionKindFilter);
-            resetPagination();
-          }}
-          aria-label="Filter by transaction type"
-          className={`${typeFilterPlacement} h-11 min-w-0 rounded-lg border border-border bg-neutral-800 px-3 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent sm:h-10`}
-        >
-          <option value="all">All types</option>
-          <option value="expense">Expenses</option>
-          <option value="income">Income</option>
-          <option value="transfer">Transfers</option>
-        </select>
-
-        <input
-          type="search"
-          value={search}
-          onChange={(event) => {
-            setSearch(event.target.value);
-            resetPagination();
-          }}
-          placeholder={dateScope === "all" ? "Search all transactions" : "Search this period"}
-          aria-label="Search transactions by category, note, date, account, or amount"
-          className={`${searchPlacement} h-11 min-w-0 rounded-lg border border-border bg-neutral-800 px-3 text-sm text-neutral-100 placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent sm:h-10`}
-        />
-      </div>
-
-      <div className="space-y-2">
-        <button
-          type="button"
-          aria-expanded={advancedFiltersOpen}
-          aria-controls="transaction-advanced-filters"
-          onClick={() => setAdvancedFiltersOpen((open) => !open)}
-          className="inline-flex min-h-11 items-center gap-2 rounded-md px-2 text-sm font-medium text-neutral-300 transition hover:bg-neutral-800 hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-        >
-          <SlidersHorizontal aria-hidden="true" className="h-4 w-4 text-muted" />
-          Advanced filters
-          {advancedFilterCount > 0 ? <span className="text-xs text-muted">{advancedFilterCount} active</span> : null}
-          <ChevronDown aria-hidden="true" className={`h-4 w-4 text-muted transition-transform ${advancedFiltersOpen ? "rotate-180" : ""}`} />
-        </button>
-
-        <div
-          id="transaction-advanced-filters"
-          className={`${advancedFiltersOpen ? "grid" : "hidden"} grid-cols-1 gap-2.5 rounded-lg border border-border/60 bg-neutral-900/30 p-3 sm:grid-cols-2`}
-        >
-            <label className="min-w-0 text-xs font-medium text-neutral-300">
-              Category
-              <select
-                value={categoryFilter}
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+              <SelectField
+                id="transaction-date-scope"
+                label="Dates"
+                value={dateScope}
+                onChange={handleDateScopeChange}
+              >
+                <option value="month">By month</option>
+                <option value="custom">Custom range</option>
+                <option value="all">All time</option>
+              </SelectField>
+              {dateScope === "month" ? (
+                <div role="group" aria-label="Choose transaction month" className="min-w-0">
+                  <p aria-hidden="true" className={FIELD_LABEL_CLASS}>
+                    Month
+                  </p>
+                  <div
+                    className={`${FIELD_CLASS} mt-2 !flex h-11 items-center focus-within:ring-2 focus-within:ring-accent/40`}
+                  >
+                    <MonthPicker
+                      id="transaction-month"
+                      value={month}
+                      maxMonth={currentMonthKey()}
+                      ariaLabel="Choose transaction month"
+                      onChange={handleMonthChange}
+                    />
+                  </div>
+                </div>
+              ) : null}
+              <SelectField
+                id="transaction-kind"
+                label="Type"
+                value={kindFilter}
                 onChange={(event) => {
-                  setCategoryFilter(event.target.value);
+                  setKindFilter(event.target.value as TransactionKindFilter);
                   resetPagination();
                 }}
-                aria-label="Filter by category"
-                className="mt-1.5 h-11 w-full rounded-lg border border-border bg-neutral-800 px-3 text-sm font-normal text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent sm:h-10"
               >
-                <option value="">All categories</option>
-                {categoryOptions.map((category) => (
-                  <option key={category.id} value={category.id}>{category.label}</option>
-                ))}
-              </select>
-            </label>
-
-            <label className="min-w-0 text-xs font-medium text-neutral-300">
-              Account
-              <select
-                value={routeFilter.accountId ?? ""}
-                onChange={handleAccountFilterChange}
-                aria-label="Filter by account"
-                disabled={Boolean(accountsError)}
-                className="mt-1.5 h-11 w-full rounded-lg border border-border bg-neutral-800 px-3 text-sm font-normal text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent disabled:opacity-60 sm:h-10"
-              >
-                <option value="">{accountsError ? "Accounts unavailable" : "All accounts"}</option>
-                {accounts?.map((account) => (
-                  <option key={account.id} value={account.id}>{account.data.name}</option>
-                ))}
-              </select>
-            </label>
-            {accountsError ? <p role="status" className="text-xs text-muted sm:col-span-2">Account filtering is unavailable until accounts reconnect.</p> : null}
-        </div>
-      </div>
-
-      <section aria-labelledby="period-totals-title" className="space-y-2.5">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 id="period-totals-title" className="text-sm font-semibold text-neutral-200">Period totals</h2>
-          <span className="text-xs text-muted">{scopeLabel}</span>
-        </div>
-        <div className="grid grid-cols-2 gap-2.5">
-          <div className="min-w-0 rounded-lg border border-border/60 bg-neutral-900/30 p-3">
-            <p className="text-sm text-muted">Expenses</p>
-            <p className="mt-1 break-words text-base font-semibold tabular-nums text-neutral-100 sm:text-lg">
-              {formatPeriodTotal("expenses")}
-            </p>
-          </div>
-          <div className="min-w-0 rounded-lg border border-border/60 bg-neutral-900/30 p-3">
-            <p className="text-sm text-muted">Income</p>
-            <p className="mt-1 break-words text-base font-semibold tabular-nums text-emerald-300 sm:text-lg">
-              {formatPeriodTotal("income")}
-            </p>
-          </div>
-        </div>
-        {periodTotalsError ? (
-          <p role="status" className="text-xs text-muted">Period totals could not load: {periodTotalsError}</p>
-        ) : periodFxFallback ? (
-          <p className="text-xs text-muted">Some exchange rates are unavailable; totals show original currencies.</p>
-        ) : periodUsesCurrentFx ? (
-          <p className="text-xs text-muted">Converted to {currency} using current exchange rates.</p>
-        ) : null}
-      </section>
-
-      {deleteError ? (
-        <div role="alert" className="flex flex-col gap-2 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300 sm:flex-row sm:items-center sm:justify-between">
-          <span>{deleteError}</span>
-          <button type="button" onClick={() => setDeleteError(null)} className="self-start underline underline-offset-4 sm:self-auto">Dismiss</button>
-        </div>
-      ) : null}
-
-      {deleteNotice ? (
-        <div role="status" aria-live="polite" className="flex flex-col gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-300 sm:flex-row sm:items-center sm:justify-between">
-          <span>{deleteNotice}</span>
-          {deletedExpense ? (
-            <button type="button" onClick={handleUndoDelete} className="inline-flex min-h-10 items-center gap-1 font-semibold text-emerald-200 transition hover:text-emerald-100">
-              <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
-              Undo
-            </button>
-          ) : null}
-        </div>
-      ) : null}
-
-      {error ? (
-        <div className="flex flex-col gap-3 rounded-lg border border-red-500/30 bg-red-500/10 p-4 sm:flex-row sm:items-center sm:justify-between">
-          <p role="alert" className="text-sm text-red-300">
-            Could not load transactions: {error}
-          </p>
-          <button
-            type="button"
-            onClick={() => setReloadKey((key) => key + 1)}
-            className="shrink-0 self-start text-sm font-semibold text-red-200 underline underline-offset-4 hover:text-white sm:self-auto"
-          >
-            Retry
-          </button>
-        </div>
-      ) : invalidCustomRange ? (
-        <p role="alert" className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-200">
-          Choose a start and end date, with the start on or before the end.
-        </p>
-      ) : isLoadingTransactions ? (
-        <div className="space-y-2" aria-label="Loading transactions">
-          <Skeleton className="h-16 w-full" />
-          <Skeleton className="h-16 w-full" />
-          <Skeleton className="h-16 w-full" />
-        </div>
-      ) : (
-        <>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-sm text-muted" aria-live="polite">{rangeSummary}</p>
-            {hasActiveFilters ? (
-              <button type="button" onClick={clearFilters} className="min-h-10 text-sm font-medium text-accent transition hover:text-neutral-100">
-                Clear filters
-              </button>
-            ) : null}
-          </div>
-
-          {visibleRows.length === 0 ? (
-            <div className="rounded-lg border border-border/50 p-6 text-center text-sm text-muted">
-              {searchTerm
-                ? `No transactions match “${searchTerm}” in ${scopeLabel}.`
-                : routeFilter.accountId
-                  ? `No ${transactionNoun} for ${routeFilter.accountName || "this account"} in ${scopeLabel}.`
-                  : `No ${transactionNoun} in ${scopeLabel}.`}
+                <option value="all">All types</option>
+                <option value="expense">Expenses</option>
+                <option value="income">Income</option>
+                <option value="transfer">Transfers</option>
+              </SelectField>
+              {dateScope === "custom" ? (
+                <>
+                  <TextField
+                    id="transaction-start-date"
+                    label="Start date"
+                    type="date"
+                    className="cashflow-date-input [color-scheme:dark]"
+                    value={customStartDate}
+                    onChange={(event) => handleCustomDateChange("start", event.target.value)}
+                  />
+                  <TextField
+                    id="transaction-end-date"
+                    label="End date"
+                    type="date"
+                    className="cashflow-date-input [color-scheme:dark]"
+                    value={customEndDate}
+                    onChange={(event) => handleCustomDateChange("end", event.target.value)}
+                  />
+                </>
+              ) : null}
+              {advancedFiltersOpen ? (
+                <>
+                  <SelectField
+                    id="transaction-category"
+                    label="Category"
+                    value={categoryFilter}
+                    onChange={(event) => {
+                      setCategoryFilter(event.target.value);
+                      resetPagination();
+                    }}
+                  >
+                    <option value="">All categories</option>
+                    {categoryOptions.map((category) => (
+                      <option key={category.id} value={category.id}>
+                        {category.label}
+                      </option>
+                    ))}
+                  </SelectField>
+                  <SelectField
+                    id="transaction-account"
+                    label="Account"
+                    value={routeFilter.accountId ?? ""}
+                    onChange={handleAccountFilterChange}
+                    disabled={Boolean(accountsError)}
+                  >
+                    <option value="">
+                      {accountsError ? "Accounts unavailable" : "All accounts"}
+                    </option>
+                    {accounts?.map((account) => (
+                      <option key={account.id} value={account.id}>
+                        {account.data.name}
+                      </option>
+                    ))}
+                  </SelectField>
+                </>
+              ) : null}
             </div>
-          ) : (
-            <div className="space-y-2">
-              {visibleRows.map((row) => (
-                <div key={row.id} className="space-y-2">
+            {invalidCustomRange ? (
+              <p role="alert" className="text-sm text-amber-200">
+                Choose a start and end date, with the start on or before the end.
+              </p>
+            ) : null}
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                aria-expanded={advancedFiltersOpen}
+                onClick={() => setAdvancedFiltersOpen((open) => !open)}
+                className={CARD_BUTTON_CLASS}
+              >
+                {advancedFiltersOpen ? "Fewer filters" : "More filters"}
+                {!advancedFiltersOpen && advancedFilterCount > 0
+                  ? ` (${advancedFilterCount} on)`
+                  : null}
+              </button>
+              {hasActiveFilters ? (
+                <button type="button" onClick={clearFilters} className={CARD_BUTTON_CLASS}>
+                  Clear filters
+                </button>
+              ) : null}
+            </div>
+          </div>
+        </Card>
+
+        {invalidCustomRange ? null : (
+          <Card
+            id="transactions"
+            title={isLoadingTransactions || error ? "Entries" : rangeSummary}
+          >
+            <EntryMessages
+              error={deleteError}
+              notice={deleteNotice}
+              onUndo={deletedExpense ? () => void handleUndoDelete() : undefined}
+            />
+            {error ? (
+              <>
+                <InlineError>Couldn&apos;t load your transactions.</InlineError>
+                <button
+                  type="button"
+                  onClick={() => setReloadKey((key) => key + 1)}
+                  className={`${CARD_BUTTON_CLASS} mt-3`}
+                >
+                  Try again
+                </button>
+              </>
+            ) : isLoadingTransactions ? (
+              <div role="status" className="space-y-2">
+                <span className="sr-only">Loading transactions</span>
+                <Skeleton className="h-14 w-full" />
+                <Skeleton className="h-14 w-full" />
+                <Skeleton className="h-14 w-full" />
+              </div>
+            ) : visibleRows.length === 0 ? (
+              <p className="break-words text-sm text-neutral-400">
+                {searchTerm
+                  ? `No transactions match “${searchTerm}”${inScope}.`
+                  : routeFilter.accountId
+                    ? `No ${transactionNoun} for ${routeFilter.accountName || "this account"}${inScope}.`
+                    : `No ${transactionNoun}${inScope}.`}
+              </p>
+            ) : (
+              <ul className="divide-y divide-white/10">
+                {visibleRows.map((row) => (
                   <TransactionRow
+                    key={row.id}
                     row={row}
+                    today={today}
                     fallbackCurrency={currency}
                     hideAmounts={hideAmounts}
                     onEdit={startEdit}
-                    onDelete={handleDeleteTransaction}
+                    onDelete={(chosen) => void handleDeleteTransaction(chosen)}
                   />
-                  {editingId === row.id ? (
-                    <form
-                      onSubmit={saveEdit}
-                      className="space-y-4 rounded-lg border border-accent/30 bg-neutral-900/70 p-4"
-                      aria-label={"Edit " + displayCategory(row.data.category) + " transaction"}
-                    >
-                      <div className="flex items-center justify-between gap-3">
-                        <h2 className="text-sm font-semibold text-neutral-100">Edit transaction</h2>
-                        <button
-                          type="button"
-                          onClick={cancelEdit}
-                          aria-label="Cancel editing transaction"
-                          className="rounded-md p-1.5 text-muted transition hover:bg-neutral-800 hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                        >
-                          <X aria-hidden="true" className="h-4 w-4" />
-                        </button>
-                      </div>
-                      {editError ? <p role="alert" className="text-sm text-red-300">{editError}</p> : null}
-                      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                        <div>
-                          <label htmlFor={"edit-amount-" + row.id} className="text-xs font-medium text-neutral-300">Amount ({row.data.currency || currency})</label>
-                          <input
-                            id={"edit-amount-" + row.id}
-                            type="number"
-                            min="0.01"
-                            step="0.01"
-                            required
-                            value={editAmount}
-                            onChange={(inputEvent) => setEditAmount(inputEvent.target.value)}
-                            className="mt-1.5 h-10 w-full rounded-md border border-border bg-neutral-800 px-3 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
-                          />
-                        </div>
-                        <div>
-                          <label htmlFor={"edit-date-" + row.id} className="text-xs font-medium text-neutral-300">Date</label>
-                          <input
-                            id={"edit-date-" + row.id}
-                            type="date"
-                            required
-                            value={editDate}
-                            onChange={(inputEvent) => setEditDate(inputEvent.target.value)}
-                            className="mt-1.5 h-10 w-full rounded-md border border-border bg-neutral-800 px-3 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent [color-scheme:dark]"
-                          />
-                        </div>
-                        <div>
-                          <label htmlFor={"edit-kind-" + row.id} className="text-xs font-medium text-neutral-300">Type</label>
-                          <select
-                            id={"edit-kind-" + row.id}
-                            value={editKind}
-                            onChange={(inputEvent) =>
-                              handleEditKindChange(row.data, inputEvent.target.value as ExpenseDoc["kind"])
-                            }
-                            className="mt-1.5 h-10 w-full rounded-md border border-border bg-neutral-800 px-3 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
-                          >
-                            <option value="expense">Expense</option>
-                            <option value="income">Income</option>
-                            <option value="transfer">Transfer</option>
-                          </select>
-                        </div>
-                        {editKind === "transfer" ? (
-                          <div className="sm:col-span-2 lg:col-span-3">
-                            <TransferFields
-                              idPrefix={"edit-transfer-" + row.id}
-                              accounts={accounts}
-                              accountsUnavailable={Boolean(accountsError)}
-                              selection={editTransfer}
-                              onChange={setEditTransfer}
-                              amount={editAmount}
-                              currency={row.data.currency || currency}
-                              original={row.data}
-                              hideAmounts={hideAmounts}
-                              labelClassName="text-xs font-medium text-neutral-300"
-                              selectClassName="rounded-md border border-border bg-neutral-800 px-3 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
-                            />
-                          </div>
-                        ) : (
-                          <>
-                            <div>
-                              <label htmlFor={"edit-category-" + row.id} className="text-xs font-medium text-neutral-300">Category</label>
-                              <select
-                                id={"edit-category-" + row.id}
-                                value={editCategory}
-                                onChange={(inputEvent) => setEditCategory(inputEvent.target.value)}
-                                className="mt-1.5 h-10 w-full rounded-md border border-border bg-neutral-800 px-3 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
-                              >
-                                {editCategoryOptions.map((categoryOption) => (
-                                  <option key={categoryOption.id} value={categoryOption.id}>{categoryOption.label}</option>
-                                ))}
-                                {editCategory && !editCategoryOptions.some((categoryOption) => categoryOption.id === editCategory) ? (
-                                  <option value={editCategory}>{displayCategory(editCategory)} (existing)</option>
-                                ) : null}
-                              </select>
-                            </div>
-                            <div>
-                              <label htmlFor={"edit-account-" + row.id} className="text-xs font-medium text-neutral-300">Account / cash balance</label>
-                              <select
-                                id={"edit-account-" + row.id}
-                                required
-                                value={editAccountId}
-                                onChange={(inputEvent) => setEditAccountId(inputEvent.target.value)}
-                                disabled={!accounts || Boolean(accountsError) || accounts.length === 0}
-                                className="mt-1.5 h-10 w-full rounded-md border border-border bg-neutral-800 px-3 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent disabled:opacity-60"
-                              >
-                                <option value="" disabled>{accounts ? "Choose an account" : "Loading accounts…"}</option>
-                                {accounts?.map((account) => (
-                                  <option key={account.id} value={account.id}>{account.data.name} · {account.data.currency}</option>
-                                ))}
-                              </select>
-                            </div>
-                          </>
-                        )}
-                        <div>
-                          <label htmlFor={"edit-note-" + row.id} className="text-xs font-medium text-neutral-300">Note</label>
-                          <input
-                            id={"edit-note-" + row.id}
-                            type="text"
-                            value={editNote}
-                            onChange={(inputEvent) => setEditNote(inputEvent.target.value)}
-                            className="mt-1.5 h-10 w-full rounded-md border border-border bg-neutral-800 px-3 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
-                          />
-                        </div>
-                      </div>
-                      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-                        <button
-                          type="button"
-                          onClick={cancelEdit}
-                          className="h-10 rounded-md border border-border px-4 text-sm font-medium text-neutral-200 transition hover:border-neutral-600"
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          type="submit"
-                          disabled={savingEdit || !accounts?.length || Boolean(accountsError)}
-                          className="h-10 rounded-md bg-accent px-4 text-sm font-semibold text-accent-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-                        >
-                          {savingEdit ? "Saving…" : "Save changes"}
-                        </button>
-                      </div>
-                    </form>
-                  ) : null}
-                </div>
-              ))}
-            </div>
-          )}
+                ))}
+              </ul>
+            )}
 
-          {visibleRows.length > 0 && (pageIndex > 0 || canGoNextPage) ? (
-            <nav
-              aria-label="Transaction pages"
-              className="flex items-center justify-between gap-2 border-t border-border/60 pt-3"
-            >
-              <button
-                type="button"
-                onClick={handlePreviousPage}
-                disabled={pageIndex === 0 || isLoadingTransactions}
-                className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-md border border-border px-2 text-sm text-neutral-200 transition hover:border-neutral-600 disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-9 sm:min-w-0 sm:px-3"
-                aria-label="Previous transaction page"
+            {!error &&
+            !isLoadingTransactions &&
+            visibleRows.length > 0 &&
+            (pageIndex > 0 || canGoNextPage) ? (
+              <nav
+                aria-label="Transaction pages"
+                className="mt-3 flex items-center justify-between gap-2 border-t border-white/10 pt-3"
               >
-                <ChevronLeft aria-hidden="true" className="h-4 w-4" />
-                <span className="hidden sm:inline">Previous</span>
-              </button>
-
-              <div className="flex min-w-0 items-center justify-center gap-1.5">
-                <label htmlFor="transaction-page-jump" className="sr-only">Jump to page</label>
-                <input
-                  id="transaction-page-jump"
-                  type="number"
-                  min={1}
-                  max={pageCount ?? undefined}
-                  value={pageJumpValue}
-                  onChange={(event) => setPageJumpValue(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      event.preventDefault();
-                      void handlePageJump(Number(pageJumpValue));
-                    }
-                  }}
-                  disabled={!pageCount || pageCount < 2 || isLoadingTransactions}
-                  className="h-11 w-[4.25rem] rounded-md border border-border bg-neutral-800 px-2 text-center text-sm tabular-nums text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent disabled:opacity-60 sm:h-9"
-                  aria-label="Jump to transaction page"
+                <PageButton
+                  label="Previous transaction page"
+                  Icon={ChevronLeft}
+                  disabled={pageIndex === 0}
+                  onClick={handlePreviousPage}
                 />
-                <span className="whitespace-nowrap text-xs text-muted">of {pageCount ?? "—"}</span>
-                <button
-                  type="button"
-                  onClick={() => void handlePageJump(Number(pageJumpValue))}
-                  disabled={!pageCount || pageCount < 2 || isLoadingTransactions}
-                  className="inline-flex min-h-11 items-center rounded-md border border-border px-2.5 text-sm font-medium text-neutral-200 transition hover:border-neutral-600 disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-9"
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void handlePageJump(Number(pageJumpValue));
+                  }}
+                  className="flex min-w-0 items-center gap-2 text-sm text-neutral-400"
                 >
-                  Go
-                </button>
-              </div>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    aria-label="Jump to transaction page"
+                    min={1}
+                    max={pageCount ?? undefined}
+                    value={pageJumpValue}
+                    onChange={(event) => setPageJumpValue(event.target.value)}
+                    disabled={!canJump}
+                    className={`${FIELD_CLASS} h-11 !w-16 text-center tabular-nums disabled:opacity-60`}
+                  />
+                  <span className="whitespace-nowrap tabular-nums">of {pageCount ?? "–"}</span>
+                  <button type="submit" disabled={!canJump} className={CARD_BUTTON_CLASS}>
+                    Go
+                  </button>
+                </form>
+                <PageButton
+                  label="Next transaction page"
+                  Icon={ChevronRight}
+                  disabled={!canGoNextPage}
+                  onClick={handleNextPage}
+                />
+              </nav>
+            ) : null}
+          </Card>
+        )}
+      </div>
 
+      <PageDialog
+        open={editing !== null}
+        onOpenChange={(open) => {
+          if (!open && !savingEdit) cancelEdit();
+        }}
+        title="Edit transaction"
+        description="Its accounts are corrected to match when you save."
+      >
+        {editing ? (
+          <form onSubmit={saveEdit} className="flex min-h-0 flex-1 flex-col">
+            <PageDialogBody>
+              <div className="pt-1">
+                <EntryFields
+                  idPrefix="edit-transaction"
+                  draft={{
+                    kind: editKind,
+                    amount: editAmount,
+                    date: editDate,
+                    note: editNote,
+                    category: editCategory,
+                    accountId: editAccountId,
+                    transfer: editTransfer,
+                  }}
+                  onKindChange={(kind) => handleEditKindChange(editing.data, kind)}
+                  onChange={(change) => {
+                    if (change.amount !== undefined) setEditAmount(change.amount);
+                    if (change.date !== undefined) setEditDate(change.date);
+                    if (change.note !== undefined) setEditNote(change.note);
+                    if (change.category !== undefined) setEditCategory(change.category);
+                    if (change.accountId !== undefined) setEditAccountId(change.accountId);
+                    if (change.transfer !== undefined) setEditTransfer(change.transfer);
+                  }}
+                  currency={editing.data.currency || currency}
+                  categoryOptions={editCategoryOptions}
+                  accounts={accounts}
+                  accountsUnavailable={Boolean(accountsError)}
+                  original={editing.data}
+                  hideAmounts={hideAmounts}
+                />
+              </div>
+            </PageDialogBody>
+            <PageDialogFooter>
               <button
-                type="button"
-                onClick={handleNextPage}
-                disabled={!canGoNextPage || isLoadingTransactions}
-                className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-md border border-border px-2 text-sm text-neutral-200 transition hover:border-neutral-600 disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-9 sm:min-w-0 sm:px-3"
-                aria-label="Next transaction page"
+                type="submit"
+                disabled={savingEdit || !accounts?.length || Boolean(accountsError)}
+                className={`${SUBMIT_BUTTON_CLASS} w-full`}
               >
-                <span className="hidden sm:inline">Next</span>
-                <ChevronRight aria-hidden="true" className="h-4 w-4" />
+                {savingEdit ? "Saving..." : "Save changes"}
               </button>
-            </nav>
-          ) : null}
-        </>
-      )}
+              <InlineError>{editError}</InlineError>
+            </PageDialogFooter>
+          </form>
+        ) : null}
+      </PageDialog>
     </section>
+  );
+}
+
+function PageButton({
+  label,
+  Icon,
+  disabled,
+  onClick,
+}: {
+  label: string;
+  Icon: typeof ChevronLeft;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      disabled={disabled}
+      onClick={onClick}
+      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#2a2a2e] text-white transition-colors hover:bg-[#343438] focus-visible:outline focus-visible:outline-2 focus-visible:outline-white disabled:cursor-not-allowed disabled:opacity-40"
+    >
+      <Icon aria-hidden="true" className="h-5 w-5" />
+    </button>
   );
 }

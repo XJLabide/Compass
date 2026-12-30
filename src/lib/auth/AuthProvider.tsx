@@ -50,15 +50,16 @@ function describeAuthError(err: unknown): string {
       : "";
   switch (code) {
     case "auth/operation-not-allowed":
-      return "Google sign-in is not enabled for this Firebase project. Enable the Google provider in Firebase Authentication, then try again.";
+      return "Signing in with Google is not set up yet.";
     case "auth/network-request-failed":
-      return "Google sign-in could not finish because the network request failed. Check your connection and try again.";
+      return "Couldn't reach Google. Check your connection and try again.";
     case "auth/unauthorized-domain":
-      return "This app domain is not authorized in Firebase Authentication.";
+      return "Google sign-in is not allowed from this web address yet.";
     case "auth/web-storage-unsupported":
-      return "This browser mode is blocking the storage Firebase needs to finish Google sign-in.";
+      return "This browser is blocking what Google sign-in needs. Leave private browsing, or allow cookies.";
     default:
-      return code ? `Google sign-in failed (${code}).` : "Google sign-in failed. Please try again.";
+      console.error("Signing in with Google failed", err);
+      return "Couldn't sign you in with Google. Try again.";
   }
 }
 

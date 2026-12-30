@@ -19,7 +19,9 @@ import type { ReactNode } from "react";
 export default function SidebarAwareMain({ children }: { children: ReactNode }) {
   const { collapsed } = useSidebar();
   const pathname = usePathname() ?? "/";
-  const fullWidth = pathname === "/projects" || pathname.startsWith("/projects/");
+  // Today sets its cards side by side, and a project board its columns, so they
+  // can use more of a wide screen.
+  const isWidePage = pathname === "/today" || pathname === "/projects";
 
   return (
     <main
@@ -33,16 +35,14 @@ export default function SidebarAwareMain({ children }: { children: ReactNode }) 
         collapsed
           ? "md:ml-[4.5rem] md:w-[calc(100%-4.5rem)]"
           : "md:ml-60 md:w-[calc(100%-15rem)]",
-        fullWidth
-          ? "md:h-dvh md:overflow-hidden md:px-4 md:pb-4 md:pt-4 lg:px-5"
-          : "md:pb-12 md:px-6 md:pt-7 lg:px-8",
+        "md:pb-12 md:px-6 md:pt-7 lg:px-8",
         // No max-w on the outer element — inner div handles that
       )}
     >
       <div
         className={clsx(
           "mx-auto w-full min-w-0",
-          fullWidth ? "max-w-none md:h-full md:min-h-0" : "max-w-7xl",
+          isWidePage ? "max-w-screen-2xl" : "max-w-7xl",
         )}
       >
         {children}

@@ -12,13 +12,6 @@ export const BLUE_HERO_BASE_CLASS =
 
 export const BLUE_HERO_CARD_CLASS = `${BLUE_HERO_BASE_CLASS} p-5 sm:p-7`;
 
-/** Decorative corner lines. Render each as an empty, aria-hidden div. */
-export const BLUE_HERO_CORNER_LINE_CLASSES = [
-  "pointer-events-none absolute right-0 top-0 h-[42%] w-[34%] rounded-bl-[3rem] border-b-[7px] border-l-[7px] border-[#1682a2]/30",
-  "pointer-events-none absolute bottom-0 left-0 h-7 w-[29%] rounded-tr-[2.5rem] border-r-[7px] border-t-[7px] border-[#1682a2]/35",
-  "pointer-events-none absolute bottom-0 right-[8%] h-7 w-[27%] rounded-tl-[2.5rem] border-l-[7px] border-t-[7px] border-[#1682a2]/35",
-] as const;
-
 const BUTTON_CLASS =
   "inline-flex min-h-11 items-center justify-center gap-2 rounded-full text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:cursor-not-allowed disabled:opacity-60";
 

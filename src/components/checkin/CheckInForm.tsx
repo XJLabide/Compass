@@ -21,18 +21,20 @@ import clsx from "clsx";
 import { useAuth } from "@/lib/auth/useAuth";
 import { useActiveDay } from "@/lib/day/ActiveDayProvider";
 import { hasDailyLog } from "@/lib/day/dailyLog";
+import { useKeyboardInset } from "@/lib/ui/useKeyboardInset";
 import { useSidebar } from "@/lib/ui/sidebar-state";
-import { dailyPath, profilePath } from "@/lib/db/paths";
+import { dailyPath } from "@/lib/db/paths";
 import { waitForWriteAcknowledgement } from "@/lib/db/writeAck";
+import { longDate } from "@/lib/today/dates";
 import { SUBMIT_BUTTON_CLASS } from "@/lib/ui/heroStyles";
-import type { DailyDoc, Profile, LoggedMealItem, FavoriteFood } from "@/lib/db/types";
-import MealLogger from "./MealLogger";
+import type { DailyDoc, Profile } from "@/lib/db/types";
 import {
   displayToKg,
   kgToDisplay,
   weightUnitLabel,
 } from "@/lib/workout/units";
 
+import { TextAreaField, TextField } from "@/components/ui/Field";
 import Skeleton from "@/components/ui/Skeleton";
 import RatingChip from "./RatingChip";
 import StartDayPrompt from "@/components/day/StartDayPrompt";
@@ -74,7 +76,6 @@ export interface CheckInFormProps {
   onDateChange?: (next: string) => void;
   hideHeader?: boolean;
   hideDatePicker?: boolean;
-  showMealLogger?: boolean;
 }
 
 type FormState = {
@@ -85,7 +86,6 @@ type FormState = {
   steps: string;
   mood: number | undefined;
   note: string;
-  loggedMeals: LoggedMealItem[];
 };
 
 const EMPTY_STATE: FormState = {
@@ -96,7 +96,6 @@ const EMPTY_STATE: FormState = {
   steps: "",
   mood: undefined,
   note: "",
-  loggedMeals: [],
 };
 
 /** "pending" is saved on this device and waiting to sync. */
@@ -165,7 +164,6 @@ function formFromDoc(
     steps: formatNumber(data.steps, 0),
     mood: data.mood,
     note: data.note ?? "",
-    loggedMeals: data.loggedMeals ?? [],
   };
 }
 
@@ -182,8 +180,13 @@ export default function CheckInForm(props: CheckInFormProps) {
       ? initialLocalDate
       : today;
 
-  if (!hasActiveDay) {
-    return <StartDayPrompt scope="daily logs" />;
+  // Earlier days can still be filled in after the day has ended.
+  if (!hasActiveDay && localDate === today) {
+    return (
+      <div className="mt-4">
+        <StartDayPrompt action="fill in your daily log" />
+      </div>
+    );
   }
 
   return (
@@ -202,7 +205,6 @@ function DayForm({
   onDateChange,
   hideHeader = false,
   hideDatePicker = false,
-  showMealLogger = true,
   localDate,
   today,
   minBackfill,
@@ -273,32 +275,6 @@ function DayForm({
     [setField],
   );
 
-  const handleUpdateMeals = useCallback(
-    (newMeals: LoggedMealItem[]) => {
-      setField("loggedMeals", newMeals);
-    },
-    [setField],
-  );
-
-  const handleUpdateProfileFavorites = useCallback(
-    async (newFavorites: FavoriteFood[]) => {
-      if (!user?.uid) return;
-      try {
-        await setDoc(
-          profilePath(user.uid),
-          {
-            favoriteFoods: newFavorites,
-            updatedAt: serverTimestamp(),
-          },
-          { merge: true },
-        );
-      } catch (err) {
-        console.error("Failed to update favorites:", err);
-      }
-    },
-    [user?.uid],
-  );
-
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!user?.uid || !loaded) return;
@@ -351,15 +327,6 @@ function DayForm({
     if (submitted.has("mood")) payload.mood = orRemove(state.mood);
     if (submitted.has("note")) {
       payload.note = state.note.trim() || deleteField();
-    }
-    // Only when meals are edited here; otherwise a save would overwrite food
-    // logged on the Nutrition page meanwhile.
-    if (submitted.has("loggedMeals")) {
-      payload.loggedMeals = state.loggedMeals;
-      payload.calories = state.loggedMeals.reduce((sum, m) => sum + m.calories, 0);
-      payload.proteinG = state.loggedMeals.reduce((sum, m) => sum + m.proteinG, 0);
-      payload.carbsG = state.loggedMeals.reduce((sum, m) => sum + m.carbsG, 0);
-      payload.fatG = state.loggedMeals.reduce((sum, m) => sum + m.fatG, 0);
     }
 
     const fail = (err: unknown) => {
@@ -437,16 +404,28 @@ function DayForm({
           </div>
         )}
         <div className={clsx("space-y-4", !loaded && "invisible")}>
-          <div className="space-y-5 rounded-2xl bg-[#18181a] p-5 sm:p-6">
+          <div className="space-y-5 rounded-2xl bg-[#18181a] p-4 sm:p-6">
+            {hideHeader ? (
+              <div>
+                <h2 className="text-base font-semibold text-white">
+                  {longDate(localDate)}
+                </h2>
+                <p className="mt-1 text-sm text-neutral-400">Everything here is optional.</p>
+              </div>
+            ) : null}
             <div className="grid grid-cols-2 gap-3">
-              <NumericField
+              <TextField
+                inputMode="decimal"
+                className="tabular-nums"
                 id="checkin-bodyweight"
                 label="Bodyweight"
                 unit={weightLabel}
                 value={state.bodyweight}
                 onChange={handleText("bodyweight")}
               />
-              <NumericField
+              <TextField
+                inputMode="decimal"
+                className="tabular-nums"
                 id="checkin-sleep-hours"
                 label="Sleep"
                 unit="hours"
@@ -463,14 +442,18 @@ function DayForm({
             />
 
             <div className="grid grid-cols-2 gap-3">
-              <NumericField
+              <TextField
+                inputMode="decimal"
+                className="tabular-nums"
                 id="checkin-water"
                 label="Water"
                 unit={waterUnitLabel}
                 value={state.water}
                 onChange={handleText("water")}
               />
-              <NumericField
+              <TextField
+                inputMode="decimal"
+                className="tabular-nums"
                 id="checkin-steps"
                 label="Steps"
                 unit=""
@@ -486,38 +469,14 @@ function DayForm({
               onChange={(v) => setField("mood", v)}
             />
 
-            <div>
-              <label
-                htmlFor="checkin-note"
-                className="block text-sm font-medium text-neutral-200"
-              >
-                Note
-              </label>
-              <textarea
-                id="checkin-note"
-                value={state.note}
-                onChange={handleText("note")}
-                rows={3}
-                className={clsx(FIELD_CLASS, "py-2")}
-                placeholder="How did today feel?"
-              />
-            </div>
+            <TextAreaField
+              id="checkin-note"
+              label="Note"
+              value={state.note}
+              onChange={handleText("note")}
+              placeholder="How did today feel?"
+            />
           </div>
-
-          {/* Without the day's meals loaded, saving here would replace them. */}
-          {showMealLogger && !loadError && (
-            <section>
-              <h2 className="mb-3 text-xl font-semibold text-white">
-                Nutrition and meals
-              </h2>
-              <MealLogger
-                loggedMeals={state.loggedMeals}
-                profile={profile}
-                onUpdateMeals={handleUpdateMeals}
-                onUpdateProfileFavorites={handleUpdateProfileFavorites}
-              />
-            </section>
-          )}
         </div>
       </div>
 
@@ -564,12 +523,18 @@ function DayForm({
  */
 function MobileSubmitFooter({ children }: { children: React.ReactNode }) {
   const { collapsed } = useSidebar();
+  const keyboardInset = useKeyboardInset(true);
   return (
     <>
-      {/* Mobile: fixed above the 56px tab bar + safe-area inset */}
+      {/* Mobile: fixed above the 56px tab bar + safe-area inset, or the keyboard */}
       <div
         className="fixed inset-x-0 z-30 mx-auto max-w-md px-3 pt-3 md:hidden"
-        style={{ bottom: "calc(env(safe-area-inset-bottom) + 56px)" }}
+        style={{
+          bottom:
+            keyboardInset > 0
+              ? keyboardInset + 8
+              : "calc(env(safe-area-inset-bottom) + 56px)",
+        }}
       >
         <div className="rounded-full bg-bg/95 shadow-md shadow-black/30">
           {children}
@@ -579,50 +544,16 @@ function MobileSubmitFooter({ children }: { children: React.ReactNode }) {
       {/* md+: shifted right by sidebar width so the auto-center sits over the form */}
       <div
         className={clsx(
-          "hidden md:block fixed bottom-4 right-0 z-30 px-8",
-          collapsed ? "md:left-16" : "md:left-56",
+          "hidden md:block fixed bottom-4 right-0 z-30 px-6 lg:px-8",
+          collapsed ? "md:left-[4.5rem]" : "md:left-60",
         )}
       >
-        <div className="mx-auto max-w-3xl lg:max-w-5xl xl:max-w-6xl">
+        <div className="mx-auto max-w-7xl">
           <div className="rounded-full bg-bg/95 shadow-md shadow-black/30">
             {children}
           </div>
         </div>
       </div>
     </>
-  );
-}
-
-const FIELD_CLASS =
-  "mt-2 block w-full rounded-lg border border-transparent bg-[#202023] px-3 text-sm text-neutral-100 placeholder:text-neutral-400 focus:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40";
-
-interface NumericFieldProps {
-  id: string;
-  label: string;
-  unit: string;
-  value: string;
-  onChange: (e: ChangeEvent<HTMLInputElement>) => void;
-}
-
-function NumericField({ id, label, unit, value, onChange }: NumericFieldProps) {
-  return (
-    <div>
-      <label
-        htmlFor={id}
-        className="flex items-baseline justify-between text-sm font-medium text-neutral-200"
-      >
-        <span>{label}</span>
-        {unit ? <span className="text-xs text-neutral-400">{unit}</span> : null}
-      </label>
-      <input
-        id={id}
-        type="text"
-        inputMode="decimal"
-        autoComplete="off"
-        value={value}
-        onChange={onChange}
-        className={clsx(FIELD_CLASS, "h-11 tabular-nums")}
-      />
-    </div>
   );
 }

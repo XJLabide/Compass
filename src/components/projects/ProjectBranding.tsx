@@ -39,7 +39,7 @@ export function GithubLogo({ className }: { className?: string }) {
 export function TechStackChip({ name }: { name: string }) {
   const logo = techLogo(name);
   return (
-    <span className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-border bg-neutral-950 px-2 py-1 text-xs text-neutral-300 md:rounded">
+    <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-[#2a2a2e] px-2.5 py-1 text-xs text-neutral-200">
       <span className="flex h-4 w-4 shrink-0 items-center justify-center">
         {logo}
       </span>
@@ -63,7 +63,7 @@ export function platformLabel(platform: ProjectContentPlatform): string {
 
 export function PlatformChip({ platform }: { platform: ProjectContentPlatform }) {
   return (
-    <span className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-border bg-neutral-950 px-2 py-1 text-xs text-neutral-300 md:rounded">
+    <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-[#2a2a2e] px-2.5 py-1 text-xs text-neutral-200">
       <span className="flex h-4 w-4 shrink-0 items-center justify-center">
         {platformLogo(platform)}
       </span>

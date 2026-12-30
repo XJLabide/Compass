@@ -6,6 +6,7 @@ import {
   useMemo,
   useState,
   type FormEvent,
+  type ReactNode,
 } from "react";
 import {
   addDoc,
@@ -17,27 +18,32 @@ import {
   updateDoc,
   writeBatch,
 } from "firebase/firestore";
-import {
-  Check,
-  ChevronDown,
-  ChevronRight,
-  ChevronUp,
-  Flame,
-  Pause,
-  Pencil,
-  Play,
-  Plus,
-  Settings2,
-  Trash2,
-} from "lucide-react";
-import { getFirebaseDb } from "@/lib/firebase";
+import { ArrowDown, ArrowUp, ChevronDown, Pause, Pencil, Play, Trash2 } from "lucide-react";
 import clsx from "clsx";
 
+import StartDayPrompt from "@/components/day/StartDayPrompt";
+import TimeBlockManager from "@/components/todos/TimeBlockManager";
+import Block from "@/components/ui/Block";
+import Card, { CardSkeleton, InlineError } from "@/components/ui/Card";
+import CheckRow from "@/components/ui/CheckRow";
+import Choice from "@/components/ui/Choice";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import {
+  BLOCK_FIELD_CLASS,
+  FIELD_CLASS,
+  FIELD_LABEL_CLASS,
+  TextField,
+} from "@/components/ui/Field";
+import PageDialog, { PageDialogBody, PageDialogFooter } from "@/components/ui/PageDialog";
+import RowMenu from "@/components/ui/RowMenu";
 import { useUserData } from "@/lib/data/UserDataProvider";
 import { useActiveDay } from "@/lib/day/ActiveDayProvider";
 import { routinePath, routinesPath } from "@/lib/db/paths";
 import type { RoutineDoc, RoutineTimeBlock } from "@/lib/db/types";
+import { waitForWriteAcknowledgement } from "@/lib/db/writeAck";
+import { getFirebaseDb } from "@/lib/firebase";
 import {
+  DOW_FULL,
   DOW_LABELS,
   DOW_PRESETS,
   FALLBACK_BLOCK_ID,
@@ -50,25 +56,31 @@ import {
   groupRoutinesByBlock,
   resolveTimeBlocks,
 } from "@/lib/routines/helpers";
-import Skeleton from "@/components/ui/Skeleton";
-import ConfirmDialog from "@/components/ui/ConfirmDialog";
-import StartDayPrompt from "@/components/day/StartDayPrompt";
-import TimeBlockManager, {
-  BlockIcon,
-} from "@/components/todos/TimeBlockManager";
+import { longDate } from "@/lib/today/dates";
+import {
+  BLUE_PRIMARY_BUTTON_CLASS,
+  CARD_BUTTON_CLASS,
+  SOLID_BUTTON_CLASS,
+  SUBMIT_BUTTON_CLASS,
+} from "@/lib/ui/heroStyles";
+import { cn } from "@/lib/utils";
 
 type Row = { id: string; data: RoutineDoc };
 
 const BACKFILL_DAYS = 3;
+const HISTORY_DAYS = 28;
 
-export default function RoutinesTab() {
+/**
+ * Every routine, by time of day. It is a tab on the Todos page, and the
+ * content of "Manage routines" on Today, where the add form is a plain card.
+ */
+export default function RoutinesTab({ inDialog = false }: { inDialog?: boolean }) {
   const { uid, effectiveProfile } = useUserData();
   const { activeDate: today, hasActiveDay } = useActiveDay();
-  const todayDow = useMemo(() => dowOfIso(today), [today]);
 
   const [rows, setRows] = useState<Row[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [manageBlocks, setManageBlocks] = useState(false);
+  const [managingBlocks, setManagingBlocks] = useState(false);
 
   // -- Time blocks from profile ------------------------------------------------
   const timeBlocks = useMemo(
@@ -102,21 +114,11 @@ export default function RoutinesTab() {
     return groupRoutinesByBlock(rows, timeBlocks);
   }, [rows, timeBlocks]);
 
-  // -- Collapsed state per block -----------------------------------------------
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const toggleCollapse = (blockId: string) => {
-    setCollapsed((prev) => {
-      const next = new Set(prev);
-      if (next.has(blockId)) next.delete(blockId);
-      else next.add(blockId);
-      return next;
-    });
-  };
-
-  const toggleWeekday = (d: number) => {
-    setWeekdays((curr) =>
-      curr.includes(d) ? curr.filter((x) => x !== d) : [...curr, d].sort(),
-    );
+    const next = new Set(collapsed);
+    if (!next.delete(blockId)) next.add(blockId);
+    setCollapsed(next);
   };
 
   const handleAdd = useCallback(
@@ -126,7 +128,8 @@ export default function RoutinesTab() {
       if (!trimmed || !uid || adding || weekdays.length === 0) return;
       setAdding(true);
       try {
-        await addDoc(routinesPath(uid), {
+        // Offline, the routine is on this device at once and syncs later.
+        const write = addDoc(routinesPath(uid), {
           name: trimmed,
           weekdays: [...weekdays].sort(),
           active: true,
@@ -135,6 +138,7 @@ export default function RoutinesTab() {
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         } as unknown as RoutineDoc);
+        await waitForWriteAcknowledgement(write);
         setName("");
         setWeekdays(DOW_PRESETS.daily);
         setSelectedBlock(FALLBACK_BLOCK_ID);
@@ -147,203 +151,135 @@ export default function RoutinesTab() {
     [name, weekdays, uid, adding, selectedBlock],
   );
 
-  // -- Manage blocks mode ------------------------------------------------------
-  if (manageBlocks && uid) {
-    return (
-      <section className="space-y-4">
-        <TimeBlockManager
-          uid={uid}
-          blocks={timeBlocks}
-          onDismiss={() => setManageBlocks(false)}
+  const form = (
+    <form onSubmit={handleAdd} className="mt-4 space-y-4">
+      <div className="flex gap-2">
+        <input
+          type="text"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          aria-label="New routine"
+          placeholder="New routine"
+          maxLength={200}
+          autoComplete="off"
+          enterKeyHint="done"
+          className={cn(
+            inDialog ? FIELD_CLASS : BLOCK_FIELD_CLASS,
+            "h-11 min-w-0 flex-1",
+          )}
         />
-      </section>
-    );
-  }
-
-  return (
-    <section className="space-y-4">
-      {/* Header with manage blocks button */}
-      <div className="flex items-center justify-end">
         <button
-          type="button"
-          onClick={() => setManageBlocks(true)}
-          className="inline-flex items-center gap-1.5 rounded-md border border-border bg-neutral-900 px-2.5 py-1.5 text-[10px] font-medium text-muted transition-colors hover:border-accent/40 hover:text-accent"
+          type="submit"
+          disabled={adding || !name.trim() || weekdays.length === 0}
+          className={inDialog ? SUBMIT_BUTTON_CLASS : BLUE_PRIMARY_BUTTON_CLASS}
         >
-          <Settings2 className="h-3.5 w-3.5" />
-          Manage Blocks
+          {adding ? "Adding..." : "Add"}
         </button>
       </div>
-
-      {!hasActiveDay ? <StartDayPrompt scope="routine tracking" /> : null}
-
-      {/* Add form */}
-      <form
-        onSubmit={handleAdd}
-        className="space-y-3 rounded-xl border border-border bg-neutral-900/40 p-3"
-      >
-        <div className="flex items-center gap-2">
-          <Plus aria-hidden className="h-5 w-5 shrink-0 text-accent" />
-          <input
-            type="text"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="New routine — e.g. Drink 2L water, Meditate"
-            maxLength={200}
-            className="h-10 flex-1 bg-transparent text-sm text-neutral-100 placeholder:text-muted focus:outline-none"
+      {/* Asked once there is something to schedule. */}
+      {name.trim() ? (
+        <>
+          <DayPicker value={weekdays} onChange={setWeekdays} />
+          <TimeOfDayPicker
+            blocks={timeBlocks}
+            value={selectedBlock}
+            onChange={setSelectedBlock}
           />
-          <button
-            type="submit"
-            disabled={adding || !name.trim() || weekdays.length === 0}
-            className="rounded-md bg-accent px-3 py-1.5 text-xs font-semibold text-neutral-900 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {adding ? "Adding…" : "Add"}
-          </button>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <DayPicker
-            value={weekdays}
-            onChange={setWeekdays}
-            highlightToday={todayDow}
-          />
-          <div className="ml-auto flex gap-1.5">
-            <PresetButton
-              label="Daily"
-              active={weekdays.length === 7}
-              onClick={() => setWeekdays([...DOW_PRESETS.daily])}
-            />
-            <PresetButton
-              label="Weekdays"
-              active={
-                weekdays.length === 5 &&
-                [1, 2, 3, 4, 5].every((d) => weekdays.includes(d))
-              }
-              onClick={() => setWeekdays([...DOW_PRESETS.weekdays])}
-            />
-            <PresetButton
-              label="Weekends"
-              active={
-                weekdays.length === 2 &&
-                weekdays.includes(0) &&
-                weekdays.includes(6)
-              }
-              onClick={() => setWeekdays([...DOW_PRESETS.weekends])}
-            />
-          </div>
-        </div>
-
-        {/* Block selector */}
-        <div className="flex items-center gap-2">
-          <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">
-            Block
-          </span>
-          <div className="flex flex-wrap gap-1.5">
-            {timeBlocks.map((block) => (
-              <button
-                key={block.id}
-                type="button"
-                onClick={() => setSelectedBlock(block.id)}
-                className={clsx(
-                  "inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-medium transition-colors",
-                  selectedBlock === block.id
-                    ? "border-accent/40 bg-accent/10 text-accent"
-                    : "border-border bg-neutral-900 text-muted hover:text-neutral-200",
-                )}
-              >
-                <BlockIcon name={block.icon} className="h-3 w-3" />
-                {block.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      </form>
-
-      {error ? (
-        <div
-          role="alert"
-          aria-live="polite"
-          className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-300"
-        >
-          {error}
-        </div>
+        </>
       ) : null}
+    </form>
+  );
+  const isEmpty = rows?.length === 0;
+  const hint = isEmpty ? "Small things you want to do most days." : null;
+
+  return (
+    <div className="space-y-3">
+      {inDialog ? (
+        <section aria-labelledby="add-routine-heading">
+          <h2 id="add-routine-heading" className="text-base font-semibold text-white">
+            Add a routine
+          </h2>
+          {hint ? <p className="mt-1 text-sm text-neutral-400">{hint}</p> : null}
+          {form}
+        </section>
+      ) : (
+        <Block labelledBy="add-routine-heading">
+          <h2 id="add-routine-heading" className="text-xl font-semibold tracking-tight">
+            What do you want to keep doing?
+          </h2>
+          {hint ? <p className="mt-1 text-sm text-[#c1d2da]">{hint}</p> : null}
+          {form}
+        </Block>
+      )}
+
+      {!hasActiveDay ? <StartDayPrompt action="check off routines" /> : null}
+      <InlineError>{error}</InlineError>
 
       {grouped === null ? (
-        <div className="space-y-2">
-          <Skeleton className="h-32 w-full" />
-          <Skeleton className="h-32 w-full" />
-        </div>
-      ) : rows && rows.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-border bg-neutral-900/30 px-4 py-10 text-center">
-          <p className="text-sm font-medium text-neutral-100">
-            No routines yet.
-          </p>
-          <p className="mt-1 text-xs text-muted">
-            Routines are habits you commit to on specific days. Try
-            &quot;Drink 2L water&quot; (Daily) or &quot;Gym&quot; (Mon · Wed · Fri).
-          </p>
-        </div>
+        <CardSkeleton />
       ) : (
-        <div className="space-y-3">
-          {grouped?.map(({ block, routines: blockRoutines }) => (
-            <TimeBlockGroup
+        grouped.map(({ block, routines }) =>
+          routines.length > 0 ? (
+            <RoutineGroup
               key={block.id}
               uid={uid!}
               block={block}
-              routines={blockRoutines}
+              routines={routines}
               today={today}
-              todayDow={todayDow}
               hasActiveDay={hasActiveDay}
               timeBlocks={timeBlocks}
               collapsed={collapsed.has(block.id)}
               onToggleCollapse={() => toggleCollapse(block.id)}
               onError={setError}
             />
-          ))}
-        </div>
+          ) : null,
+        )
       )}
-    </section>
+
+      <button
+        type="button"
+        onClick={() => setManagingBlocks(true)}
+        className={inDialog ? CARD_BUTTON_CLASS : SOLID_BUTTON_CLASS}
+      >
+        Edit times of day
+      </button>
+      {uid ? (
+        <TimeBlockManager
+          open={managingBlocks}
+          uid={uid}
+          blocks={timeBlocks}
+          onDismiss={() => setManagingBlocks(false)}
+        />
+      ) : null}
+    </div>
   );
 }
 
-// ---------------------------------------------------------------------------
-// Time block group
-// ---------------------------------------------------------------------------
-
-interface TimeBlockGroupProps {
-  uid: string;
-  block: RoutineTimeBlock;
-  routines: Row[];
-  today: string;
-  todayDow: number;
-  hasActiveDay: boolean;
-  timeBlocks: RoutineTimeBlock[];
-  collapsed: boolean;
-  onToggleCollapse: () => void;
-  onError: (msg: string) => void;
-}
-
-function TimeBlockGroup({
+function RoutineGroup({
   uid,
   block,
   routines,
   today,
-  todayDow,
   hasActiveDay,
   timeBlocks,
   collapsed,
   onToggleCollapse,
   onError,
-}: TimeBlockGroupProps) {
-  const scheduledCount = routines.filter(
-    (r) => r.data.active && r.data.weekdays?.includes(todayDow),
-  ).length;
-  const doneCount = routines.filter(
-    (r) =>
-      r.data.active &&
-      r.data.weekdays?.includes(todayDow) &&
-      r.data.done?.[today],
-  ).length;
+}: {
+  uid: string;
+  block: RoutineTimeBlock;
+  routines: Row[];
+  today: string;
+  hasActiveDay: boolean;
+  timeBlocks: RoutineTimeBlock[];
+  collapsed: boolean;
+  onToggleCollapse: () => void;
+  onError: (message: string) => void;
+}) {
+  const planned = routines.filter(
+    ({ data }) => data.active && data.weekdays?.includes(dowOfIso(today)),
+  );
+  const doneCount = planned.filter(({ data }) => data.done?.[today]).length;
 
   const moveRoutine = useCallback(
     async (idx: number, dir: -1 | 1) => {
@@ -378,186 +314,75 @@ function TimeBlockGroup({
   );
 
   return (
-    <div className="rounded-xl border border-border bg-neutral-900/40 overflow-hidden">
-      {/* Block header */}
-      <button
-        type="button"
-        onClick={onToggleCollapse}
-        className="flex w-full items-center gap-2 px-4 py-3 text-left transition-colors hover:bg-neutral-800/30"
-      >
-        <BlockIcon name={block.icon} className="h-4 w-4 shrink-0 text-accent" />
-        <span className="flex-1 text-xs font-semibold uppercase tracking-wide text-neutral-100">
-          {block.label}
-        </span>
-        <span className="text-[10px] text-muted tabular-nums">
-          {routines.length} routine{routines.length !== 1 ? "s" : ""}
-          {scheduledCount > 0 && (
-            <span className="ml-1.5 text-cyan-300">
-              · {doneCount}/{scheduledCount} today
-            </span>
-          )}
-        </span>
-        {collapsed ? (
-          <ChevronRight className="h-3.5 w-3.5 text-muted" />
-        ) : (
-          <ChevronDown className="h-3.5 w-3.5 text-muted" />
-        )}
-      </button>
-
-      {/* Routine cards */}
-      {!collapsed && (
-        <div className="border-t border-border/50">
-          {routines.length === 0 ? (
-            <p className="px-4 py-3 text-[11px] text-muted italic">
-              No routines in this block yet.
-            </p>
-          ) : (
-            <ul className="divide-y divide-border/30">
-              {routines.map((row, idx) => (
-                <RoutineCard
-                  key={row.id}
-                  uid={uid}
-                  row={row}
-                  today={today}
-                  todayDow={todayDow}
-                  hasActiveDay={hasActiveDay}
-                  timeBlocks={timeBlocks}
-                  onError={onError}
-                  idx={idx}
-                  onMove={(dir) => moveRoutine(idx, dir)}
-                  canMoveUp={idx > 0}
-                  canMoveDown={idx < routines.length - 1}
-                />
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Day picker — 7 pill toggles
-// ---------------------------------------------------------------------------
-
-interface DayPickerProps {
-  value: number[];
-  onChange: (next: number[]) => void;
-  highlightToday?: number;
-  size?: "sm" | "md";
-}
-
-export function DayPicker({
-  value,
-  onChange,
-  highlightToday,
-  size = "md",
-}: DayPickerProps) {
-  const selected = new Set(value);
-  const toggle = (d: number) => {
-    onChange(
-      selected.has(d) ? value.filter((x) => x !== d) : [...value, d].sort(),
-    );
-  };
-  return (
-    <div role="group" aria-label="Weekdays" className="flex gap-1">
-      {DOW_LABELS.map((label, idx) => {
-        const isSelected = selected.has(idx);
-        const isToday = highlightToday === idx;
-        return (
-          <button
-            key={idx}
-            type="button"
-            onClick={() => toggle(idx)}
-            aria-pressed={isSelected}
-            className={clsx(
-              size === "sm"
-                ? "h-7 w-7 text-[10px]"
-                : "h-8 w-8 text-[11px]",
-              "rounded-md font-semibold transition-colors",
-              isSelected
-                ? "bg-accent text-neutral-900"
-                : "border border-border bg-neutral-900 text-muted hover:text-neutral-200",
-              !isSelected && isToday && "ring-1 ring-accent/40",
-            )}
-          >
-            {label}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-function PresetButton({
-  label,
-  active,
-  onClick,
-}: {
-  label: string;
-  active: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={clsx(
-        "h-8 rounded-md border px-2 text-[10px] font-medium uppercase tracking-wide transition-colors",
-        active
-          ? "border-accent/40 bg-accent/10 text-accent"
-          : "border-border bg-neutral-900 text-muted hover:text-neutral-200",
-      )}
+    <Card
+      id={`routines-${block.id}`}
+      title={block.label}
+      action={
+        <button
+          type="button"
+          aria-expanded={!collapsed}
+          aria-label={`${block.label}, ${doneCount} of ${planned.length} done today`}
+          onClick={onToggleCollapse}
+          className="-mr-2 flex min-h-11 items-center gap-2 rounded-full px-2 text-sm tabular-nums text-neutral-400 transition-colors hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+        >
+          {planned.length > 0 ? `${doneCount} of ${planned.length} today` : "Not today"}
+          <ChevronDown
+            aria-hidden="true"
+            className={clsx("h-5 w-5 transition-transform", !collapsed && "rotate-180")}
+          />
+        </button>
+      }
     >
-      {label}
-    </button>
+      {collapsed ? null : (
+        <ul className="divide-y divide-white/10">
+          {routines.map((row, index) => (
+            <RoutineItem
+              key={row.id}
+              uid={uid}
+              row={row}
+              today={today}
+              hasActiveDay={hasActiveDay}
+              timeBlocks={timeBlocks}
+              canMoveUp={index > 0}
+              canMoveDown={index < routines.length - 1}
+              onMove={(direction) => void moveRoutine(index, direction)}
+              onError={onError}
+            />
+          ))}
+        </ul>
+      )}
+    </Card>
   );
 }
 
-// ---------------------------------------------------------------------------
-// Routine card
-// ---------------------------------------------------------------------------
-
-interface RoutineCardProps {
-  uid: string;
-  row: Row;
-  today: string;
-  todayDow: number;
-  hasActiveDay: boolean;
-  timeBlocks: RoutineTimeBlock[];
-  onError: (msg: string) => void;
-  idx?: number;
-  onMove?: (dir: -1 | 1) => void;
-  canMoveUp?: boolean;
-  canMoveDown?: boolean;
-}
-
-function RoutineCard({
+function RoutineItem({
   uid,
   row,
   today,
-  todayDow,
   hasActiveDay,
   timeBlocks,
-  onError,
-  onMove,
   canMoveUp,
   canMoveDown,
-}: RoutineCardProps) {
+  onMove,
+  onError,
+}: {
+  uid: string;
+  row: Row;
+  today: string;
+  hasActiveDay: boolean;
+  timeBlocks: RoutineTimeBlock[];
+  canMoveUp: boolean;
+  canMoveDown: boolean;
+  onMove: (direction: -1 | 1) => void;
+  onError: (message: string) => void;
+}) {
   const { id, data } = row;
   const [editing, setEditing] = useState(false);
-  const [draftName, setDraftName] = useState(data.name);
-  const [draftDays, setDraftDays] = useState<number[]>(data.weekdays);
-  const [draftBlock, setDraftBlock] = useState<string>(
-    data.timeBlock ?? FALLBACK_BLOCK_ID,
-  );
-  const [saving, setSaving] = useState(false);
+  const [fixingDays, setFixingDays] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [removing, setRemoving] = useState(false);
 
-  const scheduleSet = useMemo(() => new Set(data.weekdays), [data.weekdays]);
-  const scheduledToday = scheduleSet.has(todayDow);
+  const scheduledToday = data.weekdays.includes(dowOfIso(today));
   const doneToday = Boolean(data.done?.[today]);
 
   const streak = useMemo(
@@ -566,7 +391,7 @@ function RoutineCard({
   );
   const best = useMemo(() => computeBestStreak(data), [data]);
   const heatmap = useMemo(
-    () => buildHeatmap(data, today, 28),
+    () => buildHeatmap(data, today, HISTORY_DAYS),
     [data, today],
   );
 
@@ -586,10 +411,12 @@ function RoutineCard({
         } else {
           next[date] = true;
         }
-        await updateDoc(routinePath(uid, id), {
-          done: next,
-          updatedAt: serverTimestamp(),
-        });
+        await waitForWriteAcknowledgement(
+          updateDoc(routinePath(uid, id), {
+            done: next,
+            updatedAt: serverTimestamp(),
+          }),
+        );
       } catch (err) {
         onError(err instanceof Error ? err.message : "Failed to update");
       }
@@ -614,7 +441,7 @@ function RoutineCard({
   const remove = useCallback(async () => {
     setRemoving(true);
     try {
-      await deleteDoc(routinePath(uid, id));
+      await waitForWriteAcknowledgement(deleteDoc(routinePath(uid, id)));
       setConfirmOpen(false);
     } catch (err) {
       onError(err instanceof Error ? err.message : "Failed to delete");
@@ -623,269 +450,285 @@ function RoutineCard({
     }
   }, [uid, id, onError]);
 
-  const saveEdit = useCallback(async () => {
-    const trimmed = draftName.trim();
-    if (!trimmed || draftDays.length === 0) return;
-    setSaving(true);
-    try {
-      await updateDoc(routinePath(uid, id), {
-        name: trimmed,
-        weekdays: [...draftDays].sort(),
-        timeBlock: draftBlock,
-        updatedAt: serverTimestamp(),
-      });
-      setEditing(false);
-    } catch (err) {
-      onError(err instanceof Error ? err.message : "Failed to save");
-    } finally {
-      setSaving(false);
-    }
-  }, [uid, id, draftName, draftDays, draftBlock, onError]);
+  /** Days before today that can still be ticked or unticked, newest first. */
+  const openDays = heatmap
+    .filter(
+      ({ date, scheduled }) =>
+        scheduled && date < today && date >= addDaysIso(today, -BACKFILL_DAYS),
+    )
+    .reverse();
+  const canFix = hasActiveDay && data.active && openDays.length > 0;
+  const plannedDays = heatmap.filter(({ scheduled }) => scheduled);
+  const historyLabel = `Last ${HISTORY_DAYS} days: ${
+    plannedDays.filter(({ done }) => done).length
+  } of ${plannedDays.length} done`;
 
   return (
-    <li
-      className={clsx(
-        "px-4 py-3 transition-opacity",
-        data.active ? "" : "opacity-60",
-      )}
-    >
-      {editing ? (
-        <div className="space-y-3">
-          <input
-            type="text"
-            value={draftName}
-            onChange={(e) => setDraftName(e.target.value)}
-            maxLength={200}
-            autoFocus
-            className="h-10 w-full rounded-md border border-border bg-neutral-900 px-3 text-sm text-neutral-100 focus:border-accent focus:outline-none"
+    <li className="py-1">
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <CheckRow
+            label={data.name}
+            checked={doneToday}
+            disabled={!hasActiveDay || !scheduledToday || !data.active}
+            onToggle={() => void toggleDay(today)}
+            detail={
+              <span className="flex flex-wrap gap-x-3">
+                {data.active ? null : <span className="text-amber-300">Paused</span>}
+                <span>{formatSchedule(data.weekdays)}</span>
+                <span className="tabular-nums">
+                  Streak {streak}, best {best}
+                </span>
+              </span>
+            }
           />
-          <DayPicker value={draftDays} onChange={setDraftDays} />
-
-          {/* Block selector in edit mode */}
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">
-              Block
-            </span>
-            <div className="flex flex-wrap gap-1">
-              {timeBlocks.map((block) => (
-                <button
-                  key={block.id}
-                  type="button"
-                  onClick={() => setDraftBlock(block.id)}
-                  className={clsx(
-                    "inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-medium transition-colors",
-                    draftBlock === block.id
-                      ? "border-accent/40 bg-accent/10 text-accent"
-                      : "border-border bg-neutral-900 text-muted hover:text-neutral-200",
-                  )}
-                >
-                  <BlockIcon name={block.icon} className="h-3 w-3" />
-                  {block.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setEditing(false);
-                setDraftName(data.name);
-                setDraftDays(data.weekdays);
-                setDraftBlock(data.timeBlock ?? FALLBACK_BLOCK_ID);
-              }}
-              className="h-8 rounded-md border border-border bg-neutral-900 px-3 text-xs text-muted hover:text-neutral-200"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={saveEdit}
-              disabled={saving || !draftName.trim() || draftDays.length === 0}
-              className="h-8 rounded-md bg-accent px-3 text-xs font-semibold text-neutral-900 hover:brightness-110 disabled:opacity-50"
-            >
-              {saving ? "Saving…" : "Save"}
-            </button>
-          </div>
         </div>
+        <RowMenu
+          name={data.name}
+          actions={[
+            { label: "Edit", Icon: Pencil, onSelect: () => setEditing(true), opensDialog: true },
+            { label: "Move up", Icon: ArrowUp, onSelect: () => onMove(-1), disabled: !canMoveUp },
+            {
+              label: "Move down",
+              Icon: ArrowDown,
+              onSelect: () => onMove(1),
+              disabled: !canMoveDown,
+            },
+            data.active
+              ? { label: "Pause", Icon: Pause, onSelect: () => void setActive(false) }
+              : { label: "Resume", Icon: Play, onSelect: () => void setActive(true) },
+            {
+              label: "Delete",
+              Icon: Trash2,
+              onSelect: () => setConfirmOpen(true),
+              opensDialog: true,
+              danger: true,
+            },
+          ]}
+        />
+      </div>
+
+      {canFix ? (
+        <button
+          type="button"
+          onClick={() => setFixingDays(true)}
+          aria-label={`${data.name}. ${historyLabel}. Change an earlier day`}
+          className="flex h-11 w-full items-center rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+        >
+          <HistoryStrip days={heatmap} />
+        </button>
       ) : (
-        <>
-          <div className="flex items-start gap-3">
-            <button
-              type="button"
-              onClick={() => toggleDay(today)}
-              disabled={!hasActiveDay || !scheduledToday || !data.active}
-              aria-pressed={doneToday}
-              aria-label={
-                !hasActiveDay
-                  ? "Start your day before marking routines"
-                  : !scheduledToday
-                  ? "Not scheduled today"
-                  : doneToday
-                    ? "Mark today not done"
-                    : "Mark today done"
-              }
-              className={clsx(
-                "flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-2 transition",
-                !hasActiveDay || !scheduledToday || !data.active
-                  ? "cursor-not-allowed border-border bg-neutral-900/40 text-muted"
-                  : doneToday
-                    ? "border-cyan-400 bg-cyan-400 text-neutral-900 shadow-[0_0_24px_-6px_rgba(34,211,238,0.6)]"
-                    : "border-cyan-400/40 bg-transparent text-cyan-300 hover:border-cyan-400 hover:bg-cyan-400/10",
-              )}
-            >
-              {doneToday ? (
-                <Check className="h-5 w-5" strokeWidth={3} />
-              ) : (
-                <span className="text-[10px] font-semibold uppercase tracking-wide">
-                  {scheduledToday ? "Today" : "—"}
-                </span>
-              )}
-            </button>
-
-            <div className="min-w-0 flex-1">
-              <div className="flex items-baseline justify-between gap-2">
-                <h3 className="truncate text-sm font-semibold text-neutral-100">
-                  {data.name}
-                </h3>
-                <div className="flex shrink-0 items-center gap-1">
-                  {canMoveUp && (
-                    <IconBtn
-                      label="Move up"
-                      onClick={() => onMove?.(-1)}
-                      Icon={ChevronUp}
-                    />
-                  )}
-                  {canMoveDown && (
-                    <IconBtn
-                      label="Move down"
-                      onClick={() => onMove?.(1)}
-                      Icon={ChevronDown}
-                    />
-                  )}
-                  <IconBtn
-                    label={data.active ? "Pause" : "Resume"}
-                    onClick={() => setActive(!data.active)}
-                    Icon={data.active ? Pause : Play}
-                  />
-                  <IconBtn
-                    label="Edit"
-                    onClick={() => setEditing(true)}
-                    Icon={Pencil}
-                  />
-                  <IconBtn
-                    label="Delete"
-                    onClick={() => setConfirmOpen(true)}
-                    Icon={Trash2}
-                    danger
-                  />
-                </div>
-              </div>
-              <p className="mt-0.5 text-[11px] text-muted">
-                {formatSchedule(data.weekdays)}
-              </p>
-              <div className="mt-2 flex items-center gap-3 text-[11px]">
-                <span className="inline-flex items-center gap-1">
-                  <Flame
-                    className={clsx(
-                      "h-3.5 w-3.5",
-                      streak >= 3 ? "text-amber-400" : "text-muted",
-                    )}
-                  />
-                  <span className="font-semibold text-neutral-100 tabular-nums">
-                    {streak}
-                  </span>
-                  <span className="text-muted">streak</span>
-                </span>
-                <span className="text-muted">·</span>
-                <span className="inline-flex items-center gap-1">
-                  <span className="font-medium text-neutral-300 tabular-nums">
-                    {best}
-                  </span>
-                  <span className="text-muted">best</span>
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <ConfirmDialog
-            open={confirmOpen}
-            tone="danger"
-            title={`Delete "${data.name}"?`}
-            description="This routine and its entire streak history will be removed. This can't be undone."
-            confirmLabel="Delete"
-            busy={removing}
-            onConfirm={remove}
-            onCancel={() => setConfirmOpen(false)}
-          />
-
-          {/* 28-day heatmap */}
-          <div className="mt-3 flex gap-[3px] overflow-hidden">
-            {heatmap.map((cell) => {
-              const tone =
-                !cell.scheduled
-                  ? "bg-neutral-800/40"
-                  : cell.done
-                    ? "bg-cyan-400"
-                    : cell.date < today
-                      ? "bg-red-500/40"
-                      : "bg-cyan-400/10 border border-cyan-400/30";
-              const editable =
-                cell.scheduled &&
-                hasActiveDay &&
-                data.active &&
-                cell.date >= addDaysIso(today, -BACKFILL_DAYS) &&
-                cell.date <= today;
-              return (
-                <button
-                  key={cell.date}
-                  type="button"
-                  onClick={() => toggleDay(cell.date)}
-                  disabled={!editable}
-                  title={`${cell.date}${cell.scheduled ? (cell.done ? " · done" : " · scheduled") : " · not scheduled"}`}
-                  aria-label={cell.date}
-                  className={clsx(
-                    "h-3 flex-1 rounded-[3px] transition",
-                    tone,
-                    cell.isToday && "ring-1 ring-white/40",
-                    editable ? "cursor-pointer hover:opacity-80" : "cursor-default",
-                  )}
-                />
-              );
-            })}
-          </div>
-        </>
+        <div role="img" aria-label={historyLabel} className="flex h-8 items-center">
+          <HistoryStrip days={heatmap} />
+        </div>
       )}
+
+      <PageDialog
+        open={fixingDays}
+        onOpenChange={setFixingDays}
+        title={data.name}
+        description={`Tick a day you forgot. You can change the last ${BACKFILL_DAYS} days.`}
+      >
+        <PageDialogBody>
+          <ul className="divide-y divide-white/10">
+            {openDays.map(({ date, done }) => (
+              <li key={date} className="py-1">
+                <CheckRow
+                  label={longDate(date)}
+                  checked={done}
+                  onToggle={() => void toggleDay(date)}
+                />
+              </li>
+            ))}
+          </ul>
+        </PageDialogBody>
+      </PageDialog>
+      <PageDialog
+        open={editing}
+        onOpenChange={setEditing}
+        title="Edit routine"
+        description="Change its name, its days, or when in the day it belongs."
+      >
+        <EditRoutineForm
+          uid={uid}
+          row={row}
+          timeBlocks={timeBlocks}
+          onClose={() => setEditing(false)}
+        />
+      </PageDialog>
+      <ConfirmDialog
+        open={confirmOpen}
+        tone="danger"
+        title={`Delete "${data.name}"?`}
+        description="This routine and its entire streak history will be removed. This can't be undone."
+        confirmLabel="Delete"
+        busy={removing}
+        onConfirm={remove}
+        onCancel={() => setConfirmOpen(false)}
+      />
     </li>
   );
 }
 
-function IconBtn({
-  label,
-  onClick,
-  Icon,
-  danger,
+function HistoryStrip({ days }: { days: ReturnType<typeof buildHeatmap> }) {
+  return (
+    <span aria-hidden="true" className="flex w-full gap-[3px] sm:max-w-md">
+      {days.map(({ date, scheduled, done, isToday }) => (
+        <span
+          key={date}
+          className={clsx(
+            "h-3 flex-1 rounded-[3px]",
+            done ? "bg-emerald-400" : scheduled ? "bg-[#55555d]" : "bg-[#242427]",
+            isToday && "ring-1 ring-white/50",
+          )}
+        />
+      ))}
+    </span>
+  );
+}
+
+function EditRoutineForm({
+  uid,
+  row,
+  timeBlocks,
+  onClose,
 }: {
-  label: string;
-  onClick: () => void;
-  Icon: React.ComponentType<{ className?: string }>;
-  danger?: boolean;
+  uid: string;
+  row: Row;
+  timeBlocks: RoutineTimeBlock[];
+  onClose: () => void;
+}) {
+  const fieldId = `routine-name-${row.id}`;
+  const [name, setName] = useState(row.data.name);
+  const [weekdays, setWeekdays] = useState<number[]>(row.data.weekdays);
+  const [block, setBlock] = useState(row.data.timeBlock ?? FALLBACK_BLOCK_ID);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const canSave = !saving && name.trim() !== "" && weekdays.length > 0;
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!canSave) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await waitForWriteAcknowledgement(
+        updateDoc(routinePath(uid, row.id), {
+          name: name.trim(),
+          weekdays: [...weekdays].sort(),
+          timeBlock: block,
+          updatedAt: serverTimestamp(),
+        }),
+      );
+      onClose();
+    } catch {
+      setError("Couldn't save that routine. Try again.");
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
+      <PageDialogBody>
+        <div className="space-y-5 pt-1">
+          <TextField
+            id={fieldId}
+            label="Routine"
+            maxLength={200}
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+          />
+          <DayPicker value={weekdays} onChange={setWeekdays} />
+          <TimeOfDayPicker blocks={timeBlocks} value={block} onChange={setBlock} />
+        </div>
+      </PageDialogBody>
+      <PageDialogFooter>
+        <button type="submit" disabled={!canSave} className={`${SUBMIT_BUTTON_CLASS} w-full`}>
+          {saving ? "Saving..." : "Save routine"}
+        </button>
+        <InlineError>{error}</InlineError>
+      </PageDialogFooter>
+    </form>
+  );
+}
+
+const PRESETS = [
+  { label: "Every day", days: DOW_PRESETS.daily },
+  { label: "Weekdays", days: DOW_PRESETS.weekdays },
+  { label: "Weekends", days: DOW_PRESETS.weekends },
+];
+
+function DayPicker({
+  value,
+  onChange,
+}: {
+  value: number[];
+  onChange: (next: number[]) => void;
 }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={label}
-      title={label}
-      className={clsx(
-        "rounded-md p-1.5 text-muted transition-colors",
-        danger
-          ? "hover:bg-red-500/10 hover:text-red-300"
-          : "hover:bg-neutral-800 hover:text-neutral-100",
-      )}
-    >
-      <Icon className="h-3.5 w-3.5" />
-    </button>
+    <div role="group" aria-label="Days" className="space-y-2">
+      <p aria-hidden="true" className={FIELD_LABEL_CLASS}>
+        Days
+      </p>
+      <div className="grid grid-cols-7 gap-1 sm:max-w-md">
+        {DOW_LABELS.map((label, day) => (
+          <Choice
+            key={DOW_FULL[day]}
+            label={DOW_FULL[day]}
+            selected={value.includes(day)}
+            onClick={() =>
+              onChange(
+                value.includes(day)
+                  ? value.filter((other) => other !== day)
+                  : [...value, day].sort(),
+              )
+            }
+            className="px-0"
+          >
+            {label}
+          </Choice>
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {PRESETS.map(({ label, days }) => (
+          <Choice
+            key={label}
+            selected={value.length === days.length && days.every((day) => value.includes(day))}
+            onClick={() => onChange([...days])}
+          >
+            {label}
+          </Choice>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function TimeOfDayPicker({
+  blocks,
+  value,
+  onChange,
+}: {
+  blocks: RoutineTimeBlock[];
+  value: string;
+  onChange: (id: string) => void;
+}) {
+  return (
+    <div role="group" aria-label="Time of day" className="space-y-2">
+      <p aria-hidden="true" className={FIELD_LABEL_CLASS}>
+        Time of day
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {blocks.map((block) => (
+          <Choice
+            key={block.id}
+            selected={block.id === value}
+            onClick={() => onChange(block.id)}
+          >
+            {block.label}
+          </Choice>
+        ))}
+      </div>
+    </div>
   );
 }

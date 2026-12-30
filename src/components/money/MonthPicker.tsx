@@ -30,7 +30,7 @@ export default function MonthPicker({ id, value, maxMonth, ariaLabel, onChange }
         max={maxMonth}
         onChange={(event) => onChange(event.target.value)}
         aria-label={ariaLabel}
-        className="min-w-0 flex-1 bg-transparent text-sm text-neutral-100 focus:outline-none [color-scheme:dark]"
+        className="min-w-0 flex-1 -my-px h-11 bg-transparent text-base text-neutral-100 focus:outline-none md:text-sm [color-scheme:dark]"
       />
     );
   }
@@ -57,7 +57,7 @@ export default function MonthPicker({ id, value, maxMonth, ariaLabel, onChange }
         value={String(selectedMonth).padStart(2, "0")}
         onChange={(event) => onChange(`${yearText}-${event.target.value}`)}
         aria-label={`${ariaLabel} month`}
-        className="min-w-0 flex-1 bg-transparent text-sm text-neutral-100 focus:outline-none [color-scheme:dark]"
+        className="min-w-0 flex-1 -my-px h-11 bg-transparent text-base text-neutral-100 focus:outline-none md:text-sm [color-scheme:dark]"
       >
         {MONTHS.map((label, index) => {
           const monthNumber = index + 1;
@@ -73,7 +73,7 @@ export default function MonthPicker({ id, value, maxMonth, ariaLabel, onChange }
         value={yearText}
         onChange={(event) => changeYear(event.target.value)}
         aria-label={`${ariaLabel} year`}
-        className="w-14 shrink-0 bg-transparent text-sm text-neutral-100 focus:outline-none [color-scheme:dark]"
+        className="w-16 shrink-0 -my-px h-11 bg-transparent text-base text-neutral-100 focus:outline-none md:text-sm [color-scheme:dark]"
       >
         {years.map((year) => <option key={year} value={year}>{year}</option>)}
       </select>

@@ -13,24 +13,6 @@ import type { SessionDoc } from "@/lib/db/types";
 /** Threshold after which a completed session is read-only. */
 export const EDIT_WINDOW_MS = 48 * 60 * 60 * 1000;
 
-/** Row returned to the banner: the doc id paired with its data. */
-export interface InProgressRow {
-  id: string;
-  session: SessionDoc;
-}
-
-/**
- * Fetch all `status='in_progress'` sessions for this user.
- * One-shot read (callers can subscribe separately if they want realtime).
- */
-export async function findInProgressSessions(
-  uid: string,
-): Promise<InProgressRow[]> {
-  const q = query(sessionsPath(uid), where("status", "==", "in_progress"));
-  const snap = await getDocs(q);
-  return snap.docs.map((d) => ({ id: d.id, session: d.data() }));
-}
-
 /**
  * Mark an in-progress session as discarded. The doc is kept (for audit) but
  * stops surfacing in the resume banner and the recent-sessions feed should

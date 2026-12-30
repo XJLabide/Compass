@@ -7,7 +7,7 @@ import clsx from "clsx";
 
 import { isPastEntry, nextEntry, type ScheduleEntry } from "@/lib/today/schedule";
 import { CARD_BUTTON_CLASS } from "@/lib/ui/heroStyles";
-import SectionCard, { CARD_LINK_CLASS } from "./SectionCard";
+import Card, { CARD_LINK_CLASS } from "@/components/ui/Card";
 
 export default function ScheduleCard({
   entries,
@@ -27,7 +27,7 @@ export default function ScheduleCard({
   const next = time ? nextEntry(entries, time) : null;
 
   return (
-    <SectionCard
+    <Card
       id="schedule"
       title="Schedule"
       action={
@@ -79,7 +79,7 @@ export default function ScheduleCard({
               : "Nothing scheduled today."}
         </p>
       )}
-    </SectionCard>
+    </Card>
   );
 }
 

@@ -4,6 +4,7 @@ import { useId, useMemo, useState, type FormEvent } from "react";
 import { ArrowDown, ArrowUp, Plus, X } from "lucide-react";
 import clsx from "clsx";
 
+import { FIELD_TEXT_CLASS } from "@/components/ui/Field";
 import type { DailyPriority, LocalDate } from "@/lib/db/types";
 import { dayName } from "@/lib/today/dates";
 import {
@@ -80,7 +81,8 @@ export default function PriorityChooser({
     priorities.some((priority) => isSamePriority(priority, { title: text }));
   const supporting = tone === "block" ? "text-[#c1d2da]" : "text-neutral-400";
   const fieldClass = clsx(
-    "h-11 min-w-0 rounded-lg border border-white/15 px-3 text-sm text-white outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-white disabled:cursor-not-allowed disabled:opacity-60",
+    FIELD_TEXT_CLASS,
+    "h-11 min-w-0 rounded-lg border border-white/15 px-3 text-white outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-white disabled:cursor-not-allowed disabled:opacity-60",
     tone === "block"
       ? "bg-[#0e2b3c] placeholder:text-[#c1d2da]"
       : "bg-[#202023] placeholder:text-neutral-400",

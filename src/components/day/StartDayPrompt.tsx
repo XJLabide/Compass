@@ -1,50 +1,42 @@
 "use client";
 
-import { useActiveDay } from "@/lib/day/ActiveDayProvider";
+import Link from "next/link";
 
+import { useUserData } from "@/lib/data/UserDataProvider";
+import { SUBMIT_BUTTON_CLASS } from "@/lib/ui/heroStyles";
+
+/**
+ * Shown where something needs a day in progress. Days start on Today, where
+ * priorities are chosen, so this only points there and never covers the page.
+ */
 export default function StartDayPrompt({
-  scope = "daily logs",
+  action,
+  onNavigate,
 }: {
-  scope?: string;
+  /** What a day is needed for, such as "log meals". */
+  action: string;
+  onNavigate?: () => void;
 }) {
-  const { actualDate, timezone, startDay, saving, error } = useActiveDay();
-  const displayDate = (() => {
-    try {
-      return new Intl.DateTimeFormat("en-US", {
-        timeZone: timezone,
-        month: "long",
-        day: "2-digit",
-        weekday: "long",
-      }).format(new Date(`${actualDate}T12:00:00Z`));
-    } catch {
-      return actualDate;
-    }
-  })();
+  const { profileLoaded } = useUserData();
+  // Until the profile arrives, a day may well be in progress.
+  if (!profileLoaded) return null;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
+    <section
       aria-labelledby="start-day-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4 py-8"
+      className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4 rounded-2xl bg-[#18181a] p-5 sm:p-6"
     >
-      <section className="w-full max-w-sm rounded-lg border border-border bg-panel p-5">
-        <h2 id="start-day-title" className="text-lg font-semibold text-neutral-100">
-          Hey, welcome back.
+      <div className="min-w-0">
+        <h2 id="start-day-title" className="text-base font-semibold text-white">
+          No day in progress
         </h2>
-        <p className="mt-2 text-sm leading-6 text-muted">
-          Ready to start tracking {displayDate}? I&apos;ll keep your {scope} tied to this day until you end it.
+        <p className="mt-1 text-sm text-neutral-400">
+          Start or reopen your day on Today to {action}.
         </p>
-        {error ? <p className="mt-3 text-xs text-rose-300">{error}</p> : null}
-        <button
-          type="button"
-          onClick={() => void startDay()}
-          disabled={saving}
-          className="mt-5 h-10 w-full rounded-md bg-accent px-4 text-sm font-semibold text-accent-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          {saving ? "Starting..." : "Start My Day"}
-        </button>
-      </section>
-    </div>
+      </div>
+      <Link href="/today" onClick={onNavigate} className={SUBMIT_BUTTON_CLASS}>
+        Go to Today
+      </Link>
+    </section>
   );
 }

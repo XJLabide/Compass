@@ -2,6 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import Card from "@/components/ui/Card";
+import { SUBMIT_BUTTON_CLASS } from "@/lib/ui/heroStyles";
+
 /**
  * Chrome's `beforeinstallprompt` event isn't in the standard DOM lib yet.
  * We type only the bits we use: `prompt()` and the `userChoice` resolution.
@@ -103,38 +106,26 @@ export default function InstallPrompt() {
 
   if (deferred) {
     return (
-      <div className="mt-6 rounded-xl border border-border bg-neutral-900/40 p-4">
-        <h2 className="text-sm font-medium text-neutral-200">Install app</h2>
-        <p className="mt-1 text-xs text-muted">
-          Install Compass to your home screen for a full-screen,
-          offline-capable experience.
+      <Card id="install" title="Install Compass">
+        <p className="text-sm text-neutral-400">
+          It opens full screen from your home screen, and works offline.
         </p>
-        <button
-          type="button"
-          onClick={handleInstall}
-          className="mt-3 inline-flex h-10 w-full items-center justify-center rounded-lg bg-accent px-4 text-sm font-semibold text-neutral-950 transition hover:bg-accent/90"
-        >
+        <button type="button" onClick={handleInstall} className={`${SUBMIT_BUTTON_CLASS} mt-4`}>
           Install app
         </button>
-      </div>
+      </Card>
     );
   }
 
   if (isIos) {
     return (
-      <div className="mt-6 rounded-xl border border-border bg-neutral-900/40 p-4">
-        <h2 className="text-sm font-medium text-neutral-200">
-          Add to Home Screen
-        </h2>
-        <p className="mt-1 text-xs text-muted">
-          In Safari, tap the Share button, then choose
-          <span className="font-medium text-neutral-200">
-            {" "}
-            Add to Home Screen
-          </span>
-          . The app will launch full-screen and work offline.
+      <Card id="install" title="Add Compass to your Home Screen">
+        <p className="text-sm text-neutral-400">
+          In Safari, tap Share, then{" "}
+          <span className="font-medium text-neutral-100">Add to Home Screen</span>. It opens full
+          screen and works offline.
         </p>
-      </div>
+      </Card>
     );
   }
 

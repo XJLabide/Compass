@@ -2,13 +2,13 @@
 
 import { useMemo } from "react";
 
+import { SETTING_FIELD_CLASS } from "@/components/settings/SettingRow";
 import type { Timezone } from "@/lib/db/types";
 
 type Props = {
   id?: string;
   value: Timezone;
   onChange: (next: Timezone) => void;
-  disabled?: boolean;
 };
 
 /**
@@ -80,7 +80,6 @@ export default function TimezoneSelect({
   id,
   value,
   onChange,
-  disabled,
 }: Props) {
   const options = useMemo(() => {
     const set = new Set<Timezone>(COMMON_ZONES);
@@ -95,12 +94,11 @@ export default function TimezoneSelect({
       id={id}
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      disabled={disabled}
-      className="h-10 w-full rounded-lg border border-border bg-neutral-900 px-2 text-sm text-neutral-100 outline-none transition focus:border-neutral-500 disabled:cursor-not-allowed disabled:opacity-60"
+      className={SETTING_FIELD_CLASS}
     >
       {options.map((tz) => (
         <option key={tz} value={tz}>
-          {tz}
+          {tz.replaceAll("_", " ")}
         </option>
       ))}
     </select>

@@ -13,22 +13,7 @@ import {
   setDoc,
   writeBatch,
 } from "firebase/firestore";
-import {
-  ArrowDownRight,
-  ArrowUpRight,
-  CalendarDays,
-  TrendingUp,
-  Wallet,
-  DollarSign,
-  Eye,
-  EyeOff,
-  Pencil,
-  RotateCcw,
-  Scale,
-  PieChart,
-  X,
-} from "lucide-react";
-import clsx from "clsx";
+import { X } from "lucide-react";
 
 import { useUserData } from "@/lib/data/UserDataProvider";
 import { useActiveDay } from "@/lib/day/ActiveDayProvider";
@@ -40,6 +25,14 @@ import {
   expensesPath,
 } from "@/lib/db/paths";
 import type { AccountBalanceDoc, BudgetDoc, ExpenseDoc } from "@/lib/db/types";
+import BudgetDialog from "@/components/money/BudgetDialog";
+import EntryFields from "@/components/money/EntryFields";
+import EntryMessages from "@/components/money/EntryMessages";
+import HideAmountsButton from "@/components/money/HideAmountsButton";
+import SpendingBlock, { NoBudgetBlock } from "@/components/money/SpendingBlock";
+import Card, { CARD_LINK_CLASS, CardSkeleton, InlineError } from "@/components/ui/Card";
+import PageHeader from "@/components/ui/PageHeader";
+import PageTabs from "@/components/ui/PageTabs";
 import Skeleton from "@/components/ui/Skeleton";
 import StartDayPrompt from "@/components/day/StartDayPrompt";
 import RecurringFeesSection from "@/components/money/RecurringFeesSection";
@@ -50,18 +43,14 @@ import PortfolioTab from "@/components/money/PortfolioTab";
 import BalancesTab from "@/components/money/BalancesTab";
 import NetWorthTab from "@/components/money/NetWorthTab";
 import InsightsTab from "@/components/money/InsightsTab";
-import {
-  FINANCE_HERO_BACKGROUND_STYLE,
-  FINANCE_HERO_CARD_CLASS,
-} from "@/components/money/financeHeroStyles";
 import TransactionRow from "@/components/money/TransactionRow";
-import TransferFields from "@/components/money/TransferFields";
-import { formatCurrencyAmount, getCurrencySymbol } from "@/lib/money/currency";
 import {
   convertMinorAmount,
   stageAccountBalanceChange,
 } from "@/lib/money/accountBalanceLedger";
 import { waitForWriteAcknowledgement } from "@/lib/db/writeAck";
+import { useHideAmounts } from "@/lib/money/useHideAmounts";
+import { CARD_BUTTON_CLASS } from "@/lib/ui/heroStyles";
 import { ensureDefaultCashWallet } from "@/lib/money/defaultCashWallet";
 import { isLegacySeededAccount } from "@/lib/money/legacyFinanceSeeds";
 import {
@@ -76,10 +65,6 @@ import {
 
 const TRANSACTION_LOAD_TIMEOUT_MS = 10_000;
 
-function formatMoney(minor: number, currency: string, hideAmounts: boolean = false): string {
-  return formatCurrencyAmount(minor / 100, currency, 2, hideAmounts);
-}
-
 type BudgetRow = { id: string; data: BudgetDoc };
 type ExpenseRow = { id: string; data: ExpenseDoc };
 type FinanceAccountRow = { id: string; data: AccountBalanceDoc };
@@ -88,11 +73,15 @@ type EntryKind = ExpenseDoc["kind"];
 
 const NO_TRANSFER_SELECTION: TransferSelection = { fromId: "", toId: "" };
 
-const ENTRY_KINDS: Array<{ id: EntryKind; label: string; selectedClassName: string }> = [
-  { id: "expense", label: "Expense", selectedClassName: "border-accent/40 bg-accent/10 text-accent" },
-  { id: "income", label: "Income", selectedClassName: "border-emerald-500/40 bg-emerald-500/10 text-emerald-300" },
-  { id: "transfer", label: "Transfer", selectedClassName: "border-neutral-500/60 bg-neutral-700 text-neutral-100" },
-];
+const TABS = [
+  { id: "spending", label: "Spending" },
+  { id: "insights", label: "Insights" },
+  { id: "budget", label: "Budget" },
+  { id: "accounts", label: "Accounts" },
+  { id: "investments", label: "Investments" },
+  { id: "netWorth", label: "Net worth" },
+] as const;
+type TabId = (typeof TABS)[number]["id"];
 
 /** "Cash withdrawal deleted: BPI to Cash Wallet." */
 function transferNotice(
@@ -142,20 +131,13 @@ export default function FinancePage() {
   const currentMonthStart = useMemo(() => monthStartFor(today), [today]);
   const currentMonthEnd = useMemo(() => monthEndFor(today), [today]);
 
-  const [activeTab, setActiveTab] = useState<"spending" | "netWorth" | "budget" | "accounts" | "investments" | "insights">("spending");
+  const [activeTab, setActiveTab] = useState<TabId>("spending");
   const [hasVisitedNetWorth, setHasVisitedNetWorth] = useState(false);
-  const [hideAmounts, setHideAmounts] = useState<boolean>(() => {
-    if (typeof window === "undefined") return false;
-    return localStorage.getItem("compass_finances_privacy_mode") === "true";
-  });
-
-  const toggleHideAmounts = () => {
-    setHideAmounts((prev) => {
-      const next = !prev;
-      localStorage.setItem("compass_finances_privacy_mode", next.toString());
-      return next;
-    });
+  const openTab = (tab: TabId) => {
+    if (tab === "netWorth") setHasVisitedNetWorth(true);
+    setActiveTab(tab);
   };
+  const [hideAmounts, toggleHideAmounts] = useHideAmounts();
 
   // Spending state
   const [budgets, setBudgets] = useState<BudgetRow[] | null>(null);
@@ -176,7 +158,8 @@ export default function FinancePage() {
   const [kind, setKind] = useState<EntryKind>("expense");
   const [transferSelection, setTransferSelection] = useState(NO_TRANSFER_SELECTION);
   const [focusEntryForm, setFocusEntryForm] = useState(false);
-  const amountInputRef = useRef<HTMLInputElement>(null);
+  /** Deleting and Undo happen in the list, so their messages show there. */
+  const [messagesInList, setMessagesInList] = useState(false);
   // Entry ids being deleted or restored. A second click before React re-renders
   // would otherwise apply the balance change twice.
   const entryWritesInFlight = useRef(new Set<string>());
@@ -272,16 +255,16 @@ export default function FinancePage() {
     });
   }, [kind, financeAccounts, transferSelection]);
 
-  // An account card opened the transfer form: bring it into view, ready for the amount.
+  // Opened from an account card or the list: bring the form into view, ready for the amount.
   useEffect(() => {
-    if (!focusEntryForm || activeTab !== "spending" || !hasActiveDay) return;
+    if (!focusEntryForm || activeTab !== "spending") return;
     const frame = window.requestAnimationFrame(() => {
       document.getElementById("cashflow-entry")?.scrollIntoView({ block: "start" });
-      amountInputRef.current?.focus({ preventScroll: true });
+      document.getElementById("cashflow-amount")?.focus({ preventScroll: true });
       setFocusEntryForm(false);
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [activeTab, focusEntryForm, hasActiveDay]);
+  }, [activeTab, focusEntryForm]);
 
   const expenseCategoryOptions = useMemo(() => listExpenseCategories(profile), [profile]);
   const categoryOptions = kind === "income" ? listIncomeCategories() : expenseCategoryOptions;
@@ -399,12 +382,6 @@ export default function FinancePage() {
     }
     return map;
   }, [rows]);
-
-  const budgetAmountMinor = activeBudget?.data.amountMinor ?? 0;
-  const budgetRemainingMinor = Math.max(0, budgetAmountMinor - periodExpenseMinor);
-  const budgetOverMinor = Math.max(0, periodExpenseMinor - budgetAmountMinor);
-  const spentPercent =
-    budgetAmountMinor > 0 ? Math.min(100, Math.round((periodExpenseMinor / budgetAmountMinor) * 100)) : 0;
 
   const handleSaveBudget = useCallback(
     async (e: FormEvent) => {
@@ -595,13 +572,13 @@ export default function FinancePage() {
         const successNotice = savingTransfer
           ? transferNotice(payload, editingExpenseId ? "updated" : "saved")
           : localDate < periodStart || localDate > periodEnd
-            ? "Saved to " + selectedAccount.data.name + " for " + localDate + ". It is outside the current budget period and will not affect this budget."
+            ? "Saved to " + selectedAccount.data.name + " for " + formatShortDate(localDate) + ". It is outside the budget period, so it won't count toward the budget."
             : editingExpenseId
               ? "Entry updated in " + selectedAccount.data.name + "."
               : "Entry saved to " + selectedAccount.data.name + ".";
 
         if (writeStatus === "pending") {
-          const pendingNotice = successNotice + " Saved locally; syncing to Firestore.";
+          const pendingNotice = successNotice + " Saved on this device; it will sync later.";
           setEntryNotice(pendingNotice);
           void write
             .then(() => {
@@ -741,7 +718,7 @@ export default function FinancePage() {
           ? transferNotice(row.data, "deleted")
           : "Entry deleted from " + (row.data.accountName || "its account") + ".";
         if (writeStatus === "pending") {
-          const pendingNotice = successNotice + " Saved locally; syncing to Firestore.";
+          const pendingNotice = successNotice + " Saved on this device; it will sync later.";
           setEntryNotice(pendingNotice);
           void write
             .then(() => {
@@ -803,7 +780,7 @@ export default function FinancePage() {
         ? transferNotice(restored.data, "restored")
         : "Entry restored to " + (restored.data.accountName || "its account") + ".";
       if (writeStatus === "pending") {
-        const pendingNotice = successNotice + " Saved locally; syncing to Firestore.";
+        const pendingNotice = successNotice + " Saved on this device; it will sync later.";
         setEntryNotice(pendingNotice);
         void write
           .then(() => {
@@ -833,125 +810,51 @@ export default function FinancePage() {
   const transferFrom = financeAccounts?.find((account) => account.id === transferSelection.fromId);
   const transferTo = financeAccounts?.find((account) => account.id === transferSelection.toId);
   const entryAccountsChosen = transferMode ? Boolean(transferFrom && transferTo) : Boolean(accountId);
+  // New entries need a day in progress. Saved ones can always be corrected.
+  const showEntryForm = hasActiveDay || editingExpenseId !== null;
   const submitLabel = editingExpenseId
     ? "Update"
     : !transferMode
-      ? "Log Entry"
+      ? "Save entry"
       : isCashWithdrawal(transferFrom?.data, transferTo?.data)
         ? "Withdraw cash"
         : "Transfer money";
 
-  return (
-    <section className="space-y-6 pb-12">
-      {/* Header */}
-      <div className="flex flex-col gap-1 pb-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-neutral-100">Finances</h1>
-            <button
-              onClick={toggleHideAmounts}
-              className="flex items-center gap-1.5 rounded-lg border border-border bg-neutral-800/80 px-2.5 py-1 text-xs font-medium text-muted transition hover:border-neutral-600 hover:text-neutral-100"
-              title={hideAmounts ? "Show Amounts" : "Hide Amounts (Privacy Mode)"}
-            >
-              {hideAmounts ? (
-                <>
-                  <EyeOff className="h-3.5 w-3.5 text-amber-400" />
-                  <span className="text-[11px] text-amber-400 font-semibold">Hidden</span>
-                </>
-              ) : (
-                <>
-                  <Eye className="h-3.5 w-3.5 text-muted" />
-                  <span className="text-[11px]">Hide</span>
-                </>
-              )}
-            </button>
-          </div>
-        </div>
-      </div>
+  // The same block leads Spending and Budget.
+  const budgetBlock =
+    budgets === null ? (
+      <CardSkeleton />
+    ) : activeBudget ? (
+      <SpendingBlock
+        budget={activeBudget.data}
+        spentMinor={periodExpenseMinor}
+        currency={userCurrency}
+        hideAmounts={hideAmounts}
+        notice={freshStartNotice}
+        canStartFresh={budgets !== null}
+        onEditBudget={() => setBudgetFormOpen(true)}
+        onStartFresh={() => {
+          setFreshStartNotice(null);
+          setFreshStartOpen(true);
+        }}
+      />
+    ) : (
+      <NoBudgetBlock
+        onCreate={() => setBudgetFormOpen(true)}
+      />
+    );
 
-      {/* Finance Tabs */}
-      <div className="flex overflow-x-auto whitespace-nowrap scrollbar-none">
-        <button
-          onClick={() => setActiveTab("spending")}
-          className={clsx(
-            "flex items-center gap-1.5 border-b-2 px-3 sm:px-4 py-2.5 text-xs font-semibold transition shrink-0",
-            activeTab === "spending"
-              ? "border-accent text-accent"
-              : "border-transparent text-muted hover:text-neutral-200",
-          )}
-        >
-          <DollarSign className="h-4 w-4" />
-          Spending
-        </button>
-        <button
-          onClick={() => setActiveTab("insights")}
-          className={clsx(
-            "flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2.5 text-xs font-semibold transition sm:px-4",
-            activeTab === "insights"
-              ? "border-accent text-accent"
-              : "border-transparent text-muted hover:text-neutral-200",
-          )}
-        >
-          <PieChart className="h-4 w-4" />
-          Insights
-        </button>
-        <button
-          onClick={() => setActiveTab("budget")}
-          className={clsx(
-            "flex items-center gap-1.5 border-b-2 px-3 sm:px-4 py-2.5 text-xs font-semibold transition shrink-0",
-            activeTab === "budget"
-              ? "border-accent text-accent"
-              : "border-transparent text-muted hover:text-neutral-200",
-          )}
-        >
-          <CalendarDays className="h-4 w-4" />
-          Budget
-        </button>
-        <button
-          onClick={() => setActiveTab("accounts")}
-          className={clsx(
-            "flex items-center gap-1.5 border-b-2 px-3 sm:px-4 py-2.5 text-xs font-semibold transition shrink-0",
-            activeTab === "accounts"
-              ? "border-accent text-accent"
-              : "border-transparent text-muted hover:text-neutral-200",
-          )}
-        >
-          <Wallet className="h-4 w-4" />
-          Accounts
-        </button>
-        <button
-          onClick={() => setActiveTab("investments")}
-          className={clsx(
-            "flex items-center gap-1.5 border-b-2 px-3 sm:px-4 py-2.5 text-xs font-semibold transition shrink-0",
-            activeTab === "investments"
-              ? "border-accent text-accent"
-              : "border-transparent text-muted hover:text-neutral-200",
-          )}
-        >
-          <TrendingUp className="h-4 w-4" />
-          Investments
-        </button>
-        <button
-          onClick={() => {
-            setHasVisitedNetWorth(true);
-            setActiveTab("netWorth");
-          }}
-          className={clsx(
-            "flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2.5 text-xs font-semibold transition sm:px-4",
-            activeTab === "netWorth"
-              ? "border-accent text-accent"
-              : "border-transparent text-muted hover:text-neutral-200",
-          )}
-        >
-          <Scale className="h-4 w-4" />
-          Net Worth
-        </button>
+  return (
+    <section className="space-y-6">
+      <div className="space-y-3">
+        <PageHeader title="Finances">
+          <HideAmountsButton hidden={hideAmounts} onToggle={toggleHideAmounts} />
+        </PageHeader>
+        <PageTabs label="Finances" tabs={TABS} active={activeTab} onChange={openTab} />
       </div>
 
       {pageError ? (
-        <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-300">
-          {pageError}
-        </div>
+        <InlineError>Couldn&apos;t load your budget. Reload the page to try again.</InlineError>
       ) : null}
 
       {/* Active Tab Views */}
@@ -989,160 +892,9 @@ export default function FinancePage() {
         <InsightsTab uid={uid} today={today} currency={userCurrency} hideAmounts={hideAmounts} />
       )}
 
-      {activeTab === "spending" && !hasActiveDay ? (
-        <StartDayPrompt scope="spending entries" />
-      ) : null}
-
       {activeTab === "budget" && (
-        <div className="space-y-6">
-          <div
-            style={FINANCE_HERO_BACKGROUND_STYLE}
-            className={FINANCE_HERO_CARD_CLASS}
-          >
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-              {activeBudget ? (
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2 text-sm text-[#c0d8cd]">
-                    <CalendarDays aria-hidden="true" className="h-4 w-4 text-[#78d9a8]" />
-                    <span>{activeBudget.data.mode === "monthly" ? "Monthly" : "Allowance cycle"}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>{formatShortDate(activeBudget.data.startDate)} to {formatShortDate(activeBudget.data.endDate)}</span>
-                  </div>
-                  <p className="mt-3 text-sm text-[#c0d8cd]">Left to spend</p>
-                  <h2 className={clsx("mt-0.5 text-3xl font-extrabold tracking-tight sm:text-4xl", budgetOverMinor > 0 ? "text-rose-300" : "text-white")}>
-                    {budgetOverMinor > 0
-                      ? `Over by ${formatMoney(budgetOverMinor, userCurrency, hideAmounts)}`
-                      : `${formatMoney(budgetRemainingMinor, userCurrency, hideAmounts)} left`}
-                  </h2>
-                  <p className="mt-1 text-sm text-[#c0d8cd]">
-                    {formatMoney(periodExpenseMinor, userCurrency, hideAmounts)} spent of {formatMoney(budgetAmountMinor, userCurrency, hideAmounts)}
-                    <span className="mx-1.5" aria-hidden="true">·</span>
-                    Resets {formatShortDate(activeBudget.data.endDate)}
-                  </p>
-                </div>
-              ) : (
-                <div>
-                  <h3 className="text-lg font-semibold text-white">Budget period</h3>
-                  <p className="mt-1 text-sm text-neutral-300">
-                    Set a monthly budget or an allowance cycle, then assign limits to categories.
-                  </p>
-                </div>
-              )}
-              <div className="flex flex-wrap gap-2">
-                {activeBudget ? (
-                  <button
-                    type="button"
-                    onClick={() => setBudgetFormOpen((prev) => !prev)}
-                    className="inline-flex h-10 items-center justify-center gap-2 rounded-full border border-[#78d9a8]/25 bg-[#164736] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#1a5540]"
-                  >
-                    <Pencil className="h-4 w-4" />
-                    {budgetFormOpen ? "Close editor" : "Edit budget"}
-                  </button>
-                ) : null}
-              </div>
-            </div>
-
-            {activeBudget ? (
-              <div
-                role="progressbar"
-                aria-label="Budget spent"
-                aria-valuemin={0}
-                aria-valuemax={budgetAmountMinor}
-                aria-valuenow={Math.min(periodExpenseMinor, budgetAmountMinor)}
-                className="mt-5 h-2 overflow-hidden rounded-full bg-[#164736]"
-              >
-                <div
-                  className={`h-full rounded-full transition-[width] ${budgetOverMinor > 0 ? "bg-rose-400" : "bg-[#78d9a8]"}`}
-                  style={{ width: `${spentPercent}%` }}
-                />
-              </div>
-            ) : null}
-
-            {freshStartNotice ? (
-              <p role="status" className="mt-4 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
-                {freshStartNotice}
-              </p>
-            ) : null}
-
-            {budgetError ? (
-              <div className="mt-4 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-300">
-                {budgetError}
-              </div>
-            ) : null}
-
-            {(budgetFormOpen || !activeBudget) && (
-              <form onSubmit={handleSaveBudget} className={clsx(
-                "mt-5 grid grid-cols-1 gap-4 border-t pt-5 sm:grid-cols-5",
-                "border-white/15",
-              )}>
-                <div>
-                  <label htmlFor="budget-mode" className="text-sm text-neutral-300">Mode</label>
-                  <select
-                    id="budget-mode"
-                    value={budgetMode}
-                    onChange={(e) => setBudgetMode(e.target.value as BudgetMode)}
-                    className="mt-1.5 h-11 w-full rounded-lg border border-border bg-neutral-800 px-3 py-2 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-white/40"
-                  >
-                    <option value="allowance">Allowance cycle</option>
-                    <option value="monthly">Monthly</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label htmlFor="budget-amount" className="text-sm text-neutral-300">Budget ({getCurrencySymbol(userCurrency)})</label>
-                  <input
-                    id="budget-amount"
-                    type="number"
-                    step="any"
-                    min="0"
-                    required
-                    placeholder="0.00"
-                    value={budgetAmount}
-                    onChange={(e) => setBudgetAmount(e.target.value)}
-                    className="mt-1.5 h-11 w-full rounded-lg border border-border bg-neutral-800 px-3 py-2 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-white/40"
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="budget-start" className="text-sm text-neutral-300">Start</label>
-                  <input
-                    id="budget-start"
-                    type="date"
-                    value={budgetStartDate}
-                    disabled={budgetMode === "monthly"}
-                    onChange={(e) => setBudgetStartDate(e.target.value)}
-                    className="mt-1.5 h-11 w-full rounded-lg border border-border bg-neutral-800 px-3 py-2 text-sm text-neutral-100 disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-white/40"
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="budget-end" className="text-sm text-neutral-300">End</label>
-                  <input
-                    id="budget-end"
-                    type="date"
-                    value={budgetEndDate}
-                    disabled={budgetMode === "monthly"}
-                    onChange={(e) => setBudgetEndDate(e.target.value)}
-                    className="mt-1.5 h-11 w-full rounded-lg border border-border bg-neutral-800 px-3 py-2 text-sm text-neutral-100 disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-white/40"
-                  />
-                </div>
-
-                <div className="flex items-end">
-                  <button
-                    type="submit"
-                    disabled={savingBudget}
-                    className={clsx(
-                      "h-11 w-full rounded-full text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60",
-                      "bg-[#78d9a8] text-[#0b3328] hover:bg-[#64c892]",
-                    )}
-                  >
-                    {savingBudget ? "Saving..." : "Save Budget"}
-                  </button>
-                </div>
-              </form>
-            )}
-          </div>
-
+        <div className={activeBudget ? "grid items-start gap-3 lg:grid-cols-2" : undefined}>
+          {budgetBlock}
           <CategoryBudgetSection
             uid={uid}
             activeBudget={activeBudget}
@@ -1154,400 +906,203 @@ export default function FinancePage() {
         </div>
       )}
 
-      {activeTab === "spending" && hasActiveDay && (
-        <div className="space-y-6">
-          <section
-            style={activeBudget ? FINANCE_HERO_BACKGROUND_STYLE : undefined}
-            className={clsx(activeBudget && FINANCE_HERO_CARD_CLASS)}
-          >
-            {activeBudget ? (
-              <>
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-[#c0d8cd]">
-                      <CalendarDays aria-hidden="true" className="h-4 w-4 text-[#78d9a8]" />
-                      <span>{activeBudget.data.mode === "monthly" ? "Monthly" : "Allowance cycle"}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{formatShortDate(activeBudget.data.startDate)} to {formatShortDate(activeBudget.data.endDate)}</span>
-                    </div>
-                    <p className="mt-3 text-sm text-[#c0d8cd]">Left to spend</p>
-                    <h2 className={clsx("mt-0.5 text-3xl font-extrabold tracking-tight sm:text-4xl", budgetOverMinor > 0 ? "text-rose-300" : "text-white")}>
-                      {budgetOverMinor > 0
-                        ? `Over by ${formatMoney(budgetOverMinor, userCurrency, hideAmounts)}`
-                        : `${formatMoney(budgetRemainingMinor, userCurrency, hideAmounts)} left`}
-                    </h2>
-                    <p className="mt-1 text-sm text-[#c0d8cd]">
-                      {formatMoney(periodExpenseMinor, userCurrency, hideAmounts)} spent of {formatMoney(budgetAmountMinor, userCurrency, hideAmounts)}
-                      <span className="mx-1.5" aria-hidden="true">·</span>
-                      Resets {formatShortDate(activeBudget.data.endDate)}
-                    </p>
-                  </div>
-                  <div className="flex shrink-0 flex-wrap gap-2 sm:justify-end">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setFreshStartNotice(null);
-                        setFreshStartOpen(true);
-                      }}
-                      disabled={budgets === null}
-                      className="inline-flex h-10 items-center justify-center gap-2 rounded-full border border-[#78d9a8]/25 bg-[#164736] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#1a5540] disabled:cursor-not-allowed disabled:opacity-60"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5" />
-                      Start Fresh
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab("budget")}
-                      className="inline-flex h-10 items-center justify-center rounded-full border border-[#78d9a8]/25 bg-[#164736] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#1a5540]"
-                    >
-                      Edit budget
-                    </button>
-                  </div>
-                </div>
-                <div
-                  role="progressbar"
-                  aria-label="Budget spent"
-                  aria-valuemin={0}
-                  aria-valuemax={budgetAmountMinor}
-                  aria-valuenow={Math.min(periodExpenseMinor, budgetAmountMinor)}
-                className="mt-5 h-2 overflow-hidden rounded-full bg-[#164736]"
-                >
-                  <div
-                  className={`h-full rounded-full transition-[width] ${budgetOverMinor > 0 ? "bg-rose-400" : "bg-[#78d9a8]"}`}
-                    style={{ width: `${spentPercent}%` }}
-                  />
-                </div>
-                {freshStartNotice ? (
-                  <p role="status" className="mt-4 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
-                    {freshStartNotice}
-                  </p>
-                ) : null}
-              </>
-            ) : (
-              <div style={FINANCE_HERO_BACKGROUND_STYLE} className="relative isolate flex flex-col gap-6 overflow-hidden rounded-2xl bg-[#0b3328] p-6 text-white sm:flex-row sm:items-center sm:justify-between sm:p-7">
-                <div aria-hidden="true" className="pointer-events-none absolute right-0 top-0 h-[48%] w-[28%] rounded-bl-[3rem] border-b-[7px] border-l-[7px] border-[#35a975]/30" />
-                <div className="relative z-10 min-w-0">
-                  <p className="text-sm font-medium text-[#78d9a8]">No budget period yet</p>
-                  <h2 className="mt-2 text-xl font-semibold text-white sm:text-2xl">Set a budget to see what you have left.</h2>
-                  <p className="mt-2 text-sm text-[#c0d8cd]">Your income and expense entries will still be saved.</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab("budget");
-                    setBudgetFormOpen(true);
-                  }}
-                  className="relative z-10 inline-flex h-11 shrink-0 items-center justify-center rounded-full bg-[#78d9a8] px-6 text-sm font-semibold text-[#0b3328] transition-colors hover:bg-[#64c892] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-                >
-                  Create budget
-                </button>
-              </div>
-            )}
-          </section>
-
-          {/* Quick Expense/Income Entry Form */}
-          <div id="cashflow-entry" className="scroll-mt-4 rounded-xl border border-border bg-neutral-900/40 p-4 space-y-4">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <h3 className="text-sm font-semibold text-neutral-100">
-                {editingExpenseId ? "Edit Cash Flow Entry" : "Log Cash Flow Entry"}
-              </h3>
-              {editingExpenseId ? (
-                <button
-                  type="button"
-                  onClick={handleCancelEdit}
-                  className="text-left text-xs font-semibold text-muted transition hover:text-neutral-100 sm:text-right"
-                >
-                  Cancel edit
-                </button>
-              ) : null}
+      {activeTab === "spending" && (
+        // Two columns on desktop. On phones they dissolve into one, in `order`.
+        <div className="grid gap-3 lg:grid-cols-[minmax(0,1.18fr)_minmax(0,1fr)] lg:items-start">
+          <div className="contents lg:block lg:space-y-3">
+            <div className="order-1 min-w-0">
+              {budgetBlock}
             </div>
-
-            {entryError ? (
-              <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-300">
-                {entryError}
-              </div>
-            ) : null}
-
-            {entryNotice ? (
-              <div role="status" aria-live="polite" className="flex flex-col gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-300 sm:flex-row sm:items-center sm:justify-between">
-                <span>{entryNotice}</span>
-                {deletedExpense ? (
-                  <button
-                    type="button"
-                    onClick={handleUndoDelete}
-                    className="inline-flex items-center gap-1 font-semibold text-emerald-200 transition hover:text-emerald-100"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    Undo
-                  </button>
-                ) : null}
-              </div>
-            ) : null}
-
-            {!transferMode && entryOutsidePeriod && dismissedOutsidePeriodKey !== outsidePeriodNoticeKey ? (
-              <div role="status" className="flex items-start justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
-                <span>This date is outside the active budget period. The entry will appear in transactions but will not count toward this budget.</span>
-                <button
-                  type="button"
-                  onClick={() => setDismissedOutsidePeriodKey(outsidePeriodNoticeKey)}
-                  aria-label="Dismiss budget period notice"
-                  className="shrink-0 rounded p-0.5 text-amber-200 transition-colors hover:bg-amber-500/15 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
-                >
-                  <X aria-hidden="true" className="h-4 w-4" />
-                </button>
-              </div>
-            ) : null}
-
-            <form onSubmit={handleAddExpense} className="space-y-3">
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-[300px_minmax(0,1fr)]">
-                <div className="min-w-0">
-                  <span id="cashflow-kind-label" className="block text-sm font-medium text-neutral-300">
-                    Type
-                  </span>
-                  <div
-                    role="group"
-                    aria-labelledby="cashflow-kind-label"
-                    className="mt-1.5 grid h-12 grid-cols-3 gap-1 rounded-lg border border-border bg-neutral-800 p-1"
-                  >
-                    {ENTRY_KINDS.map((option) => (
-                      <button
-                        key={option.id}
-                        type="button"
-                        aria-pressed={kind === option.id}
-                        onClick={() => handleKindChange(option.id)}
-                        className={clsx(
-                          "inline-flex min-w-0 items-center justify-center rounded-md border px-1.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
-                          kind === option.id
-                            ? option.selectedClassName
-                            : "border-transparent text-muted hover:bg-neutral-700/50 hover:text-neutral-100",
-                        )}
-                      >
-                        {option.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="min-w-0">
-                  <label htmlFor="cashflow-amount" className="block text-sm font-medium text-neutral-300">
-                    Amount
-                  </label>
-                  <div className="mt-1.5 flex h-14 min-w-0 items-center rounded-lg border border-border bg-neutral-800 px-3 transition-colors focus-within:border-accent focus-within:ring-2 focus-within:ring-accent">
-                    <span aria-hidden="true" className="shrink-0 text-lg font-medium text-muted">
-                      {getCurrencySymbol(entryCurrency)}
-                    </span>
-                    <input
-                      ref={amountInputRef}
-                      id="cashflow-amount"
-                      type="number"
-                      step="any"
-                      required
-                      placeholder="0.00"
-                      value={amount}
-                      onChange={(e) => setAmount(e.target.value)}
-                      className="h-full min-w-0 w-full bg-transparent px-2 text-2xl font-semibold tabular-nums text-neutral-100 placeholder:text-muted focus:outline-none"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {needsSecondAccount ? (
-                <div className="flex flex-col gap-3 rounded-lg border border-border p-4 sm:flex-row sm:items-center sm:justify-between">
-                  <p className="text-sm text-neutral-300">
-                    You need at least two accounts to make a transfer. Add a bank, e-wallet, or cash account first.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab("accounts")}
-                    className="h-11 shrink-0 rounded-lg border border-border px-4 text-sm font-semibold text-neutral-100 transition-colors hover:bg-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                  >
-                    Open Accounts
-                  </button>
-                </div>
-              ) : null}
-
-              {transferMode && !needsSecondAccount ? (
-                <TransferFields
-                  idPrefix="cashflow"
-                  accounts={financeAccounts}
-                  accountsUnavailable={Boolean(financeAccountsError)}
-                  selection={transferSelection}
-                  onChange={setTransferSelection}
-                  amount={amount}
-                  currency={entryCurrency}
-                  original={editingExpense}
-                  hideAmounts={hideAmounts}
-                  labelClassName="text-sm font-medium text-neutral-300"
-                  selectClassName="rounded-lg border border-border bg-neutral-800 px-3 text-base text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
-                />
-              ) : null}
-
-              {!needsSecondAccount ? (
-                <div
-                  className={clsx(
-                    "grid grid-cols-2 gap-4",
-                    transferMode
-                      ? "md:grid-cols-[180px_minmax(0,1fr)_180px]"
-                      : "md:grid-cols-3 xl:grid-cols-5",
-                  )}
-                >
-                  <div className={clsx("min-w-0", transferMode && "col-span-2 md:col-span-1")}>
-                    <label htmlFor="cashflow-date" className="block text-sm font-medium text-neutral-300">
-                      Date
-                    </label>
-                    <input
-                      id="cashflow-date"
-                      type="date"
-                      required
-                      value={entryDate}
-                      onChange={(e) => setEntryDate(e.target.value)}
-                      className="cashflow-date-input mt-1.5 h-11 w-full min-w-0 max-w-full rounded-lg border border-border bg-neutral-800 px-2 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent sm:px-3 sm:text-base"
-                    />
-                  </div>
-
-                  {!transferMode ? (
-                    <>
-                      <div className="min-w-0">
-                        <label htmlFor="cashflow-category" className="block text-sm font-medium text-neutral-300">
-                          Category
-                        </label>
-                        <select
-                          id="cashflow-category"
-                          value={category}
-                          onChange={(e) => setCategory(e.target.value)}
-                          className="mt-1.5 h-11 w-full rounded-lg border border-border bg-neutral-800 px-3 text-base text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
-                        >
-                          {categoryOptions.map((cat) => (
-                            <option key={cat.id} value={cat.id}>
-                              {cat.label}
-                            </option>
-                          ))}
-                          {category && !categoryOptions.some((cat) => cat.id === category) ? (
-                            <option value={category}>{displayCategory(category)} (existing)</option>
-                          ) : null}
-                        </select>
-                      </div>
-
-                      <div className="col-span-2 min-w-0 md:col-span-1">
-                        <label htmlFor="cashflow-account" className="block text-sm font-medium text-neutral-300">
-                          {kind === "expense" ? "Paid from account / cash" : "Deposit to account / cash"}
-                        </label>
-                        <select
-                          id="cashflow-account"
-                          required
-                          value={accountId}
-                          onChange={(e) => setAccountId(e.target.value)}
-                          disabled={!financeAccounts || financeAccounts.length === 0 || Boolean(financeAccountsError)}
-                          aria-describedby="cashflow-account-help"
-                          className="mt-1.5 h-11 w-full rounded-lg border border-border bg-neutral-800 px-3 text-base text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent disabled:cursor-not-allowed disabled:opacity-60"
-                        >
-                          <option value="" disabled>
-                            {!financeAccounts
-                              ? "Loading accounts..."
-                              : financeAccounts.length === 0
-                                ? "Add an account first"
-                                : "Choose an account"}
-                          </option>
-                          {financeAccounts?.map((account) => (
-                            <option key={account.id} value={account.id}>
-                              {account.data.name}
-                              {account.data.isDefaultCashWallet ? " · Default" : ""}
-                              {" · " + (account.data.type === "cash" ? "Cash" : account.data.type)}
-                            </option>
-                          ))}
-                        </select>
-                        <p id="cashflow-account-help" className="mt-1 text-[11px] text-muted">
-                          Cash Wallet is selected by default; choose another account when needed.
-                        </p>
-                      </div>
-                    </>
-                  ) : null}
-
-                  <div className={clsx("col-span-2 min-w-0 xl:col-span-1", transferMode ? "md:col-span-1" : "md:col-span-2")}>
-                    <label htmlFor="cashflow-note" className="block text-sm font-medium text-neutral-300">
-                      Note
-                    </label>
-                    <input
-                      id="cashflow-note"
-                      type="text"
-                      placeholder="Optional note"
-                      value={note}
-                      onChange={(e) => setNote(e.target.value)}
-                      className="mt-1.5 h-11 w-full rounded-lg border border-border bg-neutral-800 px-3 text-base text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
-                    />
-                  </div>
-
-                  <div className="col-span-2 flex min-w-0 items-end md:col-span-1">
-                    <button
-                      type="submit"
-                      disabled={adding || !entryAccountsChosen || !financeAccounts?.length || Boolean(financeAccountsError)}
-                      className="h-11 w-full rounded-lg bg-accent px-3 text-sm font-semibold text-accent-foreground transition-colors hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-neutral-950 disabled:cursor-not-allowed disabled:opacity-60"
-                    >
-                      {adding ? "Saving..." : submitLabel}
-                    </button>
-                  </div>
-                </div>
-              ) : null}
-            </form>
-          </div>
-
-          {/* Transactions History */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between gap-3">
-              <h3 className="text-sm font-semibold text-neutral-200">Recent Transactions</h3>
-              <Link
-                href="/money/transactions"
-                className="text-xs font-semibold text-accent transition hover:text-neutral-100"
+            <div className="order-3 min-w-0">
+              <Card
+                id="recent-transactions"
+                title="Recent transactions"
+                action={
+                  allRows?.length ? (
+                    <Link href="/money/transactions" className={CARD_LINK_CLASS}>
+                      View all
+                    </Link>
+                  ) : null
+                }
               >
-                View all transactions
-              </Link>
-            </div>
-
-            {transactionsError ? (
-              <div className="flex flex-col gap-3 rounded-lg border border-red-500/30 bg-red-500/10 p-4 sm:flex-row sm:items-center sm:justify-between">
-                <p role="alert" className="text-sm text-red-300">
-                  Could not load transactions: {transactionsError}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setTransactionReloadKey((key) => key + 1)}
-                  className="shrink-0 self-start text-sm font-semibold text-red-200 underline underline-offset-4 hover:text-white sm:self-auto"
-                >
-                  Retry
-                </button>
-              </div>
-            ) : !allRows ? (
-              <Skeleton className="h-24 w-full" />
-            ) : allRows.length === 0 ? (
-              <div className="rounded-lg border border-border/50 px-4 py-5 text-center">
-                <p className="text-sm text-neutral-300">
-                  No transactions yet.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {allRows.slice(0, 5).map((row) => (
-                  <TransactionRow
-                    key={row.id}
-                    row={row}
-                    fallbackCurrency={userCurrency}
-                    hideAmounts={hideAmounts}
-                    onEdit={handleEditExpense}
-                    onDelete={handleDeleteExpense}
+                {messagesInList || !showEntryForm ? (
+                  <EntryMessages
+                    error={entryError}
+                    notice={entryNotice}
+                    onUndo={deletedExpense ? () => void handleUndoDelete() : undefined}
                   />
-                ))}
-              </div>
-            )}
+                ) : null}
+                {transactionsError ? (
+                  <>
+                    <InlineError>Couldn&apos;t load your transactions.</InlineError>
+                    <button
+                      type="button"
+                      onClick={() => setTransactionReloadKey((key) => key + 1)}
+                      className={`${CARD_BUTTON_CLASS} mt-3`}
+                    >
+                      Try again
+                    </button>
+                  </>
+                ) : !allRows ? (
+                  <Skeleton className="h-24 w-full" />
+                ) : allRows.length === 0 ? (
+                  <p className="text-sm text-neutral-400">Your latest entries will show here.</p>
+                ) : (
+                  <ul className="divide-y divide-white/10">
+                    {allRows.slice(0, 5).map((row) => (
+                      <TransactionRow
+                        key={row.id}
+                        row={row}
+                        today={today}
+                        fallbackCurrency={userCurrency}
+                        hideAmounts={hideAmounts}
+                        onEdit={(chosen) => {
+                          handleEditExpense(chosen);
+                          // The form is above the list, out of sight on a phone.
+                          setFocusEntryForm(true);
+                        }}
+                        onDelete={(chosen) => {
+                          setMessagesInList(true);
+                          void handleDeleteExpense(chosen);
+                        }}
+                      />
+                    ))}
+                  </ul>
+                )}
+              </Card>
+            </div>
           </div>
-
-          <RecurringFeesSection
-            uid={uid}
-            profile={profile}
-            currency={userCurrency}
-            today={today}
-          />
+          <div className="contents lg:block lg:space-y-3">
+            <div className="order-2 min-w-0">
+              {showEntryForm ? (
+                <div id="cashflow-entry" className="min-w-0 scroll-mt-4">
+                  <Card
+                    id="entry"
+                    title={editingExpenseId ? "Edit entry" : "New entry"}
+                    action={
+                      editingExpenseId ? (
+                        <button type="button" onClick={handleCancelEdit} className={CARD_LINK_CLASS}>
+                          Cancel edit
+                        </button>
+                      ) : null
+                    }
+                  >
+                    {messagesInList ? null : (
+                      <EntryMessages error={entryError} notice={entryNotice} />
+                    )}
+                    <form
+                      onSubmit={(event) => {
+                        setMessagesInList(false);
+                        void handleAddExpense(event);
+                      }}
+                      className="space-y-4"
+                    >
+                      <EntryFields
+                        idPrefix="cashflow"
+                        draft={{
+                          kind,
+                          amount,
+                          date: entryDate,
+                          note,
+                          category,
+                          accountId,
+                          transfer: transferSelection,
+                        }}
+                        onKindChange={handleKindChange}
+                        onChange={(change) => {
+                          if (change.amount !== undefined) setAmount(change.amount);
+                          if (change.date !== undefined) setEntryDate(change.date);
+                          if (change.note !== undefined) setNote(change.note);
+                          if (change.category !== undefined) setCategory(change.category);
+                          if (change.accountId !== undefined) setAccountId(change.accountId);
+                          if (change.transfer !== undefined) setTransferSelection(change.transfer);
+                        }}
+                        currency={entryCurrency}
+                        categoryOptions={categoryOptions}
+                        accounts={financeAccounts}
+                        accountsUnavailable={Boolean(financeAccountsError)}
+                        original={editingExpense}
+                        hideAmounts={hideAmounts}
+                        needsSecondAccount={needsSecondAccount}
+                        onOpenAccounts={() => setActiveTab("accounts")}
+                      />
+                      {activeBudget &&
+                      !transferMode &&
+                      entryOutsidePeriod &&
+                      dismissedOutsidePeriodKey !== outsidePeriodNoticeKey ? (
+                        <div role="status" className="flex items-start gap-1 text-sm text-amber-200">
+                          <span className="flex-1 pt-2.5">
+                            This date is outside your budget period, so it won&apos;t count toward the
+                            budget.
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setDismissedOutsidePeriodKey(outsidePeriodNoticeKey)}
+                            aria-label="Dismiss budget period notice"
+                            className="-mr-3 flex h-11 w-11 shrink-0 items-center justify-center rounded-full hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+                          >
+                            <X aria-hidden="true" className="h-4 w-4" />
+                          </button>
+                        </div>
+                      ) : null}
+                      {needsSecondAccount ? null : (
+                        <button
+                          type="submit"
+                          disabled={
+                            adding ||
+                            !entryAccountsChosen ||
+                            !financeAccounts?.length ||
+                            Boolean(financeAccountsError)
+                          }
+                          className={CARD_BUTTON_CLASS}
+                        >
+                          {adding ? "Saving..." : submitLabel}
+                        </button>
+                      )}
+                    </form>
+                  </Card>
+                </div>
+              ) : (
+                <StartDayPrompt action="log spending" />
+              )}
+            </div>
+            <div className="order-4 min-w-0">
+              <RecurringFeesSection
+                uid={uid}
+                profile={profile}
+                currency={userCurrency}
+                today={today}
+                hideAmounts={hideAmounts}
+              />
+            </div>
+          </div>
         </div>
       )}
+
+      <BudgetDialog
+        open={budgetFormOpen}
+        onOpenChange={(open) => {
+          setBudgetError(null);
+          setBudgetFormOpen(open);
+        }}
+        isNew={!activeBudget}
+        draft={{
+          mode: budgetMode,
+          amount: budgetAmount,
+          startDate: budgetStartDate,
+          endDate: budgetEndDate,
+        }}
+        onChange={(change) => {
+          if (change.mode !== undefined) setBudgetMode(change.mode);
+          if (change.amount !== undefined) setBudgetAmount(change.amount);
+          if (change.startDate !== undefined) setBudgetStartDate(change.startDate);
+          if (change.endDate !== undefined) setBudgetEndDate(change.endDate);
+        }}
+        currency={userCurrency}
+        saving={savingBudget}
+        error={budgetError}
+        onSubmit={handleSaveBudget}
+      />
 
       {freshStartOpen && budgets ? (
         <FreshStartDialog

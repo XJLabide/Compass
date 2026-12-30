@@ -1,24 +1,23 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  addDoc,
-  deleteDoc,
-  onSnapshot,
-  serverTimestamp,
-  setDoc,
-} from "firebase/firestore";
-import {
-  ChevronDown,
-  Trash2,
-  Edit2,
-  DollarSign,
-} from "lucide-react";
+import { addDoc, deleteDoc, onSnapshot, serverTimestamp, setDoc } from "firebase/firestore";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 
 import { holdingPath, portfolioPath } from "@/lib/db/paths";
 import type { HoldingCategory, PortfolioHoldingDoc } from "@/lib/db/types";
-import CompassLoader from "@/components/ui/CompassLoader";
-import PortfolioOverview from "@/components/money/PortfolioOverview";
+import AmountBlock, { BlockNote } from "@/components/money/AmountBlock";
+import { GREEN_PRIMARY_BUTTON_CLASS } from "@/components/money/financeHeroStyles";
+import Block, { BLOCK_STATEMENT_CLASS } from "@/components/ui/Block";
+import Card, { CardSkeleton, InlineError } from "@/components/ui/Card";
+import ChoiceGroup from "@/components/ui/ChoiceGroup";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import { SelectField, TextField } from "@/components/ui/Field";
+import MeterRow from "@/components/ui/MeterRow";
+import PageDialog, { PageDialogBody, PageDialogFooter } from "@/components/ui/PageDialog";
+import RowMenu from "@/components/ui/RowMenu";
+import { countLabel } from "@/lib/fitness/format";
+import { SUBMIT_BUTTON_CLASS } from "@/lib/ui/heroStyles";
 import { formatCurrencyAmount } from "@/lib/money/currency";
 import { isLegacySeededPortfolioHolding } from "@/lib/money/legacyFinanceSeeds";
 
@@ -40,6 +39,12 @@ export interface HoldingRow {
 }
 
 type EquityFilter = "all" | "stock" | "etf";
+
+const EQUITY_FILTERS: readonly { id: EquityFilter; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "stock", label: "Stocks" },
+  { id: "etf", label: "ETFs" },
+];
 
 interface PositionMetrics {
   quote: StockQuote | null;
@@ -71,20 +76,18 @@ function getPositionMetrics(
       ? holding.data.usdAmount
       : null;
   const savedShares =
-    holding.data.shares !== undefined && holding.data.shares > 0
-      ? holding.data.shares
-      : null;
-  const shares = savedShares ?? (savedUsdValue !== null && quote ? savedUsdValue / quote.price : null);
-  const marketValueUsd =
-    savedUsdValue ?? (shares !== null && quote ? shares * quote.price : null);
+    holding.data.shares !== undefined && holding.data.shares > 0 ? holding.data.shares : null;
+  const shares =
+    savedShares ?? (savedUsdValue !== null && quote ? savedUsdValue / quote.price : null);
+  const marketValueUsd = savedUsdValue ?? (shares !== null && quote ? shares * quote.price : null);
   const dailyChangeUsd = quote && shares !== null ? quote.change * shares : null;
 
   return { quote, shares, marketValueUsd, dailyChangeUsd };
 }
 
 function formatQuoteTime(timestamp: number | null): string {
-  if (!timestamp) return "Live quote unavailable";
-  return `Updated ${new Date(timestamp).toLocaleTimeString(undefined, {
+  if (!timestamp) return "Live prices unavailable";
+  return `Prices updated ${new Date(timestamp).toLocaleTimeString(undefined, {
     hour: "numeric",
     minute: "2-digit",
   })}`;
@@ -116,6 +119,9 @@ export default function PortfolioTab({
   const [shares, setShares] = useState("");
   const [category, setCategory] = useState<HoldingCategory>("etf");
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<HoldingRow | null>(null);
 
   // 1. Subscribe to user's portfolio holdings
   useEffect(() => {
@@ -181,10 +187,11 @@ export default function PortfolioTab({
     [holdings],
   );
   const equityPositions = useMemo<EquityPosition[]>(
-    () => equityHoldings.map((holding) => ({
-      holding,
-      metrics: getPositionMetrics(holding, quotes[holding.data.ticker]),
-    })),
+    () =>
+      equityHoldings.map((holding) => ({
+        holding,
+        metrics: getPositionMetrics(holding, quotes[holding.data.ticker]),
+      })),
     [equityHoldings, quotes],
   );
 
@@ -274,7 +281,7 @@ export default function PortfolioTab({
     };
   }, [equityPositions]);
 
-  const reportingRate = userCurrency === "USD" ? 1 : usdRates[userCurrency] ?? null;
+  const reportingRate = userCurrency === "USD" ? 1 : (usdRates[userCurrency] ?? null);
   const formatReportedValue = (usdValue: number | null) => {
     if (usdValue === null) return "—";
     if (reportingRate === null) return formatCurrencyAmount(usdValue, "USD", 2, hideAmounts);
@@ -311,9 +318,7 @@ export default function PortfolioTab({
     () =>
       Object.values(quotes).reduce<number | null>(
         (latest, quote) =>
-          quote.isFallback || !quote.updatedAt
-            ? latest
-            : Math.max(latest ?? 0, quote.updatedAt),
+          quote.isFallback || !quote.updatedAt ? latest : Math.max(latest ?? 0, quote.updatedAt),
         null,
       ),
     [quotes],
@@ -323,11 +328,11 @@ export default function PortfolioTab({
   const etfCount = equityHoldings.filter((holding) => holding.data.category === "etf").length;
   const isGain = portfolioStats.todayChangeUsd >= 0;
   const quoteStatus = loadingQuotes
-    ? "Refreshing live quotes"
+    ? "Updating prices"
     : equityHoldings.length === 0
       ? "No positions yet"
       : portfolioStats.unavailableQuoteCount > 0
-        ? `${portfolioStats.unavailableQuoteCount} ${portfolioStats.unavailableQuoteCount === 1 ? "quote" : "quotes"} unavailable`
+        ? `${countLabel(portfolioStats.unavailableQuoteCount, "live price")} missing`
         : formatQuoteTime(quoteUpdatedAt);
 
   const openAddModal = () => {
@@ -337,6 +342,7 @@ export default function PortfolioTab({
     setUsdAmount("");
     setShares("");
     setCategory("etf");
+    setSaveError(null);
     setModalOpen(true);
   };
 
@@ -357,6 +363,7 @@ export default function PortfolioTab({
     );
 
     setCategory(h.data.category || "etf");
+    setSaveError(null);
     setModalOpen(true);
   };
 
@@ -365,6 +372,7 @@ export default function PortfolioTab({
     e.preventDefault();
     if (!uid || !ticker) return;
     setSaving(true);
+    setSaveError(null);
     try {
       const numUsd = parseFloat(usdAmount);
       const numShares = parseFloat(shares);
@@ -390,8 +398,8 @@ export default function PortfolioTab({
       setModalOpen(false);
       setEditingId(null);
     } catch (err) {
-      // eslint-disable-next-line no-console
       console.error("Failed to save holding:", err);
+      setSaveError("Couldn't save that position. Try again.");
     } finally {
       setSaving(false);
     }
@@ -399,325 +407,288 @@ export default function PortfolioTab({
 
   const handleDelete = async (id: string) => {
     if (!uid) return;
+    setDeleteError(null);
     try {
       await deleteDoc(holdingPath(uid, id));
     } catch (err) {
-      // eslint-disable-next-line no-console
       console.error("Failed to delete holding:", err);
+      setDeleteError("Couldn't remove that position. Try again.");
     }
   };
 
   if (!holdings) {
-    return <CompassLoader mode="card" size="lg" label="Loading Live Portfolio..." />;
+    return (
+      <div role="status">
+        <span className="sr-only">Loading investments</span>
+        <CardSkeleton />
+      </div>
+    );
+  }
+  if (holdingsError) {
+    return (
+      <InlineError>Couldn&apos;t load your investments. Reload the page to try again.</InlineError>
+    );
   }
 
+  const addButton = (
+    <button type="button" onClick={openAddModal} className={`${GREEN_PRIMARY_BUTTON_CLASS} mt-5`}>
+      <Plus aria-hidden="true" className="h-4 w-4" />
+      Add stock or ETF
+    </button>
+  );
+  const { todayChangeUsd, todayChangePct, unavailableQuoteCount, unavailableValueCount } =
+    portfolioStats;
+  const signed = (value: number, text: string) => `${value > 0 ? "+" : ""}${text}`;
+  const holdingMenu = (holding: HoldingRow) => (
+    <div className="-mr-2">
+      <RowMenu
+        name={holding.data.ticker}
+        actions={[
+          {
+            label: "Edit",
+            Icon: Pencil,
+            onSelect: () => openEditModal(holding),
+            opensDialog: true,
+          },
+          {
+            label: "Remove",
+            Icon: Trash2,
+            onSelect: () => setDeleting(holding),
+            danger: true,
+            opensDialog: true,
+          },
+        ]}
+      />
+    </div>
+  );
+
   return (
-    <div className="space-y-6">
-      {holdingsError ? (
-        <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
-          Could not load investments: {holdingsError}
+    <div className="space-y-3">
+      {equityHoldings.length === 0 ? (
+        <Block labelledBy="portfolio-heading" tone="green">
+          <h2 id="portfolio-heading" className={BLOCK_STATEMENT_CLASS}>
+            Add your first stock or ETF
+          </h2>
+          <BlockNote>Its value and daily move then follow the market.</BlockNote>
+          {addButton}
+        </Block>
+      ) : (
+        <div className="grid gap-3 lg:grid-cols-[minmax(0,1.18fr)_minmax(0,1fr)]">
+          <AmountBlock
+            id="portfolio"
+            title="Portfolio value"
+            amount={formatReportedValue(portfolioStats.totalUsd)}
+          >
+            {portfolioStats.pricedPositionCount > 0 ? (
+              <p
+                className={`mt-2 text-sm font-medium tabular-nums ${isGain ? "text-[#a1e4b8]" : "text-rose-200"}`}
+              >
+                {signed(todayChangeUsd, formatReportedValue(todayChangeUsd))}
+                {todayChangePct === null
+                  ? null
+                  : ` (${signed(todayChangePct, todayChangePct.toFixed(2))}%)`}{" "}
+                today
+                {unavailableQuoteCount > 0 ? ", from the prices available" : null}
+              </p>
+            ) : (
+              <BlockNote>Today&apos;s change shows once live prices load.</BlockNote>
+            )}
+            <p aria-live="polite" className="mt-2 text-sm tabular-nums text-[#c8ded4]">
+              {quoteStatus}
+              {reportingRate === null
+                ? `. No rate for ${userCurrency}, so values are in USD.`
+                : userCurrency !== "USD"
+                  ? `. 1 USD = ${formatCurrencyAmount(reportingRate, userCurrency, 4, hideAmounts)}`
+                  : null}
+            </p>
+            {addButton}
+          </AmountBlock>
+
+          <Card id="split" title="Stocks and ETFs">
+            {stockEtfAllocation.valuedUsd > 0 ? (
+              <div className="mt-2 space-y-4">
+                {[
+                  {
+                    label: "Stocks",
+                    usd: stockEtfAllocation.stocksUsd,
+                    percent: stockEtfAllocation.stocksPercent,
+                    count: stockCount,
+                    barClass: "bg-[#78d9a8]",
+                  },
+                  {
+                    label: "ETFs",
+                    usd: stockEtfAllocation.etfsUsd,
+                    percent: stockEtfAllocation.etfsPercent,
+                    count: etfCount,
+                    barClass: "bg-sky-400",
+                  },
+                ]
+                  .filter(({ count }) => count > 0)
+                  .map(({ label, usd, percent, count, barClass }) => (
+                    <div key={label}>
+                      <MeterRow
+                        label={label}
+                        value={formatReportedValue(usd)}
+                        share={percent / 100}
+                        barClass={barClass}
+                      />
+                      <p className="mt-1.5 text-sm tabular-nums text-neutral-400">
+                        {percent.toFixed(1)}%, {countLabel(count, "position")}
+                      </p>
+                    </div>
+                  ))}
+                {unavailableValueCount > 0 ? (
+                  <p className="text-sm text-neutral-400">
+                    Leaves out {countLabel(unavailableValueCount, "position")} without a value.
+                  </p>
+                ) : null}
+              </div>
+            ) : (
+              <p className="text-sm text-neutral-400">
+                The split shows once a position has a value.
+              </p>
+            )}
+          </Card>
         </div>
+      )}
+
+      {equityHoldings.length > 0 ? (
+        <Card
+          id="holdings"
+          title="Holdings"
+          action={
+            <span className="text-sm tabular-nums text-neutral-400">
+              {countLabel(equityHoldings.length, "position")}
+            </span>
+          }
+        >
+          <InlineError>{deleteError}</InlineError>
+          {stockCount > 0 && etfCount > 0 ? (
+            <div className="mb-2">
+              <ChoiceGroup
+                label="Show"
+                options={EQUITY_FILTERS}
+                value={equityFilter}
+                onChange={setEquityFilter}
+              />
+            </div>
+          ) : null}
+          <ul className="divide-y divide-white/10">
+            {filteredPositions.map(({ holding, metrics }) => {
+              const { ticker, name, category } = holding.data;
+              const dayChange = metrics.quote?.changePercent ?? null;
+              const details = [
+                metrics.shares === null
+                  ? null
+                  : `${metrics.shares.toLocaleString(undefined, { maximumFractionDigits: 4 })} shares`,
+                metrics.quote
+                  ? `at ${formatCurrencyAmount(metrics.quote.price, metrics.quote.currency || "USD")}`
+                  : "No live price",
+              ].filter(Boolean);
+              return (
+                <li key={holding.id} className="flex items-center gap-1 py-2 text-sm">
+                  <div className="min-w-0 flex-1">
+                    <p className="line-clamp-2 break-words text-neutral-100">
+                      {ticker}
+                      {name && name !== ticker ? `, ${name}` : null}
+                    </p>
+                    <p className="break-words tabular-nums text-neutral-400">
+                      {category === "stock" ? "Stock" : "ETF"} · {details.join(" ")}
+                    </p>
+                  </div>
+                  <div className="shrink-0 pl-2 text-right tabular-nums">
+                    <p className="text-neutral-100">
+                      {formatReportedValue(metrics.marketValueUsd)}
+                    </p>
+                    {dayChange === null ? null : (
+                      <p className={dayChange >= 0 ? "text-emerald-300" : "text-rose-300"}>
+                        {signed(dayChange, dayChange.toFixed(2))}%
+                      </p>
+                    )}
+                  </div>
+                  {holdingMenu(holding)}
+                </li>
+              );
+            })}
+          </ul>
+        </Card>
       ) : null}
 
-      <PortfolioOverview
-        value={holdingsError ? "—" : formatReportedValue(portfolioStats.totalUsd)}
-        valueDescription={
-          holdingsError
-            ? "Portfolio value unavailable"
-            : reportingRate === null
-              ? "Reporting currency rate unavailable; showing USD values."
-              : `Portfolio value in ${userCurrency}`
-        }
-        marketChange={
-          portfolioStats.pricedPositionCount === 0
-            ? null
-            : `${portfolioStats.todayChangeUsd >= 0 ? "+" : ""}${formatReportedValue(portfolioStats.todayChangeUsd)}${portfolioStats.todayChangePct === null ? "" : ` (${portfolioStats.todayChangePct >= 0 ? "+" : ""}${portfolioStats.todayChangePct.toFixed(2)}%)`}`
-        }
-        marketChangeDescription={
-          portfolioStats.pricedPositionCount === 0
-            ? "Daily market change unavailable until live quotes load."
-            : portfolioStats.unavailableQuoteCount > 0
-              ? `Partial daily change · ${portfolioStats.unavailableQuoteCount} quote${portfolioStats.unavailableQuoteCount === 1 ? "" : "s"} unavailable`
-              : "Today’s market change"
-        }
-        isMarketGain={isGain}
-        stocksValue={formatReportedValue(stockEtfAllocation.stocksUsd)}
-        stocksCount={stockCount}
-        etfsValue={formatReportedValue(stockEtfAllocation.etfsUsd)}
-        etfsCount={etfCount}
-        quoteStatus={quoteStatus}
-        quoteIsAvailable={Boolean(quoteUpdatedAt)}
-        isRefreshing={loadingQuotes}
-        exchangeRateDescription={
-          userCurrency !== "USD" && reportingRate !== null
-            ? `1 USD = ${formatCurrencyAmount(reportingRate, userCurrency, 4, hideAmounts)}`
-            : ""
-        }
-        onAddStock={openAddModal}
-      />
-
-      {/* Two-part stock and ETF allocation */}
-      <section className="space-y-4 rounded-2xl border border-border bg-neutral-900/25 p-5">
-        <div className="flex items-baseline justify-between gap-4">
-          <h3 className="text-base font-semibold text-neutral-100">Stock / ETF split</h3>
-          <span className="text-xs text-muted">
-            {stockCount + etfCount} {stockCount + etfCount === 1 ? "position" : "positions"}
-          </span>
-        </div>
-
-        {stockEtfAllocation.valuedUsd > 0 ? (
-          <>
-            <div
-              role="img"
-              aria-label={`Stocks ${stockEtfAllocation.stocksPercent.toFixed(1)} percent, ETFs ${stockEtfAllocation.etfsPercent.toFixed(1)} percent`}
-              className="flex h-3 overflow-hidden rounded-full bg-neutral-800"
-            >
-              <div className="h-full bg-[#78d9a8] transition-[width] duration-300" style={{ width: `${stockEtfAllocation.stocksPercent}%` }} />
-              <div className="h-full bg-sky-400 transition-[width] duration-300" style={{ width: `${stockEtfAllocation.etfsPercent}%` }} />
-            </div>
-            <div className="grid grid-cols-2 gap-5">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 text-sm text-neutral-300">
-                  <span aria-hidden="true" className="h-2 w-2 rounded-full bg-[#78d9a8]" />
-                  Stocks <span className="text-muted">{stockEtfAllocation.stocksPercent.toFixed(1)}%</span>
-                </div>
-                <p className="mt-1 pl-4 text-xs text-muted">{formatReportedValue(stockEtfAllocation.stocksUsd)}</p>
-              </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 text-sm text-neutral-300">
-                  <span aria-hidden="true" className="h-2 w-2 rounded-full bg-sky-400" />
-                  ETFs <span className="text-muted">{stockEtfAllocation.etfsPercent.toFixed(1)}%</span>
-                </div>
-                <p className="mt-1 pl-4 text-xs text-muted">{formatReportedValue(stockEtfAllocation.etfsUsd)}</p>
-              </div>
-            </div>
-            {portfolioStats.unavailableValueCount > 0 ? (
-              <p className="text-xs text-muted">
-                Split excludes {portfolioStats.unavailableValueCount} position{portfolioStats.unavailableValueCount === 1 ? "" : "s"} without a current value.
-              </p>
-            ) : null}
-          </>
-        ) : (
-          <p className="text-sm text-muted">Allocation will appear when a stock or ETF has a current value.</p>
-        )}
-      </section>
-
-      {/* Holdings */}
-      <section className="space-y-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h3 className="text-lg font-semibold text-neutral-100">Holdings</h3>
-            <p className="mt-1 text-sm text-muted">{equityHoldings.length} stock and ETF positions</p>
-          </div>
-          <div role="group" aria-label="Filter holdings" className="inline-flex w-fit items-center gap-1 rounded-lg border border-border bg-neutral-900 p-1">
-            {([
-              ["all", "All", equityHoldings.length],
-              ["stock", "Stocks", stockCount],
-              ["etf", "ETFs", etfCount],
-            ] as const).map(([filter, label, count]) => (
-              <button
-                key={filter}
-                type="button"
-                aria-pressed={equityFilter === filter}
-                onClick={() => setEquityFilter(filter)}
-                className={`inline-flex h-9 items-center gap-2 rounded-md px-3 text-sm transition-colors ${equityFilter === filter ? "bg-neutral-800 text-neutral-100" : "text-muted hover:text-neutral-100"}`}
-              >
-                {label}<span className="text-xs tabular-nums text-muted">{count}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="overflow-hidden rounded-2xl border border-border bg-neutral-900/25">
-          {holdingsError ? (
-            <p className="p-5 text-sm text-muted">Holdings are unavailable right now.</p>
-          ) : filteredPositions.length === 0 ? (
-            <div className="px-5 py-10 text-center">
-              <p className="text-sm font-medium text-neutral-200">
-                {equityFilter === "all" ? "No stock or ETF positions yet." : `No ${equityFilter === "stock" ? "stock" : "ETF"} positions yet.`}
-              </p>
-              <p className="mt-1 text-sm text-muted">Add a position to start tracking its value and daily move.</p>
-            </div>
-          ) : (
-            <>
-              <div className="divide-y divide-border/70 md:hidden">
-                {filteredPositions.map(({ holding, metrics }) => {
-                  const quote = metrics.quote;
-                  const dayChange = quote?.changePercent ?? null;
-                  return (
-                    <div key={holding.id} className="flex items-center justify-between gap-4 px-4 py-4">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="font-semibold text-neutral-100">{holding.data.ticker}</span>
-                          <span className={`text-[10px] font-medium ${holding.data.category === "stock" ? "text-[#a1e4b8]" : "text-sky-300"}`}>
-                            {holding.data.category === "stock" ? "Stock" : "ETF"}
-                          </span>
-                        </div>
-                        <p className="mt-1 truncate text-sm text-muted">{holding.data.name}</p>
-                        <p className="mt-1 text-xs text-muted">
-                          {metrics.shares === null ? "Shares unavailable" : `${metrics.shares.toLocaleString(undefined, { maximumFractionDigits: 4 })} shares`}
-                          {quote ? ` · ${formatCurrencyAmount(quote.price, quote.currency || "USD")}` : " · Quote unavailable"}
-                        </p>
-                      </div>
-                      <div className="shrink-0 text-right">
-                        <p className="font-semibold tabular-nums text-neutral-100">{formatReportedValue(metrics.marketValueUsd)}</p>
-                        <p className={`mt-1 text-xs tabular-nums ${dayChange === null ? "text-muted" : dayChange >= 0 ? "text-emerald-300" : "text-rose-300"}`}>
-                          {dayChange === null ? "—" : `${dayChange >= 0 ? "+" : ""}${dayChange.toFixed(2)}%`}
-                        </p>
-                        <div className="mt-2 flex justify-end gap-1">
-                          <button type="button" onClick={() => openEditModal(holding)} aria-label={`Edit ${holding.data.ticker}`} className="rounded-md p-2 text-muted transition hover:bg-neutral-800 hover:text-neutral-100">
-                            <Edit2 aria-hidden="true" className="h-4 w-4" />
-                          </button>
-                          <button type="button" onClick={() => handleDelete(holding.id)} aria-label={`Remove ${holding.data.ticker}`} className="rounded-md p-2 text-muted transition hover:bg-neutral-800 hover:text-rose-300">
-                            <Trash2 aria-hidden="true" className="h-4 w-4" />
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="hidden overflow-x-auto md:block">
-                <table className="w-full min-w-[720px] border-collapse text-sm">
-                  <thead>
-                    <tr className="border-b border-border text-left text-xs font-medium text-muted">
-                      <th scope="col" className="px-5 py-3">Holding</th>
-                      <th scope="col" className="px-4 py-3 text-right">Shares</th>
-                      <th scope="col" className="px-4 py-3 text-right">Price</th>
-                      <th scope="col" className="px-4 py-3 text-right">Today</th>
-                      <th scope="col" className="px-5 py-3 text-right">Value</th>
-                      <th scope="col" className="w-20 px-4 py-3"><span className="sr-only">Actions</span></th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border/70">
-                    {filteredPositions.map(({ holding, metrics }) => {
-                      const quote = metrics.quote;
-                      const dayChange = quote?.changePercent ?? null;
-                      return (
-                        <tr key={holding.id} className="transition-colors hover:bg-neutral-800/30">
-                          <th scope="row" className="px-5 py-4 text-left font-normal">
-                            <div className="flex items-center gap-3">
-                              <div className="min-w-0">
-                                <p className="font-semibold text-neutral-100">{holding.data.name}</p>
-                                <p className="mt-1 text-xs text-muted">
-                                  {holding.data.ticker} <span className="mx-1.5 text-neutral-600">·</span> {holding.data.category === "stock" ? "Stock" : "ETF"}
-                                </p>
-                              </div>
-                            </div>
-                          </th>
-                          <td className="px-4 py-4 text-right tabular-nums text-neutral-300">
-                            {metrics.shares === null ? "—" : metrics.shares.toLocaleString(undefined, { maximumFractionDigits: 4 })}
-                          </td>
-                          <td className="px-4 py-4 text-right tabular-nums text-neutral-300">
-                            {quote ? formatCurrencyAmount(quote.price, quote.currency || "USD") : "—"}
-                          </td>
-                          <td className={`px-4 py-4 text-right tabular-nums ${dayChange === null ? "text-muted" : dayChange >= 0 ? "text-emerald-300" : "text-rose-300"}`}>
-                            {dayChange === null ? "—" : `${dayChange >= 0 ? "+" : ""}${dayChange.toFixed(2)}%`}
-                          </td>
-                          <td className="px-5 py-4 text-right font-medium tabular-nums text-neutral-100">
-                            {formatReportedValue(metrics.marketValueUsd)}
-                          </td>
-                          <td className="px-3 py-4">
-                            <div className="flex justify-end gap-1">
-                              <button type="button" onClick={() => openEditModal(holding)} aria-label={`Edit ${holding.data.ticker}`} className="rounded-md p-2 text-muted transition hover:bg-neutral-800 hover:text-neutral-100">
-                                <Edit2 aria-hidden="true" className="h-4 w-4" />
-                              </button>
-                              <button type="button" onClick={() => handleDelete(holding.id)} aria-label={`Remove ${holding.data.ticker}`} className="rounded-md p-2 text-muted transition hover:bg-neutral-800 hover:text-rose-300">
-                                <Trash2 aria-hidden="true" className="h-4 w-4" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </>
-          )}
-        </div>
-      </section>
-
       {otherHoldings.length > 0 ? (
-        <details className="group rounded-xl border border-border/70 bg-neutral-900/20 px-4">
-          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 py-4 text-sm text-muted marker:hidden">
-            <span>Other saved categories <span className="ml-1 tabular-nums">{otherHoldings.length}</span></span>
-            <ChevronDown aria-hidden="true" className="h-4 w-4 transition-transform group-open:rotate-180" />
-          </summary>
-          <div className="divide-y divide-border/70 border-t border-border/70">
+        <Card id="other-holdings" title="Other saved holdings">
+          <ul className="divide-y divide-white/10">
             {otherHoldings.map((holding) => {
               const savedValue = holding.data.usdAmount ?? holding.data.totalAmount ?? null;
               return (
-                <div key={holding.id} className="flex items-center justify-between gap-4 py-3">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-medium text-neutral-200">{holding.data.name}</p>
-                    <p className="mt-1 text-xs capitalize text-muted">{holding.data.category} · {holding.data.ticker}</p>
+                <li key={holding.id} className="flex items-center gap-1 py-2 text-sm">
+                  <div className="min-w-0 flex-1">
+                    <p className="line-clamp-2 break-words text-neutral-100">{holding.data.name}</p>
+                    <p className="text-neutral-400 first-letter:uppercase">
+                      {holding.data.category}, {holding.data.ticker}
+                    </p>
                   </div>
-                  <div className="flex shrink-0 items-center gap-3">
-                    <span className="text-sm tabular-nums text-neutral-300">
-                      {savedValue === null ? "—" : formatCurrencyAmount(savedValue, "USD", 2, hideAmounts)}
-                    </span>
-                    <button type="button" onClick={() => openEditModal(holding)} aria-label={`Edit ${holding.data.ticker}`} className="rounded-md p-2 text-muted transition hover:bg-neutral-800 hover:text-neutral-100">
-                      <Edit2 aria-hidden="true" className="h-4 w-4" />
-                    </button>
-                    <button type="button" onClick={() => handleDelete(holding.id)} aria-label={`Remove ${holding.data.ticker}`} className="rounded-md p-2 text-muted transition hover:bg-neutral-800 hover:text-rose-300">
-                      <Trash2 aria-hidden="true" className="h-4 w-4" />
-                    </button>
-                  </div>
-                </div>
+                  <span className="shrink-0 pl-2 tabular-nums text-neutral-100">
+                    {savedValue === null
+                      ? "No value"
+                      : formatCurrencyAmount(savedValue, "USD", 2, hideAmounts)}
+                  </span>
+                  {holdingMenu(holding)}
+                </li>
               );
             })}
-          </div>
-        </details>
+          </ul>
+        </Card>
       ) : null}
 
-      {/* Add / Edit Holding Modal */}
-      {modalOpen && (
-        <div className="ui-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-          <div className="ui-centered-panel w-full max-w-md rounded-lg border border-border bg-neutral-900 p-6 space-y-4 shadow-2xl">
-            <h3 className="text-lg font-semibold text-neutral-100">
-              {editingId ? `Edit ${ticker} Position` : "Add Stock or ETF Position"}
-            </h3>
-
-            <form onSubmit={handleSaveHolding} className="space-y-4">
-              <div>
-                <label className="text-xs font-medium text-muted">Ticker Symbol</label>
-                <input
-                  type="text"
+      <PageDialog
+        open={modalOpen}
+        onOpenChange={setModalOpen}
+        title={editingId ? `Edit ${ticker}` : "Add stock or ETF"}
+        description="Enter its value or your shares. With a live price, one fills in the other."
+      >
+        <form onSubmit={handleSaveHolding} className="flex min-h-0 flex-1 flex-col">
+          <PageDialogBody>
+            <div className="space-y-4 pt-1">
+              <div className="grid grid-cols-2 gap-3">
+                <TextField
+                  id="holding-ticker"
+                  label="Ticker"
                   required
-                  placeholder="Ticker symbol"
+                  autoCapitalize="characters"
+                  placeholder="e.g. VOO"
                   value={ticker}
-                  onChange={(e) => {
-                    const sym = e.target.value.toUpperCase();
-                    setTicker(sym);
-                  }}
-                  className="mt-1 w-full rounded-lg border border-border bg-neutral-800 px-3 py-2 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
+                  onChange={(e) => setTicker(e.target.value.toUpperCase())}
                 />
+                <SelectField
+                  id="holding-type"
+                  label="Type"
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value as HoldingCategory)}
+                >
+                  <option value="etf">ETF</option>
+                  <option value="stock">Stock</option>
+                  {editingId && !isEquityCategory(category) ? (
+                    <option value={category}>Keep as {category}</option>
+                  ) : null}
+                </SelectField>
               </div>
-
+              <TextField
+                id="holding-name"
+                label="Name, optional"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
               <div>
-                <label className="text-xs font-medium text-muted">Display Name</label>
-                <input
-                  type="text"
-                  placeholder="Display name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-border bg-neutral-800 px-3 py-2 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
-                />
-              </div>
-
-              {/* Primary position value. Shares are estimated only from a live quote. */}
-              <div className="rounded-xl border border-cyan-500/30 bg-cyan-500/5 p-4 space-y-1">
-                <label className="text-xs font-semibold uppercase tracking-wider text-cyan-400 flex items-center gap-1">
-                  <DollarSign className="h-3.5 w-3.5" />
-                  Position value (USD)
-                </label>
-                <input
+                <TextField
+                  id="holding-value"
+                  label="Position value"
+                  unit="USD"
                   type="number"
+                  inputMode="decimal"
                   step="any"
                   required
                   placeholder="0.00"
+                  className="tabular-nums"
                   value={usdAmount}
                   onChange={(e) => {
                     const amt = e.target.value;
@@ -727,69 +698,55 @@ export default function PortfolioTab({
                       setShares((parseFloat(amt) / price).toFixed(4));
                     }
                   }}
-                  className="w-full rounded-lg border border-cyan-500/40 bg-neutral-950 px-3 py-2 text-xl font-extrabold text-neutral-100 focus:outline-none focus:ring-2 focus:ring-cyan-400"
                 />
-                <p className="text-[11px] text-muted">
-                  Approx. value: {formatCurrencyAmount((parseFloat(usdAmount) || 0) * usdToPhpRate, "PHP")} at 1 USD = ₱{usdToPhpRate.toFixed(2)} PHP
-                </p>
+                {parseFloat(usdAmount) > 0 ? (
+                  <p className="mt-2 text-sm tabular-nums text-neutral-400">
+                    About {formatCurrencyAmount(parseFloat(usdAmount) * usdToPhpRate, "PHP")}, at 1
+                    USD = ₱{usdToPhpRate.toFixed(2)}
+                  </p>
+                ) : null}
               </div>
+              <TextField
+                id="holding-shares"
+                label="Shares"
+                type="number"
+                inputMode="decimal"
+                step="any"
+                placeholder="0.0000"
+                className="tabular-nums"
+                value={shares}
+                onChange={(e) => {
+                  const s = e.target.value;
+                  setShares(s);
+                  const price = livePrice(quotes[ticker]);
+                  if (parseFloat(s) > 0 && price !== null) {
+                    setUsdAmount((parseFloat(s) * price).toFixed(2));
+                  }
+                }}
+              />
+            </div>
+          </PageDialogBody>
+          <PageDialogFooter>
+            <button type="submit" disabled={saving} className={`${SUBMIT_BUTTON_CLASS} w-full`}>
+              {saving ? "Saving..." : editingId ? "Save position" : "Add position"}
+            </button>
+            <InlineError>{saveError}</InlineError>
+          </PageDialogFooter>
+        </form>
+      </PageDialog>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-medium text-muted">Exact Calculated Shares</label>
-                  <input
-                    type="number"
-                    step="any"
-                    placeholder="0.0000"
-                    value={shares}
-                    onChange={(e) => {
-                      const s = e.target.value;
-                      setShares(s);
-                      const price = livePrice(quotes[ticker]);
-                      if (parseFloat(s) > 0 && price !== null) {
-                        setUsdAmount((parseFloat(s) * price).toFixed(2));
-                      }
-                    }}
-                    className="mt-1 w-full rounded-lg border border-border bg-neutral-800 px-3 py-2 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent font-semibold"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-xs font-medium text-muted">Type</label>
-                  <select
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value as HoldingCategory)}
-                    className="mt-1 w-full rounded-lg border border-border bg-neutral-800 px-3 py-2 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-accent"
-                  >
-                    <option value="etf">ETF</option>
-                    <option value="stock">Stock</option>
-                    {editingId && !isEquityCategory(category) ? (
-                      <option value={category}>Keep saved {category} category</option>
-                    ) : null}
-                  </select>
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setModalOpen(false)}
-                  className="rounded-lg border border-border px-4 py-2 text-xs font-medium text-neutral-300 hover:bg-neutral-800"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-accent-foreground hover:opacity-90"
-                >
-                  {saving ? "Saving..." : editingId ? "Update Position" : "Add Position"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        open={deleting !== null}
+        tone="danger"
+        title={`Remove ${deleting?.data.ticker ?? ""}?`}
+        description="It leaves your portfolio and net worth. This can't be undone."
+        confirmLabel="Remove"
+        onConfirm={() => {
+          if (deleting) void handleDelete(deleting.id);
+          setDeleting(null);
+        }}
+        onCancel={() => setDeleting(null)}
+      />
     </div>
   );
 }

@@ -2,8 +2,9 @@
 
 import type { RefObject } from "react";
 
+import PageHeader from "@/components/ui/PageHeader";
 import type { LocalDate } from "@/lib/db/types";
-import { dayName, longDate } from "@/lib/today/dates";
+import { dayName, longDate, shortDate } from "@/lib/today/dates";
 import { SOLID_BUTTON_CLASS } from "@/lib/ui/heroStyles";
 import PastDaysButton from "./PastDaysButton";
 
@@ -34,38 +35,38 @@ export default function TodayHeader({
   const isPastDay = date !== today;
   const openDay = dayName(today, actualDate);
   return (
-    <header className={isLoading ? "invisible" : undefined}>
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <h1
-          ref={titleRef}
-          tabIndex={-1}
-          className="text-[28px] font-semibold leading-tight tracking-tight text-white outline-none"
+    <PageHeader
+      title={longDate(date)}
+      shortTitle={shortDate(date)}
+      titleRef={titleRef}
+      className={isLoading ? "invisible" : undefined}
+      note={
+        !isPastDay && isCarriedOver ? (
+          <p className="mt-2 text-sm text-amber-200">
+            You&apos;re still on {openDay}. End that day to start today.
+          </p>
+        ) : null
+      }
+    >
+      <PastDaysButton date={date} today={today} onPick={onPickDate} />
+      {isPastDay ? (
+        <button
+          type="button"
+          onClick={() => onPickDate(today)}
+          className={`${SOLID_BUTTON_CLASS} whitespace-nowrap`}
         >
-          {longDate(date)}
-        </h1>
-        <div className="flex flex-wrap items-center gap-2">
-          <PastDaysButton date={date} today={today} onPick={onPickDate} />
-          {isPastDay ? (
-            <button
-              type="button"
-              onClick={() => onPickDate(today)}
-              className={SOLID_BUTTON_CLASS}
-            >
-              Back to {isCarriedOver ? openDay : "today"}
-            </button>
-          ) : null}
-          {onEndDay ? (
-            <button type="button" onClick={onEndDay} className={SOLID_BUTTON_CLASS}>
-              End day
-            </button>
-          ) : null}
-        </div>
-      </div>
-      {!isPastDay && isCarriedOver ? (
-        <p className="mt-2 text-sm text-amber-200">
-          You&apos;re still on {openDay}. End that day to start today.
-        </p>
+          Back to {isCarriedOver ? openDay : "today"}
+        </button>
       ) : null}
-    </header>
+      {onEndDay ? (
+        <button
+          type="button"
+          onClick={onEndDay}
+          className={`${SOLID_BUTTON_CLASS} whitespace-nowrap`}
+        >
+          End day
+        </button>
+      ) : null}
+    </PageHeader>
   );
 }

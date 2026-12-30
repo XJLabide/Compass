@@ -17,7 +17,7 @@ export default function NoriMarkdown({ children }: { children: string }) {
         remarkPlugins={[remarkGfm]}
         components={{
           p: ({ children }) => (
-            <p className="text-sm leading-relaxed text-neutral-100">
+            <p className="text-base leading-relaxed text-neutral-100 md:text-sm">
               {children}
             </p>
           ),
@@ -30,22 +30,22 @@ export default function NoriMarkdown({ children }: { children: string }) {
             <em className="italic text-neutral-200">{children}</em>
           ),
           ul: ({ children }) => (
-            <ul className="my-1.5 list-disc space-y-1 pl-5 text-sm text-neutral-100">
+            <ul className="my-1.5 list-disc space-y-1 pl-5 text-base text-neutral-100 md:text-sm">
               {children}
             </ul>
           ),
           ol: ({ children }) => (
-            <ol className="my-1.5 list-decimal space-y-1 pl-5 text-sm text-neutral-100">
+            <ol className="my-1.5 list-decimal space-y-1 pl-5 text-base text-neutral-100 md:text-sm">
               {children}
             </ol>
           ),
           li: ({ children }) => (
-            <li className="text-sm leading-relaxed">{children}</li>
+            <li className="leading-relaxed">{children}</li>
           ),
           h1: ({ children }) => (
-            <h1 className="mt-2 text-base font-semibold text-neutral-100">
+            <h2 className="mt-2 text-base font-semibold text-neutral-100">
               {children}
-            </h1>
+            </h2>
           ),
           h2: ({ children }) => (
             <h2 className="mt-2 text-sm font-semibold text-neutral-100">
@@ -61,19 +61,19 @@ export default function NoriMarkdown({ children }: { children: string }) {
             const inline = !className;
             if (inline) {
               return (
-                <code className="rounded bg-neutral-800 px-1 py-0.5 font-mono text-[12px] text-cyan-200">
+                <code className="rounded bg-neutral-800 px-1 py-0.5 font-mono text-xs text-cyan-200">
                   {children}
                 </code>
               );
             }
             return (
-              <code className="block whitespace-pre-wrap font-mono text-[11px] text-cyan-200">
+              <code className="block whitespace-pre-wrap font-mono text-xs text-cyan-200">
                 {children}
               </code>
             );
           },
           pre: ({ children }) => (
-            <pre className="my-2 overflow-x-auto rounded-md bg-neutral-950/70 p-2.5 text-[11px] leading-relaxed">
+            <pre className="my-2 overflow-x-auto rounded-md bg-neutral-950/70 p-2.5 text-xs leading-relaxed">
               {children}
             </pre>
           ),
@@ -95,7 +95,7 @@ export default function NoriMarkdown({ children }: { children: string }) {
           hr: () => <hr className="my-2 border-border" />,
           table: ({ children }) => (
             <div className="my-2 overflow-x-auto">
-              <table className="min-w-full text-[12px] text-neutral-200">
+              <table className="min-w-full text-xs text-neutral-200">
                 {children}
               </table>
             </div>

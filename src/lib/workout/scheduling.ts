@@ -161,53 +161,6 @@ export function getRotationView(
 }
 
 /**
- * Format milliseconds-since-last into a human label.
- *   0 → "today"
- *   1 day → "yesterday"
- *   N days → "{N} days"
- */
-export function formatMsSince(ms: number): string {
-  const days = Math.floor(ms / 86_400_000);
-  if (days === 0) return "today";
-  if (days === 1) return "yesterday";
-  return `${days} days`;
-}
-
-/**
- * Build the rotation caption shown under the session name on the workout index.
- *
- * Format: "Lower A: yesterday · Upper A: 3 days · never: Upper B, Lower B"
- * At most 4 slots shown. If all never-done: "Pick anything — nothing logged yet".
- */
-export function buildRotationCaption(slots: RotationSlot[]): string {
-  const MAX = 4;
-  const shown = slots.slice(0, MAX);
-
-  const completedParts: string[] = [];
-  const neverNames: string[] = [];
-
-  for (const slot of shown) {
-    if (slot.msSinceLast === null) {
-      neverNames.push(slot.session.name);
-    } else {
-      completedParts.push(
-        `${slot.session.name}: ${formatMsSince(slot.msSinceLast)}`,
-      );
-    }
-  }
-
-  if (completedParts.length === 0) {
-    return "Pick anything — nothing logged yet";
-  }
-
-  const parts = [...completedParts];
-  if (neverNames.length > 0) {
-    parts.push(`never: ${neverNames.join(", ")}`);
-  }
-  return parts.join(" · ");
-}
-
-/**
  * Compute the user's `YYYY-MM-DD` localDate for a JS Date.
  *
  * Uses `Intl.DateTimeFormat` with `en-CA` (which produces `YYYY-MM-DD`) for a
@@ -225,33 +178,5 @@ export function computeLocalDate(date: Date, timezone: string): string {
     return fmt.format(date);
   } catch {
     return date.toISOString().slice(0, 10);
-  }
-}
-
-/**
- * Day-of-week 0..6 (Sunday = 0) for a given Date in a specific timezone.
- *
- * The Date object itself has no timezone, so we format it through Intl to read
- * the weekday in the user's tz, then map to a 0..6 index.
- */
-export function getLocalDayOfWeek(date: Date, timezone: string): number {
-  try {
-    const fmt = new Intl.DateTimeFormat("en-US", {
-      timeZone: timezone,
-      weekday: "short",
-    });
-    const wd = fmt.format(date);
-    const map: Record<string, number> = {
-      Sun: 0,
-      Mon: 1,
-      Tue: 2,
-      Wed: 3,
-      Thu: 4,
-      Fri: 5,
-      Sat: 6,
-    };
-    return map[wd] ?? date.getDay();
-  } catch {
-    return date.getDay();
   }
 }

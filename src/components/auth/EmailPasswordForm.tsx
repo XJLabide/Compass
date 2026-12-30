@@ -1,7 +1,10 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import clsx from "clsx";
+
+import { InlineError } from "@/components/ui/Card";
+import { TextField } from "@/components/ui/Field";
+import { SUBMIT_BUTTON_CLASS } from "@/lib/ui/heroStyles";
 
 type Props = {
   onSubmit: (email: string, password: string) => Promise<void>;
@@ -48,81 +51,48 @@ export default function EmailPasswordForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} noValidate className="space-y-3">
+    <form onSubmit={handleSubmit} noValidate className="space-y-4">
       <div>
-        <label
-          htmlFor="email"
-          className="block text-xs font-medium text-muted"
-        >
-          Email
-        </label>
-        <input
+        <TextField
           id="email"
           name="email"
+          label="Email"
           type="email"
           autoComplete="email"
           inputMode="email"
+          autoCapitalize="none"
           required
           value={email}
-          onChange={(e) => {
-            setEmail(e.target.value);
-            if (emailError) setEmailError(null);
+          onChange={(event) => {
+            setEmail(event.target.value);
+            setEmailError(null);
           }}
-          aria-invalid={emailError ? "true" : undefined}
+          aria-invalid={emailError ? true : undefined}
           aria-describedby={emailError ? "email-error" : undefined}
-          className={clsx(
-            "mt-1 block h-12 w-full rounded-lg border bg-white/5 px-3",
-            "text-base text-neutral-100 placeholder:text-muted",
-            "transition-colors focus:outline-none focus:border-accent focus:bg-white/[0.07] focus:ring-2 focus:ring-accent/40",
-            emailError ? "border-red-500" : "border-white/10",
-          )}
           placeholder="you@example.com"
         />
-        {emailError ? (
-          <p id="email-error" className="mt-1 text-xs text-red-400">
-            {emailError}
-          </p>
-        ) : null}
+        <div id="email-error">
+          <InlineError>{emailError}</InlineError>
+        </div>
       </div>
-
-      <div>
-        <label
-          htmlFor="password"
-          className="block text-xs font-medium text-muted"
-        >
-          Password
-        </label>
-        <input
-          id="password"
-          name="password"
-          type="password"
-          autoComplete="current-password"
-          required
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          className={clsx(
-            "mt-1 block h-12 w-full rounded-lg border border-white/10 bg-white/5 px-3",
-            "text-base text-neutral-100 placeholder:text-muted",
-            "transition-colors focus:outline-none focus:border-accent focus:bg-white/[0.07] focus:ring-2 focus:ring-accent/40",
-          )}
-          placeholder="••••••••"
-        />
-      </div>
-
+      <TextField
+        id="password"
+        name="password"
+        label="Password"
+        type="password"
+        autoComplete="current-password"
+        required
+        value={password}
+        onChange={(event) => setPassword(event.target.value)}
+        placeholder="••••••••"
+      />
       <button
         type="submit"
         disabled={busy || disabled}
         aria-busy={busy}
-        className={clsx(
-          "h-12 w-full rounded-lg bg-accent px-4 text-sm font-semibold text-bg",
-          "transition duration-150 ease-out",
-          "hover:brightness-110 hover:shadow-[0_0_28px_-8px_rgba(34,211,238,0.55)]",
-          "active:scale-[0.99]",
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
-          "disabled:opacity-60 disabled:cursor-not-allowed disabled:shadow-none",
-        )}
+        className={`${SUBMIT_BUTTON_CLASS} w-full`}
       >
-        {busy ? "Signing in…" : "Sign in"}
+        {busy ? "Signing in..." : "Sign in"}
       </button>
     </form>
   );
@@ -135,7 +105,7 @@ function mapAuthError(err: unknown): string {
       : "";
   switch (code) {
     case "auth/operation-not-allowed":
-      return "Email/password sign-in is not enabled for this Firebase project.";
+      return "Signing in with an email is not set up yet.";
     case "auth/invalid-email":
       return "That email address is not valid.";
     case "auth/user-disabled":
@@ -147,8 +117,9 @@ function mapAuthError(err: unknown): string {
     case "auth/too-many-requests":
       return "Too many attempts. Wait a moment and try again.";
     case "auth/network-request-failed":
-      return "Network error. Check your connection and try again.";
+      return "Couldn't reach Compass. Check your connection and try again.";
     default:
-      return code ? `Sign-in failed (${code}).` : "Sign-in failed. Please try again.";
+      console.error("Signing in failed", err);
+      return "Couldn't sign you in. Try again.";
   }
 }

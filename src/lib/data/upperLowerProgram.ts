@@ -39,8 +39,6 @@ function plan(rows: PlannedRow[]): PlannedExercise[] {
   });
 }
 
-export const UPPER_LOWER_PROGRAM_NAME = "Upper/Lower";
-
 export const UPPER_LOWER_SESSIONS: ProgramSession[] = [
   {
     id: "upper-a",

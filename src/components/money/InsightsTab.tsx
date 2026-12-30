@@ -4,7 +4,6 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { onSnapshot } from "firebase/firestore";
 import { format, getDaysInMonth } from "date-fns";
-import { CalendarDays, ChevronRight, CircleAlert, CircleCheck, Database, List, PieChart as PieChartIcon, TrendingDown, TrendingUp } from "lucide-react";
 import { CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 import { accountsPath, budgetsPath, expensesPath, portfolioPath, recurringFeesPath } from "@/lib/db/paths";
@@ -13,7 +12,15 @@ import { displayCategory } from "@/lib/money/categories";
 import { formatCurrencyAmount } from "@/lib/money/currency";
 import { isLegacySeededAccount, isLegacySeededPortfolioHolding } from "@/lib/money/legacyFinanceSeeds";
 import { isTransfer, transferRoute } from "@/lib/money/transfers";
+import AmountBlock, { BlockNote } from "@/components/money/AmountBlock";
 import MonthPicker from "@/components/money/MonthPicker";
+import Block, { BLOCK_STATEMENT_CLASS } from "@/components/ui/Block";
+import Card, { CARD_LINK_CLASS, CardSkeleton } from "@/components/ui/Card";
+import ChoiceGroup from "@/components/ui/ChoiceGroup";
+import { FIELD_CLASS, FIELD_LABEL_CLASS, SelectField, TextField } from "@/components/ui/Field";
+import MeterRow from "@/components/ui/MeterRow";
+import PageTabs from "@/components/ui/PageTabs";
+import { countLabel } from "@/lib/fitness/format";
 
 type Row<T> = { id: string; data: T };
 type View = "monthly" | "annual" | "projection";
@@ -86,24 +93,66 @@ function useFinanceRows<T>(uid: string, path: (uid: string) => any) {
   return rows;
 }
 
-function Panel({ title, description, children, className = "" }: { title: string; description?: string; children: ReactNode; className?: string }) {
-  return <section className={`rounded-xl border border-border bg-neutral-900/40 p-4 sm:p-5 ${className}`}>
-    <div className="mb-4"><h2 className="text-base font-semibold text-neutral-100">{title}</h2>{description ? <p className="mt-1 text-sm text-muted">{description}</p> : null}</div>
-    {children}
-  </section>;
+const VIEWS: readonly { id: View; label: string }[] = [
+  { id: "monthly", label: "Month" },
+  { id: "annual", label: "Year" },
+  { id: "projection", label: "Outlook" },
+];
+const BREAKDOWN_VIEWS = [
+  { id: "bars", label: "Bars" },
+  { id: "pie", label: "Pie" },
+] as const;
+
+/** "Dec 26" */
+const day = (date: string) => format(new Date(`${date}T12:00:00`), "MMM d");
+
+const ROW_CLASS =
+  "-mx-2 flex min-h-11 items-center justify-between gap-3 rounded-lg px-2 py-2 text-sm transition-colors hover:bg-[#242427] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent";
+
+/** A list row that opens the transactions behind its number. */
+function RowLink({
+  href,
+  label,
+  detail,
+  value,
+  note,
+  color,
+}: {
+  href: string;
+  label: string;
+  detail?: string;
+  value: string;
+  note?: string;
+  /** Matches the row to its slice of the pie. */
+  color?: string;
+}) {
+  return (
+    <li>
+      <Link href={href} className={ROW_CLASS}>
+        <span className="flex min-w-0 items-center gap-2">
+          {color ? (
+            <span
+              aria-hidden="true"
+              className="h-2.5 w-2.5 shrink-0 rounded-full"
+              style={{ backgroundColor: color }}
+            />
+          ) : null}
+          <span className="min-w-0 break-words text-neutral-100">
+            {label}
+            {detail ? <span className="block text-neutral-400">{detail}</span> : null}
+          </span>
+        </span>
+        <span className="shrink-0 text-right tabular-nums text-neutral-100">
+          {value}
+          {note ? <span className="block text-neutral-400">{note}</span> : null}
+        </span>
+      </Link>
+    </li>
+  );
 }
 
-function Metric({ title, value, comparison, positive }: { title: string; value: string; comparison?: string; positive?: boolean }) {
-  return <div className="rounded-xl border border-border bg-neutral-900/40 p-4">
-    <p className="text-sm text-muted">{title}</p><p className="mt-2 text-2xl font-semibold tracking-tight text-neutral-100">{value}</p>
-    {comparison ? <p className={`mt-2 text-xs ${positive === undefined ? "text-muted" : positive ? "text-emerald-300" : "text-rose-300"}`}>{comparison}</p> : null}
-  </div>;
-}
-
-function Coverage({ icon: Icon, children, attention = false }: { icon: typeof Database; children: ReactNode; attention?: boolean }) {
-  return <p className={"flex items-start gap-2 rounded-lg border px-3 py-2 text-xs " + (attention ? "border-amber-500/30 bg-amber-500/5 text-amber-200" : "border-border bg-neutral-900/30 text-muted")}>
-    <Icon aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />{children}
-  </p>;
+function Note({ children }: { children: ReactNode }) {
+  return <p className="text-sm text-neutral-400">{children}</p>;
 }
 
 type IncomeExpensePoint = { label: string; income: number | null; expense: number | null };
@@ -111,10 +160,10 @@ type IncomeExpensePoint = { label: string; income: number | null; expense: numbe
 function IncomeExpenseChart({ data, currency, hideAmounts }: { data: IncomeExpensePoint[]; currency: string; hideAmounts: boolean }) {
   const money = (value: number) => formatCurrencyAmount(value, currency, 2, hideAmounts);
   if (!data.some((point) => point.income !== null || point.expense !== null)) {
-    return <p className="text-sm text-muted">No transactions recorded in this period.</p>;
+    return <Note>No entries in this period.</Note>;
   }
   return <div>
-    <div className="mb-3 flex items-center gap-4 text-xs text-neutral-300">
+    <div className="mb-3 mt-1 flex items-center gap-4 text-sm text-neutral-400">
       <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-emerald-400" />Income</span>
       <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-rose-400" />Expenses</span>
     </div>
@@ -122,8 +171,8 @@ function IncomeExpenseChart({ data, currency, hideAmounts }: { data: IncomeExpen
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={data} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
           <CartesianGrid vertical={false} stroke="#2b2b30" />
-          <XAxis dataKey="label" stroke="#9ca3af" tick={{ fontSize: 11 }} />
-          <YAxis stroke="#9ca3af" tick={{ fontSize: 11 }} width={65}
+          <XAxis dataKey="label" stroke="#9ca3af" tick={{ fontSize: 12 }} />
+          <YAxis stroke="#9ca3af" tick={{ fontSize: 12 }} width={52}
             tickFormatter={(value) => hideAmounts ? "•••" : new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(value)} />
           <Tooltip formatter={(value: number, name: string) => [money(value), name === "income" ? "Income" : "Expenses"]}
             contentStyle={TOOLTIP_CONTENT_STYLE} labelStyle={TOOLTIP_LABEL_STYLE} itemStyle={TOOLTIP_ITEM_STYLE} />
@@ -390,188 +439,629 @@ export default function InsightsTab({ uid, today, currency, hideAmounts }: { uid
     }
   };
 
-  return <div className="space-y-5">
-    <div className="flex flex-wrap gap-2 border-b border-border pb-3" role="tablist" aria-label="Insights period">
-      {(["monthly", "annual", "projection"] as View[]).map((item) => <button key={item} type="button" role="tab" aria-selected={view === item} onClick={() => setView(item)} className={`rounded-lg px-4 py-2 text-sm font-semibold capitalize transition ${view === item ? "bg-accent/15 text-accent" : "text-muted hover:text-neutral-100"}`}>{item}</button>)}
-    </div>
-    {rateError ? <p role="status" className="text-xs text-amber-300">Exchange rates are unavailable. Some amounts in other currencies may be omitted.</p> : null}
+  const monthName = format(new Date(`${monthStart}T12:00:00`), "MMMM yyyy");
+  const monthEntryCount = (expenses ?? []).filter(
+    ({ data }) => data.localDate >= monthStart && data.localDate <= monthEnd,
+  ).length;
+  const share = (amount: number, total: number | undefined) =>
+    total ? `${Math.round((amount / total) * 100)}%` : "";
+  const change = (delta: number, previous: number) => ({
+    value: `${delta > 0 ? "+" : delta < 0 ? "−" : ""}${money(Math.abs(delta))}`,
+    note:
+      previous > 0
+        ? `${delta > 0 ? "+" : delta < 0 ? "−" : ""}${Math.abs(Math.round((delta / previous) * 100))}%`
+        : "New",
+  });
+  const ratesMissing = (
+    <Note>
+      Some entries are left out because their exchange rates are missing. Totals use today&apos;s
+      rates.
+    </Note>
+  );
+  const inflowText = (
+    earned: { total: number } | null,
+    spent: { total: number } | null,
+  ) => `${money(earned?.total ?? 0)} in, ${money(spent?.total ?? 0)} out`;
 
-    {view === "monthly" ? <div className="space-y-5">
-      <Coverage icon={monthComparisonAvailable ? CircleCheck : Database} attention={!monthComparisonAvailable}>
-        {expenses ? String(expenses.filter(({ data }) => data.localDate >= monthStart && data.localDate <= monthEnd).length) + " entries this month" : "Loading transactions"} · {firstRecord ? "First record: " + format(new Date(firstRecord + "T12:00:00"), "MMM d, yyyy") : "No recorded history yet"} · {monthComparisonAvailable ? "Prior month records available" : "No prior month entries to compare"}
-      </Coverage>
-      <div className="flex flex-wrap items-center gap-3">
-        <div role="group" aria-label="Select Insights month" className="inline-flex min-h-11 min-w-0 items-center gap-2 rounded-lg border border-border bg-neutral-900/40 px-3 py-2 text-sm text-neutral-100 focus-within:ring-2 focus-within:ring-accent">
-          <CalendarDays aria-hidden="true" className="h-4 w-4 shrink-0 text-muted" />
-          <MonthPicker id="insights-month" value={month} maxMonth={today.slice(0, 7)} ariaLabel="Select Insights month" onChange={handleMonthChange} />
-        </div>
-        <span className="text-sm text-muted">vs. {format(new Date(`${compareStart}T12:00:00`), "MMM d")} – {format(new Date(`${compareEnd}T12:00:00`), "MMM d, yyyy")} ({elapsedDays} days)</span>
+  if (!expenses) {
+    return (
+      <div role="status">
+        <span className="sr-only">Loading insights</span>
+        <CardSkeleton />
       </div>
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Metric title="Income" value={income ? money(income.total) : "Loading…"} comparison={income && expenses ? "Recorded income" : undefined} />
-        <Metric title="Expenses" value={expense ? money(expense.total) : "Loading…"} comparison={spendPercent === null ? "No comparable spending last month" : `${spendDelta > 0 ? "+" : "−"}${money(Math.abs(spendDelta))} (${spendPercent > 0 ? "+" : ""}${spendPercent}%) vs. same period last month`} positive={spendDelta <= 0} />
-        <Metric title="Net cash flow" value={income && expense ? money(income.total - expense.total) : "Loading…"} comparison="Income minus recorded expenses" positive={income && expense ? income.total >= expense.total : undefined} />
-        <Metric title="Budget remaining" value={convertedBudget === null || !expense ? "No budget set" : money(convertedBudget - expense.total)} comparison={activeBudget ? "For the active budget period" : "Set a budget for this month"} positive={convertedBudget !== null && expense ? convertedBudget >= expense.total : undefined} />
-      </div>
-      <Panel title="Income vs expenses" description="Cumulative totals through each day of this month">
-        <IncomeExpenseChart data={monthlyTrend} currency={currency} hideAmounts={hideAmounts} />
-      </Panel>
-      <div className="grid gap-4 xl:grid-cols-[1.05fr_0.95fr]">
-        <Panel title="Spending Breakdown" description={money(expense?.total ?? 0) + " total · " + format(new Date(monthStart + "T12:00:00"), "MMM d") + " – " + format(new Date(monthEnd + "T12:00:00"), "MMM d")}>
-          <div role="group" aria-label="Spending Breakdown view" className="mb-4 inline-flex rounded-lg border border-border p-1">
-            <button type="button" aria-pressed={breakdownView === "bars"} onClick={() => setBreakdownView("bars")}
-              className={"inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition " + (breakdownView === "bars" ? "bg-neutral-700 text-neutral-100" : "text-muted hover:text-neutral-100")}>
-              <List aria-hidden="true" className="h-3.5 w-3.5" />Bars
-            </button>
-            <button type="button" aria-pressed={breakdownView === "pie"} onClick={() => setBreakdownView("pie")}
-              className={"inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition " + (breakdownView === "pie" ? "bg-neutral-700 text-neutral-100" : "text-muted hover:text-neutral-100")}>
-              <PieChartIcon aria-hidden="true" className="h-3.5 w-3.5" />Pie
-            </button>
+    );
+  }
+
+  const feesCard =
+    upcomingFees.length > 0 ? (
+      <Card id="insights-fees" title="Upcoming fees">
+        <Note>{money(monthlyFeeTotal)} a month in recurring fees</Note>
+        <ul className="mt-2 divide-y divide-white/10">
+          {upcomingFees.slice(0, 5).map(({ id, data }) => (
+            <li key={id} className="flex justify-between gap-3 py-2.5 text-sm">
+              <span className="min-w-0 break-words text-neutral-100">
+                {data.name}
+                <span className="block text-neutral-400">
+                  {[
+                    data.kind === "pay_later" ? "Once" : `${data.cadence ?? "monthly"}`,
+                    data.nextDueDate ? `due ${day(data.nextDueDate)}` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(", ")}
+                </span>
+              </span>
+              <span className="shrink-0 tabular-nums text-neutral-100">
+                {formatCurrencyAmount(
+                  data.amountMinor / 100,
+                  data.currency || currency,
+                  2,
+                  hideAmounts,
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </Card>
+    ) : null;
+
+  return (
+    <div className="space-y-3">
+      <PageTabs label="Insights period" tabs={VIEWS} active={view} onChange={setView} />
+      {rateError ? (
+        <p role="status" className="text-sm text-amber-200">
+          Exchange rates couldn&apos;t load, so amounts in other currencies may be left out.
+        </p>
+      ) : null}
+
+      {view === "monthly" ? (
+        <>
+          <div role="group" aria-label="Select Insights month" className="max-w-xs">
+            <p aria-hidden="true" className={FIELD_LABEL_CLASS}>
+              Month
+            </p>
+            <div
+              className={`${FIELD_CLASS} mt-2 !flex h-11 items-center focus-within:ring-2 focus-within:ring-accent/40`}
+            >
+              <MonthPicker
+                id="insights-month"
+                value={month}
+                maxMonth={today.slice(0, 7)}
+                ariaLabel="Select Insights month"
+                onChange={handleMonthChange}
+              />
+            </div>
           </div>
-          {categoryTotals.length === 0 ? <p className="text-sm text-muted">No expenses recorded for this month.</p>
-            : breakdownView === "bars" ? <div className="space-y-3">
-                {categoryTotals.map(([category, amount]) => <Link key={category} href={linkToTransactions(monthStart, monthEnd, displayCategory(category))}
-                  className="grid grid-cols-[minmax(90px,0.8fr)_minmax(70px,1fr)_auto] items-center gap-3 rounded-md text-sm hover:text-accent">
-                  <span className="truncate text-neutral-200">{displayCategory(category)}</span>
-                  <span className="h-2 overflow-hidden rounded-full bg-neutral-800"><span className="block h-full rounded-full bg-accent" style={{ width: String(Math.max(2, amount / Math.max(expense?.total ?? 1, 1) * 100)) + "%" }} /></span>
-                  <span className="text-right tabular-nums text-neutral-100">{money(amount)} <span className="text-xs text-muted">{expense?.total ? Math.round(amount / expense.total * 100) + "%" : ""}</span></span>
-                </Link>)}
+
+          {monthEntryCount === 0 ? (
+            <Block labelledBy="insights-heading" tone="green">
+              <h2 id="insights-heading" className={BLOCK_STATEMENT_CLASS}>
+                {firstRecord ? `Nothing logged in ${monthName}` : "See where your money goes"}
+              </h2>
+              <BlockNote>
+                {firstRecord
+                  ? `Your first entry is from ${format(new Date(`${firstRecord}T12:00:00`), "MMMM d, yyyy")}.`
+                  : "Log income and expenses in Spending. Their patterns show here."}
+              </BlockNote>
+            </Block>
+          ) : (
+            <>
+              <div className="grid gap-3 lg:grid-cols-2">
+                <AmountBlock
+                  id="insights"
+                  title={`Net, ${monthName}`}
+                  amount={money((income?.total ?? 0) - (expense?.total ?? 0))}
+                  isNegative={(income?.total ?? 0) < (expense?.total ?? 0)}
+                >
+                  <BlockNote>{inflowText(income, expense)}</BlockNote>
+                  <BlockNote>
+                    {countLabel(monthEntryCount, "entry", "entries")}
+                    {firstRecord ? `. Your first is from ${day(firstRecord)}, ${firstRecord.slice(0, 4)}.` : null}
+                  </BlockNote>
+                </AmountBlock>
+                <Card id="insights-compare" title="How it compares">
+                  <dl className="divide-y divide-white/10 text-sm">
+                    <div className="flex justify-between gap-3 py-3">
+                      <dt className="text-neutral-100">
+                        Spending
+                        <span className="block text-neutral-400">
+                          Against {day(compareStart)} to {day(compareEnd)}
+                        </span>
+                      </dt>
+                      <dd className="text-right tabular-nums text-neutral-100">
+                        {spendPercent === null ? (
+                          <span className="text-neutral-400">Nothing to compare yet</span>
+                        ) : (
+                          <>
+                            {money(Math.abs(spendDelta))} {spendDelta > 0 ? "more" : "less"}
+                            <span className="block text-neutral-400">
+                              {spendPercent > 0 ? "+" : ""}
+                              {spendPercent}%
+                            </span>
+                          </>
+                        )}
+                      </dd>
+                    </div>
+                    {convertedBudget !== null && expense ? (
+                      <div className="flex justify-between gap-3 py-3">
+                        <dt className="text-neutral-100">Budget</dt>
+                        <dd
+                          className={`text-right tabular-nums ${convertedBudget >= expense.total ? "text-neutral-100" : "text-rose-300"}`}
+                        >
+                          {money(Math.abs(convertedBudget - expense.total))}{" "}
+                          {convertedBudget >= expense.total ? "left" : "over"}
+                        </dd>
+                      </div>
+                    ) : null}
+                  </dl>
+                </Card>
               </div>
-            : <div>
-                <div className="h-56 w-full" role="img" aria-label="Spending share by category">
+
+              <Card id="insights-trend" title="Income and expenses">
+                <Note>Added up through each day of the month</Note>
+                <IncomeExpenseChart data={monthlyTrend} currency={currency} hideAmounts={hideAmounts} />
+              </Card>
+
+              <div className="grid items-start gap-3 lg:grid-cols-2">
+                <Card id="insights-categories" title="Spending by category">
+                  {categoryTotals.length === 0 ? (
+                    <Note>No expenses this month.</Note>
+                  ) : (
+                    <>
+                      <ChoiceGroup
+                        label="Show as"
+                        options={BREAKDOWN_VIEWS}
+                        value={breakdownView}
+                        onChange={setBreakdownView}
+                      />
+                      {breakdownView === "bars" ? (
+                        <ul className="mt-3">
+                          {categoryTotals.map(([category, amount]) => (
+                            <li key={category}>
+                              <Link
+                                href={linkToTransactions(
+                                  monthStart,
+                                  monthEnd,
+                                  displayCategory(category),
+                                )}
+                                className="-mx-2 block rounded-lg px-2 py-2.5 transition-colors hover:bg-[#242427] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+                              >
+                                <MeterRow
+                                  label={displayCategory(category)}
+                                  value={`${money(amount)}, ${share(amount, expense?.total)}`}
+                                  share={amount / Math.max(expense?.total ?? 1, 1)}
+                                />
+                              </Link>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <>
+                          <div
+                            className="mt-3 h-56 w-full"
+                            role="img"
+                            aria-label="Spending share by category, listed below"
+                          >
+                            <ResponsiveContainer width="100%" height="100%">
+                              <PieChart>
+                                <Pie
+                                  data={categoryTotals.map(([category, amount]) => ({
+                                    name: displayCategory(category),
+                                    value: amount,
+                                  }))}
+                                  dataKey="value"
+                                  nameKey="name"
+                                  cx="50%"
+                                  cy="50%"
+                                  outerRadius={100}
+                                  stroke="#18181a"
+                                  strokeWidth={2}
+                                  isAnimationActive={false}
+                                >
+                                  {categoryTotals.map(([category]) => (
+                                    <Cell key={category} fill={breakdownColor(category)} />
+                                  ))}
+                                </Pie>
+                                <Tooltip
+                                  formatter={(value: number, name: string) => [money(value), name]}
+                                  contentStyle={TOOLTIP_CONTENT_STYLE}
+                                  labelStyle={TOOLTIP_LABEL_STYLE}
+                                  itemStyle={TOOLTIP_ITEM_STYLE}
+                                />
+                              </PieChart>
+                            </ResponsiveContainer>
+                          </div>
+                          <ul className="mt-3 divide-y divide-white/10">
+                            {categoryTotals.map(([category, amount]) => (
+                              <RowLink
+                                key={category}
+                                href={linkToTransactions(
+                                  monthStart,
+                                  monthEnd,
+                                  displayCategory(category),
+                                )}
+                                label={displayCategory(category)}
+                                value={money(amount)}
+                                note={share(amount, expense?.total)}
+                                color={breakdownColor(category)}
+                              />
+                            ))}
+                          </ul>
+                        </>
+                      )}
+                    </>
+                  )}
+                </Card>
+
+                <div className="space-y-3">
+                  <Card id="insights-weeks" title="Spending by week">
+                    <ul className="space-y-1">
+                      {weeklyTotals.map((week, index) => {
+                        const start = `${month}-${String(index * 7 + 1).padStart(2, "0")}`;
+                        const end = `${month}-${String(Math.min(index * 7 + 7, elapsedDays)).padStart(2, "0")}`;
+                        return (
+                          <li key={week.label}>
+                            <Link
+                              href={linkToTransactions(start, end)}
+                              className="-mx-2 block rounded-lg px-2 py-2.5 transition-colors hover:bg-[#242427] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+                            >
+                              <MeterRow
+                                label={start === end ? day(start) : `${day(start)} to ${day(end)}`}
+                                value={money(week.amount)}
+                                share={week.amount / maximumWeek}
+                              />
+                            </Link>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </Card>
+                  {monthComparisonAvailable && keyChanges.length > 0 ? (
+                    <Card id="insights-changes" title="Biggest changes">
+                      <Note>Against the same dates last month</Note>
+                      <ul className="mt-2 divide-y divide-white/10">
+                        {keyChanges.map(({ category, delta, previous }) => (
+                          <RowLink
+                            key={category}
+                            href={linkToTransactions(monthStart, monthEnd, displayCategory(category))}
+                            label={displayCategory(category)}
+                            {...change(delta, previous)}
+                          />
+                        ))}
+                      </ul>
+                    </Card>
+                  ) : null}
+                </div>
+              </div>
+            </>
+          )}
+
+          <div className="grid items-start gap-3 lg:grid-cols-2">
+            {recentTransactions.length > 0 ? (
+              <Card
+                id="insights-recent"
+                title="Latest entries"
+                action={
+                  <Link href={linkToTransactionsForMonth(month)} className={CARD_LINK_CLASS}>
+                    View all
+                  </Link>
+                }
+              >
+                <ul className="divide-y divide-white/10">
+                  {recentTransactions.map(({ id, data }) => (
+                    <RowLink
+                      key={id}
+                      href={linkToTransactions(data.localDate, data.localDate)}
+                      label={data.note || displayCategory(data.category)}
+                      detail={`${day(data.localDate)}, ${isTransfer(data) ? transferRoute(data) : data.kind}`}
+                      value={`${data.kind === "income" ? "+" : ""}${formatCurrencyAmount(
+                        data.amountMinor / 100,
+                        data.currency || currency,
+                        2,
+                        hideAmounts,
+                      )}`}
+                    />
+                  ))}
+                </ul>
+              </Card>
+            ) : null}
+            {feesCard}
+          </div>
+          {income?.missing || expense?.missing || priorExpense?.missing ? ratesMissing : null}
+        </>
+      ) : null}
+
+      {view === "annual" ? (
+        <>
+          <div className="max-w-xs">
+            <SelectField
+              id="insights-year"
+              label="Year"
+              value={year}
+              onChange={(event) => setYear(event.target.value)}
+            >
+              {Array.from({ length: 8 }, (_, index) =>
+                String(Number(today.slice(0, 4)) - index),
+              ).map((item) => (
+                <option key={item}>{item}</option>
+              ))}
+            </SelectField>
+          </div>
+
+          {annualMonths.every((item) => !item.hasRecords) ? (
+            <Block labelledBy="insights-heading" tone="green">
+              <h2 id="insights-heading" className={BLOCK_STATEMENT_CLASS}>
+                Nothing logged in {year}
+              </h2>
+              <BlockNote>Your income and expenses for the year will add up here.</BlockNote>
+            </Block>
+          ) : (
+            <>
+              <AmountBlock
+                id="insights"
+                title={year === today.slice(0, 4) ? `Net, ${year} so far` : `Net, ${year}`}
+                amount={money((yearIncome?.total ?? 0) - (yearExpense?.total ?? 0))}
+                isNegative={(yearIncome?.total ?? 0) < (yearExpense?.total ?? 0)}
+              >
+                <BlockNote>{inflowText(yearIncome, yearExpense)}</BlockNote>
+                <BlockNote>
+                  {countLabel(annualMonths.filter((item) => item.hasRecords).length, "month")} with
+                  entries
+                </BlockNote>
+              </AmountBlock>
+
+              <Card id="insights-trend" title="Income and expenses">
+                <Note>By month. Months without entries are left blank.</Note>
+                <IncomeExpenseChart data={annualTrend} currency={currency} hideAmounts={hideAmounts} />
+              </Card>
+
+              <div className="grid items-start gap-3 lg:grid-cols-2">
+                <Card id="insights-months" title="Net by month">
+                  <ul>
+                    {annualMonths.map((item, index) => {
+                      if (item.future || !item.hasRecords) return null;
+                      const key = `${year}-${String(index + 1).padStart(2, "0")}`;
+                      return (
+                        <li key={item.label}>
+                          <Link
+                            href={linkToTransactions(`${key}-01`, endOfMonth(key))}
+                            className="-mx-2 block rounded-lg px-2 py-2.5 transition-colors hover:bg-[#242427] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+                          >
+                            <MeterRow
+                              label={item.label}
+                              value={money(item.net)}
+                              share={Math.abs(item.net) / maximumAnnual}
+                              barClass={item.net >= 0 ? "bg-emerald-400" : "bg-rose-400"}
+                            />
+                          </Link>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </Card>
+                <div className="space-y-3">
+                  {annualCategories.length > 0 ? (
+                    <Card id="insights-categories" title="Most spent on">
+                      <ul className="divide-y divide-white/10">
+                        {annualCategories.map(([category, amount]) => (
+                          <RowLink
+                            key={category}
+                            href={linkToTransactions(yearStart, yearEnd, displayCategory(category))}
+                            label={displayCategory(category)}
+                            value={money(amount)}
+                            note={share(amount, yearExpense?.total)}
+                          />
+                        ))}
+                      </ul>
+                    </Card>
+                  ) : null}
+                  {annualComparisonAvailable && annualChanges.length > 0 ? (
+                    <Card id="insights-changes" title="Biggest changes">
+                      <Note>Against the same dates last year</Note>
+                      <ul className="mt-2 divide-y divide-white/10">
+                        {annualChanges.map(({ category, delta, previous }) => (
+                          <RowLink
+                            key={category}
+                            href={linkToTransactions(yearStart, yearEnd, displayCategory(category))}
+                            label={displayCategory(category)}
+                            {...change(delta, previous)}
+                          />
+                        ))}
+                      </ul>
+                    </Card>
+                  ) : null}
+                </div>
+              </div>
+            </>
+          )}
+          {monthlyFeeTotal > 0 ? (
+            <Card id="insights-commitments" title="Recurring fees">
+              <p className="text-2xl font-semibold tabular-nums text-white">
+                {money(monthlyFeeTotal)}{" "}
+                <span className="text-sm font-normal text-neutral-400">a month</span>
+              </p>
+              <p className="mt-1 text-sm tabular-nums text-neutral-400">
+                About {money(monthlyFeeTotal * 12)} over 12 months if they all continue. This is
+                separate from what you logged.
+              </p>
+            </Card>
+          ) : null}
+          {yearIncome?.missing || yearExpense?.missing ? ratesMissing : null}
+        </>
+      ) : null}
+
+      {view === "projection" ? (
+        <>
+          <AmountBlock
+            id="insights"
+            title="Where you stand today"
+            amount={startBalance === null ? "Unavailable" : money(startBalance)}
+            isNegative={startBalance !== null && startBalance < 0}
+          >
+            <BlockNote>
+              {countLabel(accounts?.length ?? 0, "account")} and{" "}
+              {countLabel(holdings?.length ?? 0, "investment")}, less what you owe
+            </BlockNote>
+            {startBalance === null ? (
+              <BlockNote>
+                {financialPosition?.missing
+                  ? `${countLabel(financialPosition.missing, "value")} can't be priced or converted right now.`
+                  : "Waiting for balances, prices and exchange rates."}
+              </BlockNote>
+            ) : null}
+          </AmountBlock>
+
+          <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
+            <Card id="outlook-inputs" title="What if">
+              <div className="space-y-4">
+                <div>
+                  <TextField
+                    id="outlook-change"
+                    label="Change each month"
+                    unit={currency}
+                    type="number"
+                    inputMode="text"
+                    step="any"
+                    placeholder="e.g. 5000"
+                    className="tabular-nums"
+                    value={contribution}
+                    onChange={(event) => {
+                      setContributionEdited(true);
+                      setContribution(event.target.value);
+                    }}
+                  />
+                  <p className="mt-2 text-sm text-neutral-400">
+                    Income less spending. Use a minus if you spend more than you earn.{" "}
+                    {completedMonthsWithRecords === 3
+                      ? "The suggestion is your average over the last three full months."
+                      : `${completedMonthsWithRecords} of the last 3 full months have entries, so there is no suggestion yet.`}
+                  </p>
+                </div>
+                <TextField
+                  id="outlook-target"
+                  label="Target, optional"
+                  unit={currency}
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  step="any"
+                  className="tabular-nums"
+                  value={target}
+                  onChange={(event) => setTarget(event.target.value)}
+                />
+              </div>
+            </Card>
+            {startBalance === null ? null : (
+              <Card id="outlook-chart" title="The next 12 months">
+                <div
+                  className="mt-1 h-64 w-full"
+                  role="img"
+                  aria-label="Where you would stand over the next twelve months"
+                >
                   <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie data={categoryTotals.map(([category, amount]) => ({ name: displayCategory(category), value: amount }))}
-                        dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={100} stroke="#111113" strokeWidth={2} isAnimationActive={false}>
-                        {categoryTotals.map(([category]) => <Cell key={category} fill={breakdownColor(category)} />)}
-                      </Pie>
-                      <Tooltip formatter={(value: number, name: string) => [money(value), name]}
-                        contentStyle={TOOLTIP_CONTENT_STYLE} labelStyle={TOOLTIP_LABEL_STYLE} itemStyle={TOOLTIP_ITEM_STYLE} />
-                    </PieChart>
+                    <LineChart data={chartData} margin={{ top: 12, right: 8, left: 0, bottom: 0 }}>
+                      <CartesianGrid vertical={false} stroke="#2b2b30" />
+                      <XAxis
+                        dataKey="month"
+                        stroke="#9ca3af"
+                        tickFormatter={(value) => (value === 0 ? "Now" : `${value} mo`)}
+                        tick={{ fontSize: 12 }}
+                      />
+                      <YAxis
+                        stroke="#9ca3af"
+                        tick={{ fontSize: 12 }}
+                        width={52}
+                        tickFormatter={(value) =>
+                          hideAmounts
+                            ? "•••"
+                            : new Intl.NumberFormat(undefined, {
+                                notation: "compact",
+                                maximumFractionDigits: 1,
+                              }).format(value)
+                        }
+                      />
+                      <Tooltip
+                        formatter={(value: number, name: string) => [
+                          money(value),
+                          name === "base"
+                            ? "Expected"
+                            : name === "lower"
+                              ? "Slower"
+                              : "Faster",
+                        ]}
+                        labelFormatter={(value) => (value === 0 ? "Today" : `Month ${value}`)}
+                        contentStyle={TOOLTIP_CONTENT_STYLE}
+                        labelStyle={TOOLTIP_LABEL_STYLE}
+                        itemStyle={TOOLTIP_ITEM_STYLE}
+                      />
+                      {targetAmount > 0 ? (
+                        <ReferenceLine y={targetAmount} stroke="#94a3b8" strokeDasharray="4 4" />
+                      ) : null}
+                      {hasContribution
+                        ? ["lower", "upper"].map((key) => (
+                            <Line
+                              key={key}
+                              type="linear"
+                              dataKey={key}
+                              stroke="#64748b"
+                              strokeWidth={1.5}
+                              dot={false}
+                              isAnimationActive={false}
+                            />
+                          ))
+                        : null}
+                      <Line
+                        type="linear"
+                        dataKey="base"
+                        stroke={hasContribution ? "#22d3ee" : "#64748b"}
+                        strokeDasharray={hasContribution ? undefined : "4 4"}
+                        strokeWidth={hasContribution ? 2.5 : 1.5}
+                        dot={false}
+                        isAnimationActive={false}
+                      />
+                    </LineChart>
                   </ResponsiveContainer>
                 </div>
-                <div className="mt-3 divide-y divide-border">
-                  {categoryTotals.map(([category, amount], index) => <Link key={category} href={linkToTransactions(monthStart, monthEnd, displayCategory(category))}
-                    className="flex items-center justify-between gap-3 py-2 text-sm hover:text-accent">
-                    <span className="flex min-w-0 items-center gap-2 text-neutral-200">
-                      <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: breakdownColor(category) }} />
-                      <span className="truncate">{displayCategory(category)}</span>
-                    </span>
-                    <span className="shrink-0 tabular-nums text-neutral-100">{money(amount)} <span className="text-xs text-muted">{expense?.total ? Math.round(amount / expense.total * 100) + "%" : ""}</span></span>
-                  </Link>)}
-                </div>
-              </div>}
-        </Panel>
-        <div className="space-y-4">
-          <Panel title="Spending by week" description="Recorded expenses in each seven day period">
-            <div className="flex h-36 items-end gap-3">{weeklyTotals.map((week) => <div key={week.label} className="flex h-full flex-1 flex-col justify-end text-center"><Link href={linkToTransactions(monthStart, monthEnd)} title={`${week.label}: ${money(week.amount)}`} className="mx-auto w-full max-w-14 rounded-t bg-accent/80 hover:bg-accent" style={{ height: `${Math.max(3, week.amount / maximumWeek * 100)}%` }} /><span className="mt-2 text-[11px] text-muted">{week.label}</span><span className="text-[10px] text-muted">{money(week.amount)}</span></div>)}</div>
-          </Panel>
-          <Panel title="Key changes" description="Largest category changes vs. the same dates last month">
-            {monthComparisonAvailable && keyChanges.length ? <div className="divide-y divide-border">{keyChanges.map((item) => <Link key={item.category} href={linkToTransactions(monthStart, monthEnd, displayCategory(item.category))} className="flex items-center justify-between gap-3 py-2 text-sm"><span className="flex items-center gap-2 text-neutral-200">{item.delta > 0 ? <TrendingUp className="h-4 w-4 text-rose-300" /> : <TrendingDown className="h-4 w-4 text-emerald-300" />}{displayCategory(item.category)}</span><span className="text-neutral-100">{item.delta > 0 ? "+" : "−"}{money(Math.abs(item.delta))} <span className="text-muted">{item.previous > 0 ? `(${item.delta > 0 ? "+" : ""}${Math.round(item.delta / item.previous * 100)}%)` : "(New)"}</span></span></Link>)}</div> : <p className="text-sm text-muted">Not enough category history to compare yet.</p>}
-          </Panel>
-        </div>
-      </div>
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Panel title="Recent transactions" description="Latest entries in this month">
-          {recentTransactions.length ? <div className="divide-y divide-border">{recentTransactions.map((row) => <Link key={row.id} href={linkToTransactions(row.data.localDate, row.data.localDate)} className="flex items-center justify-between gap-3 py-2.5 text-sm hover:text-accent"><span><span className="block text-neutral-100">{row.data.note || displayCategory(row.data.category)}</span><span className="text-xs text-muted">{format(new Date(`${row.data.localDate}T12:00:00`), "MMM d")} · {isTransfer(row.data) ? transferRoute(row.data) : row.data.kind}</span></span><span className="tabular-nums text-neutral-100">{isTransfer(row.data) ? "" : row.data.kind === "income" ? "+" : "−"}{formatCurrencyAmount(row.data.amountMinor / 100, row.data.currency || currency, 2, hideAmounts)}</span></Link>)}</div> : <p className="text-sm text-muted">No transactions recorded this month.</p>}
-          <Link href={linkToTransactionsForMonth(month)} className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-accent">View all transactions <ChevronRight className="h-4 w-4" /></Link>
-        </Panel>
-        <Panel title="Upcoming fees" description={`Recurring commitments: ${money(monthlyFeeTotal)}/month`}>
-          {upcomingFees.length ? <div className="divide-y divide-border">{upcomingFees.slice(0, 5).map((fee) => <div key={fee.id} className="flex items-center justify-between gap-3 py-2.5 text-sm"><span><span className="block text-neutral-100">{fee.data.name}</span><span className="text-xs text-muted">{fee.data.kind === "pay_later" ? "One time" : `Recurring · ${fee.data.cadence ?? "monthly"}`} {fee.data.nextDueDate ? `· due ${format(new Date(`${fee.data.nextDueDate}T12:00:00`), "MMM d")}` : ""}</span></span><span className="tabular-nums text-neutral-100">{formatCurrencyAmount(fee.data.amountMinor / 100, fee.data.currency || currency, 2, hideAmounts)}</span></div>)}</div> : <p className="text-sm text-muted">No upcoming fees recorded.</p>}
-        </Panel>
-      </div>
-      {(income?.missing || expense?.missing || priorExpense?.missing) ? <p className="text-xs text-muted">Some transactions were excluded because their exchange rates are unavailable. Totals use current exchange rates.</p> : null}
-    </div> : null}
-
-    {view === "annual" ? <div className="space-y-5">
-      <Coverage icon={annualComparisonAvailable ? CircleCheck : Database} attention={!annualComparisonAvailable}>
-        {annualMonths.filter((item) => item.hasRecords).length} months with records in {year} · {annualComparisonAvailable ? "Prior year records available" : "No prior year entries to compare"}
-      </Coverage>
-      <div className="flex flex-wrap items-center gap-3"><label className="rounded-lg border border-border bg-neutral-900/40 px-3 py-2 text-sm text-neutral-100">Year <select value={year} onChange={(event) => setYear(event.target.value)} className="ml-2 bg-transparent">{Array.from({ length: 8 }, (_, index) => String(Number(today.slice(0, 4)) - index)).map((item) => <option key={item}>{item}</option>)}</select></label><span className="text-sm text-muted">{year === today.slice(0, 4) ? "Year to date" : "Full year"} · comparison with same period last year</span></div>
-      <div className="grid gap-3 sm:grid-cols-3"><Metric title="Income" value={yearIncome ? money(yearIncome.total) : "Loading…"} /><Metric title="Expenses" value={yearExpense ? money(yearExpense.total) : "Loading…"} /><Metric title="Net cash flow" value={yearIncome && yearExpense ? money(yearIncome.total - yearExpense.total) : "Loading…"} positive={yearIncome && yearExpense ? yearIncome.total >= yearExpense.total : undefined} /></div>
-      <Panel title="Income vs expenses" description="Recorded totals by month; months without entries are left blank">
-        <IncomeExpenseChart data={annualTrend} currency={currency} hideAmounts={hideAmounts} />
-      </Panel>
-      <div className="grid gap-4 xl:grid-cols-2">
-        <Panel title="Monthly cash flow" description="Income less expenses in each month"><div className="space-y-2">{annualMonths.map((item, index) => <div key={item.label} className="grid grid-cols-[32px_1fr_auto] items-center gap-3 text-xs"><span className="text-muted">{item.label}</span><div className="h-3 overflow-hidden rounded bg-neutral-800"><div className={`h-full rounded ${item.net >= 0 ? "bg-emerald-400/80" : "bg-rose-400/80"}`} style={{ width: `${item.future || !item.hasRecords || item.net === 0 ? 0 : Math.max(2, Math.abs(item.net) / maximumAnnual * 100)}%` }} /></div><Link href={linkToTransactions(`${year}-${String(index + 1).padStart(2, "0")}-01`, item.future ? today : endOfMonth(`${year}-${String(index + 1).padStart(2, "0")}`))} className="w-24 text-right tabular-nums text-neutral-200">{item.future || !item.hasRecords ? "—" : money(item.net)}</Link></div>)}</div></Panel>
-        <Panel title="Top spending categories" description={`${year} expenses, highest first`}>{annualCategories.length ? <div className="divide-y divide-border">{annualCategories.map(([category, amount]) => <Link key={category} href={linkToTransactions(yearStart, yearEnd, displayCategory(category))} className="flex items-center justify-between gap-3 py-2.5 text-sm"><span className="text-neutral-200">{displayCategory(category)}</span><span className="tabular-nums text-neutral-100">{money(amount)} <span className="text-muted">{yearExpense?.total ? `${Math.round(amount / yearExpense.total * 100)}%` : ""}</span></span></Link>)}</div> : <p className="text-sm text-muted">No expenses recorded in this period.</p>}</Panel>
-      </div>
-      <Panel title="Biggest category changes" description="Compared with the same dates last year">
-        {annualComparisonAvailable && annualChanges.length ? <div className="divide-y divide-border">{annualChanges.map((item) => <Link key={item.category} href={linkToTransactions(yearStart, yearEnd, displayCategory(item.category))} className="flex items-center justify-between gap-3 py-2.5 text-sm"><span className="text-neutral-200">{displayCategory(item.category)}</span><span className="text-neutral-100">{item.delta > 0 ? "+" : "−"}{money(Math.abs(item.delta))} <span className="text-muted">{item.previous > 0 ? "(" + (item.delta > 0 ? "+" : "") + Math.round(item.delta / item.previous * 100) + "%)" : "(New)"}</span></span></Link>)}</div> : <p className="text-sm text-muted">Not enough history to compare yet.</p>}
-      </Panel>
-      <Panel title="Recurring commitments" description="Expected monthly recurring fees, separate from recorded spending"><p className="text-2xl font-semibold text-neutral-100">{money(monthlyFeeTotal)}<span className="ml-1 text-sm font-normal text-muted">per month</span></p><p className="mt-2 text-sm text-muted">About {money(monthlyFeeTotal * 12)} across 12 months if the active fees continue.</p></Panel>
-      {(yearIncome?.missing || yearExpense?.missing) ? <p className="text-xs text-muted">Some transactions were excluded because their exchange rates are unavailable. Totals use current exchange rates.</p> : null}
-    </div> : null}
-
-    {view === "projection" ? <div className="space-y-5">
-      <div>
-        <h2 className="text-xl font-semibold text-neutral-100">Your financial outlook</h2>
-        <p className="mt-1 text-sm text-muted">Accounts, debts, and investments today, with an editable monthly cash flow assumption.</p>
-      </div>
-      <Coverage icon={completedMonthsWithRecords === 3 ? CircleCheck : CircleAlert} attention={completedMonthsWithRecords < 3}>
-        {completedMonthsWithRecords === 3
-          ? "All three completed months have transactions. The suggested monthly change comes from their average net cash flow."
-          : String(completedMonthsWithRecords) + " of the last 3 completed months have transactions. Enter a monthly change to explore a projection."}
-      </Coverage>
-      <div className="grid gap-4 lg:grid-cols-[0.8fr_1.2fr]">
-        <Panel title="Projection assumptions" description="Change these figures to explore your financial path">
-          <div className="space-y-4">
-            <div>
-              <p className="text-sm text-neutral-200">Current financial position</p>
-              <p className="mt-1 text-2xl font-semibold text-neutral-100">{startBalance === null ? "Unavailable" : money(startBalance)}</p>
-              <p className="mt-1 text-xs text-muted">Includes {accounts?.length ?? 0} accounts and {holdings?.length ?? 0} investments. Negative balances reduce this total.</p>
-            </div>
-            <label className="block text-sm text-neutral-200">Monthly net cash flow ({currency})
-              <input type="number" step="100" placeholder="Enter an expected monthly change" value={contribution}
-                onChange={(event) => { setContributionEdited(true); setContribution(event.target.value); }}
-                className="mt-1.5 h-10 w-full rounded-md border border-border bg-neutral-800 px-3 text-neutral-100" />
-              <span className="mt-1 block text-xs text-muted">Income minus spending. A negative value projects a decline.</span>
-            </label>
-            <label className="block text-sm text-neutral-200">Financial target ({currency}) <span className="text-muted">· optional</span>
-              <input type="number" min="0" step="100" placeholder="Set a target" value={target}
-                onChange={(event) => setTarget(event.target.value)}
-                className="mt-1.5 h-10 w-full rounded-md border border-border bg-neutral-800 px-3 text-neutral-100" />
-            </label>
-            <p className="flex items-start gap-2 text-xs text-muted"><CircleAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />Upcoming fees are listed in Monthly Insights. Review them when setting the monthly net cash flow amount.</p>
+                {hasContribution ? (
+                  <>
+                    <p className="mt-2 text-sm text-neutral-400">
+                      Blue is expected. Grey is 20% slower and faster.
+                      {targetAmount > 0 ? " Dashed is your target." : ""}
+                    </p>
+                    <dl className="mt-4 divide-y divide-white/10 border-t border-white/10 text-sm">
+                      {[3, 6, 12].map((months) => (
+                        <div key={months} className="flex justify-between gap-3 py-2.5">
+                          <dt className="text-neutral-400">In {months} months</dt>
+                          <dd className="tabular-nums text-neutral-100">
+                            {money(projected(months, 1))}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                    {targetAmount > 0 ? (
+                      <p className="mt-3 text-sm text-neutral-100">
+                        {monthsToGoal === 0
+                          ? "You are already at your target."
+                          : monthsToGoal === null
+                            ? "This path doesn't reach your target."
+                            : `You would reach your target in about ${countLabel(monthsToGoal, "month")}.`}
+                      </p>
+                    ) : null}
+                  </>
+                ) : (
+                  <p className="mt-2 text-sm text-neutral-400">
+                    The dashed line is where you stand now. Enter a monthly change to see where it
+                    leads.
+                  </p>
+                )}
+              </Card>
+            )}
           </div>
-        </Panel>
-        <Panel title="Projected total financial position" description="Current position plus the same monthly net change over 12 months">
-          {startBalance === null ? <p className="text-sm text-muted">A complete total needs account balances, portfolio values, and exchange rates. {financialPosition?.missing ? String(financialPosition.missing) + " value(s) are unavailable." : ""}</p>
-            : <>
-              <div className="h-64 w-full" role="img" aria-label="Projected financial position for the next twelve months">
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={chartData} margin={{ top: 12, right: 8, left: 0, bottom: 0 }}>
-                    <CartesianGrid vertical={false} stroke="#2b2b30" />
-                    <XAxis dataKey="month" stroke="#9ca3af" tickFormatter={(value) => value === 0 ? "Now" : value + " mo"} tick={{ fontSize: 11 }} />
-                    <YAxis stroke="#9ca3af" tick={{ fontSize: 11 }} width={65}
-                      tickFormatter={(value) => hideAmounts ? "•••" : new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(value)} />
-                    <Tooltip formatter={(value: number, name: string) => [money(value), name === "base" ? "Expected" : name === "lower" ? "Lower pace" : "Higher pace"]}
-                      labelFormatter={(value) => value === 0 ? "Today" : "Month " + value}
-                      contentStyle={TOOLTIP_CONTENT_STYLE} labelStyle={TOOLTIP_LABEL_STYLE} itemStyle={TOOLTIP_ITEM_STYLE} />
-                    {targetAmount > 0 ? <ReferenceLine y={targetAmount} stroke="#94a3b8" strokeDasharray="4 4" /> : null}
-                    {hasContribution ? <Line type="linear" dataKey="lower" stroke="#64748b" strokeWidth={1.5} dot={false} isAnimationActive={false} /> : null}
-                    {hasContribution ? <Line type="linear" dataKey="upper" stroke="#64748b" strokeWidth={1.5} dot={false} isAnimationActive={false} /> : null}
-                    <Line type="linear" dataKey="base" stroke={hasContribution ? "#67d5d8" : "#64748b"} strokeDasharray={hasContribution ? undefined : "4 4"} strokeWidth={hasContribution ? 2.5 : 1.5} dot={false} isAnimationActive={false} />
-                  </LineChart>
-                </ResponsiveContainer>
-              </div>
-              {hasContribution ? <p className="mt-2 text-xs text-muted">Blue: expected · Grey: 80% and 120% of the monthly change{targetAmount > 0 ? " · Dashed: target" : ""}</p>
-                : <p className="mt-2 text-sm text-muted">Dashed line: current position only. Enter expected monthly net cash flow to draw the projection.</p>}
-              {hasContribution ? <div className="mt-4 grid grid-cols-3 gap-3 border-t border-border pt-4">
-                {[3, 6, 12].map((months) => <div key={months}>
-                  <p className="text-xs text-muted">{months} months</p>
-                  <p className="mt-1 text-sm font-semibold tabular-nums text-neutral-100">{money(projected(months, 1))}</p>
-                </div>)}
-              </div> : null}
-              {hasContribution && targetAmount > 0 ? <p className="mt-4 text-sm text-neutral-200">
-                {monthsToGoal === 0 ? "Your current position meets this target."
-                  : monthsToGoal === null ? "This monthly path does not reach the target."
-                  : "At this pace, the target is reached in about " + monthsToGoal + " months."}
-              </p> : null}
-            </>}
-        </Panel>
-      </div>
-      <p className="text-xs text-muted">Planning estimate using today&apos;s balances and market values. It assumes a steady monthly net cash flow and no investment growth, market loss, interest, inflation, or unlogged activity. Rates and prices can change.</p>
-    </div> : null}
-  </div>;
+          <Note>
+            An estimate from today&apos;s balances and prices. It assumes the same change every
+            month, and no growth, losses, interest or inflation.
+          </Note>
+        </>
+      ) : null}
+    </div>
+  );
 }

@@ -1,198 +1,268 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState } from "react";
-import { onSnapshot } from "firebase/firestore";
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+import { onSnapshot, query, where } from "firebase/firestore";
+import { Check, Circle } from "lucide-react";
 
-import { useAuth } from "@/lib/auth/useAuth";
-import { hasDailyLog } from "@/lib/day/dailyLog";
-import { dailyPath, profilePath } from "@/lib/db/paths";
-import type { DailyDoc, Profile } from "@/lib/db/types";
 import {
-  kgToDisplay,
-  roundDisplayWeight,
-  weightUnitLabel,
-} from "@/lib/workout/units";
+  backfillMinDate,
+  isWithinBackfillWindow,
+  shiftLocalDate,
+} from "@/components/checkin/DatePicker";
+import ActivityList from "@/components/fitness/ActivityList";
+import PastDaysButton from "@/components/today/PastDaysButton";
+import BackLink from "@/components/ui/BackLink";
+import Block, { BLOCK_STATEMENT_CLASS } from "@/components/ui/Block";
+import Card, { CARD_LINK_CLASS, CardSkeleton, InlineError } from "@/components/ui/Card";
+import CardColumns from "@/components/ui/CardColumns";
+import FactList, { facts } from "@/components/ui/FactList";
+import { useUserData } from "@/lib/data/UserDataProvider";
+import { useActiveDay } from "@/lib/day/ActiveDayProvider";
+import { dailyPath, sessionsPath } from "@/lib/db/paths";
+import type { DailyDoc, LocalDate, PriorityOutcome } from "@/lib/db/types";
+import { completedRows, type FitnessSessionRow } from "@/lib/fitness/overview";
+import { longDate } from "@/lib/today/dates";
+import { QUIET_BUTTON_CLASS } from "@/lib/ui/heroStyles";
+import { kgToDisplay, weightUnitLabel } from "@/lib/workout/units";
 
-/**
- * `/history/[date]` — read-only view of a single past check-in.
- *
- * Read-only by design: the spec keeps backfill edits inside the 7-day window
- * of `/check-in`; anything older shows up here for inspection only. That
- * constraint lets us render a static dl/dt table with no form state, which is
- * both simpler and a clearer affordance to the user that they can't edit.
- *
- * Client component so we can subscribe to live updates of the doc (e.g.
- * edits made from another device on the same day).
- */
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const ML_PER_FL_OZ = 29.5735;
 
-interface PageProps {
-  params: { date: string };
+const OUTCOME_LABELS: Record<PriorityOutcome, string> = {
+  done: "Done",
+  partly_done: "Partly done",
+  not_done: "Not done",
+  not_relevant: "Not relevant any more",
+};
+
+/** What was saved for one date. `undefined` is still loading. */
+interface Day {
+  date: LocalDate;
+  daily?: DailyDoc | null;
+  activities?: FitnessSessionRow[];
 }
 
-export default function HistoryDayPage({ params }: PageProps) {
-  const { date } = params;
-  const { user } = useAuth();
-  const [profile, setProfile] = useState<Profile | null>(null);
-  const [doc, setDoc] = useState<DailyDoc | null | undefined>(undefined);
-  const [error, setError] = useState<string | null>(null);
-
-  const validDate = DATE_RE.test(date);
-
-  useEffect(() => {
-    if (!user?.uid) return;
-    const unsub = onSnapshot(
-      profilePath(user.uid),
-      (snap) => setProfile(snap.data() ?? null),
-      (err) => setError(err.message),
-    );
-    return () => unsub();
-  }, [user?.uid]);
+/** `/history/[date]`: everything saved on one day, to read. */
+export default function PastDayPage() {
+  const { date } = useParams<{ date: string }>();
+  const router = useRouter();
+  const { uid, profile, profileLoaded } = useUserData();
+  const { activeDate: today } = useActiveDay();
+  const [day, setDay] = useState<Day>({ date });
+  const [failed, setFailed] = useState(false);
+  const isValid = shiftLocalDate(date, 0) === date && date <= today;
 
   useEffect(() => {
-    if (!user?.uid || !validDate) return;
-    const unsub = onSnapshot(
-      dailyPath(user.uid, date),
-      (snap) => {
-        setDoc(snap.exists() ? (snap.data() ?? null) : null);
-        setError(null);
-      },
-      (err) => setError(err.message),
+    if (!uid || !isValid) return;
+    setFailed(false);
+    const update = (change: Partial<Day>) =>
+      setDay((current) => ({ ...(current.date === date ? current : {}), ...change, date }));
+    const fail = (cause: Error) => {
+      console.error("Loading the day failed", cause);
+      setFailed(true);
+    };
+    const stopDaily = onSnapshot(
+      dailyPath(uid, date),
+      (snap) => update({ daily: snap.data() ?? null }),
+      fail,
     );
-    return () => unsub();
-  }, [user?.uid, date, validDate]);
+    const stopActivities = onSnapshot(
+      query(sessionsPath(uid), where("localDate", "==", date)),
+      (snap) =>
+        update({
+          activities: completedRows(snap.docs.map((doc) => ({ id: doc.id, session: doc.data() }))),
+        }),
+      fail,
+    );
+    return () => {
+      stopDaily();
+      stopActivities();
+    };
+  }, [uid, date, isValid]);
 
-  if (!validDate) {
+  const open = (next: LocalDate) => router.replace(`/history/${next}`);
+  const header = (
+    <header className="flex min-h-11 items-center gap-3">
+      <BackLink href="/check-in" label="Back to Daily log" />
+      <h1 className="min-w-0 flex-1 text-[28px] font-semibold leading-tight tracking-tight text-white">
+        Past day
+      </h1>
+      <PastDaysButton
+        date={isValid ? date : today}
+        today={today}
+        onPick={open}
+        onPickOlder={open}
+      />
+    </header>
+  );
+
+  if (!isValid) {
     return (
-      <section>
-        <BackLink />
-        <h1 className="mt-2 text-2xl font-semibold text-neutral-100">
-          Invalid date
-        </h1>
-        <p className="mt-2 text-sm text-muted">
-          Expected <code>YYYY-MM-DD</code>, got <code>{date}</code>.
+      <div className="space-y-3">
+        {header}
+        <p className="text-sm text-neutral-400">
+          There is no day to show here. Pick one with the calendar button.
         </p>
-      </section>
+      </div>
     );
   }
 
+  const { daily, activities } = day.date === date ? day : { daily: undefined, activities: undefined };
+  // Weights wait for the profile, which says whether they are in kg or lb.
+  const isLoading = !failed && (daily === undefined || activities === undefined || !profileLoaded);
+  const unitSystem = profile?.unitSystem ?? "metric";
+  const grams = (value: number | undefined) =>
+    value !== undefined ? `${Math.round(value).toLocaleString()} g` : null;
+  const outOfFive = (value: number | undefined) => (value !== undefined ? `${value} of 5` : null);
+
+  const body = facts([
+    [
+      "Bodyweight",
+      daily?.bodyweightKg !== undefined
+        ? `${kgToDisplay(daily.bodyweightKg, unitSystem).toLocaleString(undefined, { maximumFractionDigits: 1 })} ${weightUnitLabel(unitSystem)}`
+        : null,
+    ],
+    ["Sleep", daily?.sleepHours !== undefined ? `${daily.sleepHours} hours` : null],
+    ["Sleep quality", outOfFive(daily?.sleepQuality)],
+    ["Mood", outOfFive(daily?.mood)],
+    [
+      "Water",
+      daily?.waterMl !== undefined
+        ? unitSystem === "imperial"
+          ? `${Math.round(daily.waterMl / ML_PER_FL_OZ).toLocaleString()} fl oz`
+          : `${daily.waterMl.toLocaleString()} ml`
+        : null,
+    ],
+    ["Steps", daily?.steps !== undefined ? daily.steps.toLocaleString() : null],
+  ]);
+  const food = facts([
+    [
+      "Calories",
+      daily?.calories !== undefined ? `${Math.round(daily.calories).toLocaleString()} kcal` : null,
+    ],
+    ["Protein", grams(daily?.proteinG)],
+    ["Carbs", grams(daily?.carbsG)],
+    ["Fat", grams(daily?.fatG)],
+  ]);
+  const hasMeals = (daily?.loggedMeals?.length ?? 0) > 0;
+  const priorities = daily?.priorities ?? [];
+  const writing = facts([
+    ["Note", daily?.note?.trim()],
+    ["What went well", daily?.wins?.trim()],
+    ["What was hard", daily?.struggles?.trim()],
+    ["Plan for the next day", daily?.planTomorrow?.trim()],
+  ]);
+  const saved = [
+    body.length > 0 ? "daily log" : null,
+    food.length > 0 || hasMeals ? "food" : null,
+    activities?.length ? "activity" : null,
+    priorities.length > 0 ? "priorities" : null,
+    writing.length > 0 ? "notes" : null,
+  ].filter((part): part is string => part !== null);
+  const savedText = saved.join(", ");
+
   return (
-    <section>
-      <BackLink />
-      <header className="mt-2 flex items-baseline justify-between gap-3">
-        <h1 className="text-2xl font-semibold text-neutral-100">{date}</h1>
-        <span className="rounded-full border border-border bg-neutral-900/60 px-2 py-0.5 text-[10px] uppercase tracking-wide text-muted">
-          Read-only
-        </span>
-      </header>
-
-      {error ? (
-        <div
-          role="alert"
-          aria-live="polite"
-          className="mt-4 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-300"
-        >
-          {error}
-        </div>
-      ) : null}
-
-      {doc === undefined && !error ? (
-        <p className="mt-4 text-sm text-muted">Loading…</p>
-      ) : null}
-
-      {doc === null || (doc && !hasDailyLog(doc)) ? (
-        <p className="mt-6 text-sm text-muted">
-          No daily log for this day.
+    <div className="space-y-3">
+      {header}
+      <Block labelledBy="day-heading">
+        <h2 id="day-heading" className={BLOCK_STATEMENT_CLASS}>
+          {longDate(date)}
+          {date.slice(0, 4) !== today.slice(0, 4) ? `, ${date.slice(0, 4)}` : null}
+        </h2>
+        <p className="mt-1.5 text-[#c1d2da]">
+          {isLoading
+            ? "Loading..."
+            : failed
+              ? "Some of this day may be missing."
+              : saved.length > 0
+                ? savedText.charAt(0).toUpperCase() + savedText.slice(1)
+                : "Nothing was saved on this day."}
         </p>
-      ) : null}
-
-      {doc && hasDailyLog(doc) && profile ? <DayReadOut doc={doc} profile={profile} /> : null}
-    </section>
-  );
-}
-
-function BackLink() {
-  return (
-    <Link
-      href="/history"
-      className="inline-flex items-center gap-1 text-xs text-muted hover:text-neutral-200"
-    >
-      ‹ Back to history
-    </Link>
-  );
-}
-
-interface DayReadOutProps {
-  doc: DailyDoc;
-  profile: Profile;
-}
-
-function DayReadOut({ doc, profile }: DayReadOutProps) {
-  const weightUnit = weightUnitLabel(profile.unitSystem);
-  const waterUnit = profile.unitSystem === "imperial" ? "fl oz" : "ml";
-  const bodyweightDisplay =
-    doc.bodyweightKg !== undefined
-      ? `${roundDisplayWeight(kgToDisplay(doc.bodyweightKg, profile.unitSystem))} ${weightUnit}`
-      : null;
-  const waterDisplay =
-    doc.waterMl !== undefined
-      ? profile.unitSystem === "imperial"
-        ? `${(doc.waterMl / 29.5735).toFixed(0)} ${waterUnit}`
-        : `${doc.waterMl} ${waterUnit}`
-      : null;
-
-  // Keep the order matching the check-in form so users build muscle memory
-  // scanning across days.
-  const rows: { label: string; value: string | null }[] = [
-    { label: "Bodyweight", value: bodyweightDisplay },
-    {
-      label: "Sleep",
-      value:
-        doc.sleepHours !== undefined ? `${doc.sleepHours} hours` : null,
-    },
-    {
-      label: "Sleep quality",
-      value: doc.sleepQuality !== undefined ? `${doc.sleepQuality} / 5` : null,
-    },
-    {
-      label: "Calories",
-      value: doc.calories !== undefined ? `${doc.calories} kcal` : null,
-    },
-    {
-      label: "Protein",
-      value: doc.proteinG !== undefined ? `${doc.proteinG} g` : null,
-    },
-    { label: "Water", value: waterDisplay },
-    {
-      label: "Steps",
-      value:
-        doc.steps !== undefined ? doc.steps.toLocaleString() : null,
-    },
-    {
-      label: "Mood",
-      value: doc.mood !== undefined ? `${doc.mood} / 5` : null,
-    },
-  ];
-
-  return (
-    <div className="mt-5 space-y-4">
-      <dl className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-neutral-900/40">
-        {rows.map((r) => (
-          <div key={r.label} className="flex items-baseline justify-between px-4 py-2.5">
-            <dt className="text-sm text-muted">{r.label}</dt>
-            <dd className="text-sm text-neutral-100">{r.value ?? "—"}</dd>
-          </div>
-        ))}
-      </dl>
-      {doc.note ? (
-        <div className="rounded-xl border border-border bg-neutral-900/40 p-4">
-          <div className="text-xs uppercase tracking-wide text-muted">Note</div>
-          <p className="mt-1 whitespace-pre-wrap text-sm text-neutral-100">
-            {doc.note}
-          </p>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => open(shiftLocalDate(date, -1))}
+            className={QUIET_BUTTON_CLASS}
+          >
+            Day before
+          </button>
+          {date < today ? (
+            <button
+              type="button"
+              onClick={() => open(shiftLocalDate(date, 1))}
+              className={QUIET_BUTTON_CLASS}
+            >
+              Day after
+            </button>
+          ) : null}
+          {isWithinBackfillWindow(date, today, backfillMinDate(today)) ? (
+            <Link
+              href={date === today ? "/check-in" : `/check-in?date=${date}`}
+              className={QUIET_BUTTON_CLASS}
+            >
+              Edit daily log
+            </Link>
+          ) : null}
         </div>
+      </Block>
+      {failed ? (
+        <InlineError>Couldn&apos;t load all of this day. Reload the page to try again.</InlineError>
       ) : null}
+
+      {isLoading ? (
+        <CardSkeleton />
+      ) : (
+        <CardColumns>
+          {body.length > 0 ? (
+            <Card id="day-log" title="Daily log">
+              <FactList items={body} />
+            </Card>
+          ) : null}
+          {food.length > 0 || hasMeals ? (
+            <Card id="day-food" title="Food">
+              <FactList items={food} />
+              {hasMeals ? (
+                <Link href={`/nutrition?date=${date}`} className={`${CARD_LINK_CLASS} mt-1`}>
+                  See the meals
+                </Link>
+              ) : null}
+            </Card>
+          ) : null}
+          {activities?.length ? (
+            <Card id="day-activity" title="Activity">
+              <ActivityList rows={activities} today={today} showKind />
+            </Card>
+          ) : null}
+          {priorities.length > 0 ? (
+            <Card id="day-priorities" title="Priorities">
+              <ul className="divide-y divide-white/10">
+                {priorities.map(({ id, title, outcome }) => {
+                  const isDone = outcome === "done";
+                  const Icon = isDone ? Check : Circle;
+                  return (
+                    <li key={id} className="flex min-h-11 items-center gap-3 py-2">
+                      <Icon
+                        aria-hidden="true"
+                        className={`h-4 w-4 shrink-0 ${isDone ? "text-emerald-300" : "text-neutral-400"}`}
+                      />
+                      <span className="min-w-0 flex-1 break-words text-neutral-100">{title}</span>
+                      <span className="shrink-0 text-sm text-neutral-400">
+                        {OUTCOME_LABELS[outcome ?? "not_done"]}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </Card>
+          ) : null}
+          {writing.map(({ label, value }) => (
+            <Card key={label} id={`day-${label.replace(/\s/g, "-")}`} title={label}>
+              <p className="whitespace-pre-wrap break-words text-neutral-200">{value}</p>
+            </Card>
+          ))}
+        </CardColumns>
+      )}
     </div>
   );
 }

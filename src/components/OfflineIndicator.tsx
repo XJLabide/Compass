@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 
+import { useIsTabBarHidden } from "@/lib/ui/tabBarVisibility";
+
 /**
  * OfflineIndicator
  *
@@ -34,7 +36,10 @@ export default function OfflineIndicator() {
     };
   }, []);
 
-  if (online) return null;
+  // A workout in progress hides the tab bar and has an offline notice of its own.
+  const inWorkout = useIsTabBarHidden();
+
+  if (online || inWorkout) return null;
 
   return (
     <div

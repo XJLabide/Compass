@@ -556,6 +556,44 @@ test.describe("Today", () => {
     await expect(reminder).toHaveCount(0);
   });
 
+  test("on a wide screen a long routine list spans the page", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await seedProfile(uid, { activeDay: today });
+    const seedRoutine = (index: number) =>
+      seedDocument(`users/${uid}/routines/r${index}`, {
+        name: `Routine ${index}`,
+        weekdays: [weekdayOf(today)],
+        active: true,
+        timeBlock: index % 2 ? "morning" : "evening",
+        order: index,
+        done: {},
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+    for (let index = 0; index < 4; index++) await seedRoutine(index);
+    await page.goto("/today");
+
+    const routines = page.getByRole("region", { name: "Routines" });
+    const due = dueCard(page);
+    await expect(routines.getByRole("checkbox")).toHaveCount(4);
+    // A short list sits beside the todos.
+    expect((await routines.boundingBox())!.x).toBeGreaterThan((await due.boundingBox())!.x);
+
+    // The open editor stays open while the card moves.
+    await page.getByRole("button", { name: "Manage routines" }).click();
+    const editor = page.getByRole("dialog", { name: "Manage routines" });
+    await editor.getByPlaceholder(/new routine/i).fill("Half typed");
+    for (let index = 4; index < 10; index++) await seedRoutine(index);
+    await expect(editor.getByText("Routine 9")).toBeVisible();
+    await expect(editor.getByPlaceholder(/new routine/i)).toHaveValue("Half typed");
+    await editor.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(routines.getByRole("checkbox")).toHaveCount(10);
+    const routinesBox = (await routines.boundingBox())!;
+    const dueBox = (await due.boundingBox())!;
+    expect(routinesBox.x).toBe(dueBox.x);
+    expect(routinesBox.y).toBeGreaterThan(dueBox.y);
+  });
+
   test("the header fits a 360px phone", async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 740 });
     await seedProfile(uid, { activeDay: today });
@@ -566,6 +604,63 @@ test.describe("Today", () => {
     expect((await endDay.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     const main = page.getByRole("main");
     expect(await main.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
+  });
+
+  test("dialogs open from the bottom on phones and centred on wide screens", async ({
+    page,
+  }) => {
+    // Without movement, a dialog must still end up in the same place.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await seedProfile(uid, { activeDay: today });
+    for (const { width, height } of [
+      { width: 360, height: 740 },
+      { width: 1280, height: 800 },
+    ]) {
+      await page.setViewportSize({ width, height });
+      await page.goto("/today");
+      await page.getByRole("button", { name: "Choose priorities" }).click();
+      const dialog = page.getByRole("dialog", { name: "Choose priorities" });
+      await expect(dialog.getByRole("button", { name: "Save priorities" })).toBeInViewport({
+        ratio: 1,
+      });
+      const box = (await dialog.boundingBox())!;
+      expect(box.x).toBeCloseTo((width - box.width) / 2, 0);
+      if (width < 768) {
+        expect(box.width).toBe(width);
+        expect(box.y + box.height).toBeCloseTo(height, 0);
+      } else {
+        expect(box.y).toBeCloseTo((height - box.height) / 2, 0);
+      }
+      const field = dialog.getByLabel("Add your own");
+      if (width < 768) await expect(field).toHaveCSS("font-size", "16px");
+    }
+  });
+
+  test("a dialog's save button stays above the phone keyboard", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await seedProfile(uid, { activeDay: today });
+    await page.goto("/today");
+    await page.getByRole("button", { name: "Choose priorities" }).click();
+    const dialog = page.getByRole("dialog", { name: "Choose priorities" });
+    await dialog.getByLabel("Add your own").fill("Call the bank");
+
+    // An iPhone keyboard shrinks only the visible area, which tests can't open.
+    await page.evaluate(() => {
+      const viewport = window.visualViewport!;
+      Object.defineProperty(viewport, "height", { value: window.innerHeight - 336 });
+      viewport.dispatchEvent(new Event("resize"));
+    });
+
+    const keyboardTop = 844 - 336;
+    await expect
+      .poll(async () => {
+        const box = (await dialog.boundingBox())!;
+        return Math.round(box.y + box.height);
+      })
+      .toBe(keyboardTop);
+    const save = (await dialog.getByRole("button", { name: "Save priorities" }).boundingBox())!;
+    expect(save.y + save.height).toBeLessThanOrEqual(keyboardTop);
+    expect((await dialog.boundingBox())!.y).toBeGreaterThanOrEqual(0);
   });
 
   test("on a phone the start button stays in reach, clear of quick capture", async ({
@@ -585,6 +680,6 @@ test.describe("Today", () => {
     const captureBox = (await page
       .getByRole("button", { name: "Quick capture" })
       .boundingBox())!;
-    expect(startBox.x + startBox.width).toBeLessThanOrEqual(captureBox.x);
+    expect(startBox.y + startBox.height).toBeLessThanOrEqual(captureBox.y);
   });
 });

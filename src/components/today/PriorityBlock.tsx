@@ -2,6 +2,7 @@
 
 import { Clock } from "lucide-react";
 
+import Block, { BLOCK_STATEMENT_CLASS } from "@/components/ui/Block";
 import type { DailyPriority, LocalDate } from "@/lib/db/types";
 import { dayName } from "@/lib/today/dates";
 import {
@@ -12,12 +13,10 @@ import {
 import type { ScheduleEntry } from "@/lib/today/schedule";
 import type { TodoRow } from "@/lib/todos/completion";
 import {
-  BLUE_HERO_BACKGROUND_STYLE,
-  BLUE_HERO_CARD_CLASS,
   BLUE_PRIMARY_BUTTON_CLASS,
   QUIET_BUTTON_CLASS,
 } from "@/lib/ui/heroStyles";
-import CheckRow from "./CheckRow";
+import CheckRow from "@/components/ui/CheckRow";
 
 /** The bold block while the day is running: the chosen priorities, in order. */
 export default function PriorityBlock({
@@ -50,11 +49,7 @@ export default function PriorityBlock({
   const hasPriorities = priorities.length > 0;
 
   return (
-    <section
-      aria-labelledby="priorities-heading"
-      style={BLUE_HERO_BACKGROUND_STYLE}
-      className={BLUE_HERO_CARD_CLASS}
-    >
+    <Block labelledBy="priorities-heading">
       {hasPriorities ? (
         <>
           <div className="mb-3 flex items-baseline justify-between gap-3">
@@ -106,7 +101,7 @@ export default function PriorityBlock({
         <>
           <h2
             id="priorities-heading"
-            className="text-[26px] font-semibold leading-tight tracking-tight"
+            className={BLOCK_STATEMENT_CLASS}
           >
             {isReviewTime ? "Ready to end the day?" : "What should come first?"}
           </h2>
@@ -147,7 +142,7 @@ export default function PriorityBlock({
           {error}
         </p>
       ) : null}
-    </section>
+    </Block>
   );
 }
 
