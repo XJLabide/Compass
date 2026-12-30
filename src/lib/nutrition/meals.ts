@@ -13,7 +13,7 @@ export const MEALS: { key: MealCategory; label: string; log: string }[] = [
 export type NewMealItem = Omit<LoggedMealItem, "id" | "createdAt">;
 
 /** The numbers a food has, whether it is logged or saved in the library. */
-type FoodNumbers = Pick<LoggedMealItem, "calories" | "proteinG" | "carbsG" | "fatG">;
+export type FoodNumbers = Pick<LoggedMealItem, "calories" | "proteinG" | "carbsG" | "fatG">;
 
 export function sumFood(items: FoodNumbers[]): FoodNumbers {
   return items.reduce<FoodNumbers>(

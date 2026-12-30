@@ -4,7 +4,7 @@ One page pattern for every page, phone first. Written against commit `bcd7fc9` o
 
 - Designs: [Compass single design pattern](https://claude.ai/artifact/1UZzMNMsDBZdWjS9vV1Mzm) (private). Start on its Phone page.
 - Rules: [DESIGN.md](../DESIGN.md). Step 2 updates it with what the pattern adds.
-- Status: part 1 (steps 0 to 13) is built. Next: check it on a real iPhone, then part 2.
+- Status: part 1 (steps 0 to 13) is built and waits for a check on a real iPhone. Part 2 has started; its table says what is built.
 
 ## What we are fixing
 
@@ -258,7 +258,7 @@ These are not restyling. Each can be added alone, after its page's step.
 | --- | --- | --- |
 | Setup checklist and starter buttons | Home, Today, Todos | Exists: they fill in forms already there |
 | Program cards | Fitness | Exists: four programs in `programTemplates.ts` |
-| Quick foods on the page, copy yesterday | Nutrition | Exists |
+| Quick foods on the page, copy yesterday | Nutrition | **Built.** "Log again" sits right under the calories on phones, not at the end as drawn, so a usual food is one tap away. |
 | Calories this week, with target line | Nutrition | Exists |
 | Bodyweight, sleep and mood beside the form | Daily log | Exists |
 | Due soon, finished this month, todos finished | Projects | Exists: `dueDate` and `completedAt` |

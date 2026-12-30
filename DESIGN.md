@@ -107,7 +107,7 @@ Text needs a contrast of at least 4.5:1 against its background.
 - On desktop, use the width: put the block and its supporting card side by side, and keep reading columns under about 720px. A long checklist spans the page in columns instead of running down one side.
 - Every page has the same order: title, tabs if it has views, the block, then cards.
 - The title row holds at most two controls. On phones a control with an icon shows only the icon, so everything stays on one line.
-- Quick capture sits in the middle of the phone tab bar, and at the top of the sidebar on wide screens. Leave room at the bottom of phones for the bar. Nothing floats over a page.
+- Quick capture sits in the middle of the phone tab bar, and at the top of the sidebar on wide screens. Leave room at the bottom of phones for the bar. Nothing floats over a page, except a notice with Undo that leaves after 8 seconds.
 - Dialogs open from the bottom on phones and in the centre from 768px. Their title and main button stay in view, above the keyboard.
 
 ## States

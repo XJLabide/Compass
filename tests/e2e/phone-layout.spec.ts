@@ -188,6 +188,10 @@ test.describe("phone layout", () => {
       await expect(page.getByRole("dialog", { name })).toBeVisible();
       expect(await brokenOnPhones(page, "[role=dialog]")).toEqual([]);
     };
+    await page.getByRole("button", { name: `Add ${LONG_NAME}` }).click();
+    await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
+    expect(await brokenOnPhones(page)).toEqual([]);
+    await page.getByRole("button", { name: "Undo" }).click();
     await page.getByRole("button", { name: "Log dinner" }).click();
     await page.getByRole("button", { name: "Chicken breast" }).click();
     await expectDialogToFit("Log food");

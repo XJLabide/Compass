@@ -6,19 +6,10 @@ import Choice from "@/components/ui/Choice";
 import { FIELD_LABEL_CLASS, TextField } from "@/components/ui/Field";
 import PageDialog, { PageDialogBody, PageDialogFooter } from "@/components/ui/PageDialog";
 import { macroLine, type MealCategory, type NewMealItem } from "@/lib/nutrition/meals";
+import { presetName, PRESETS, type Preset } from "@/lib/nutrition/quickFoods";
 import { CARD_BUTTON_CLASS, SUBMIT_BUTTON_CLASS } from "@/lib/ui/heroStyles";
 import FoodFields, { EMPTY_FOOD, type FoodDraft } from "./FoodFields";
 import MealPicker from "./MealPicker";
-
-const PRESETS = [
-  { name: "Chicken breast", calories: 165, protein: 31, carbs: 0, fat: 3.6, base: 100, unit: "g" },
-  { name: "White cooked rice", calories: 130, protein: 2.7, carbs: 28, fat: 0.3, base: 100, unit: "g" },
-  { name: "Eggs", calories: 70, protein: 6, carbs: 0, fat: 5, base: 1, unit: "egg" },
-  { name: "Banana", calories: 105, protein: 1.3, carbs: 27, fat: 0.3, base: 1, unit: "banana" },
-  { name: "Protein Powder", calories: 120, protein: 24, carbs: 3, fat: 1.5, base: 1, unit: "scoop" },
-] as const;
-
-type Preset = (typeof PRESETS)[number];
 
 /**
  * Logs one food: a quick food with a portion, or typed details. It stays
@@ -191,12 +182,4 @@ export default function LogFoodDialog({
       </form>
     </PageDialog>
   );
-}
-
-/** "Eggs", "Eggs (2 eggs)" or "Chicken breast (150g)" */
-function presetName(preset: Preset, portion: string): string {
-  if (preset.unit === "g") return `${preset.name} (${portion}g)`;
-  const count = Number(portion);
-  if (count === preset.base) return preset.name;
-  return `${preset.name} (${portion} ${preset.unit}${count === 1 ? "" : "s"})`;
 }

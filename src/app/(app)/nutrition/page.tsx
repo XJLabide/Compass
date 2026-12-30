@@ -6,9 +6,14 @@ import { onSnapshot, serverTimestamp, setDoc } from "firebase/firestore";
 import { BookOpen, History } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
-import { backfillMinDate, isWithinBackfillWindow } from "@/components/checkin/DatePicker";
+import {
+  backfillMinDate,
+  isWithinBackfillWindow,
+  shiftLocalDate,
+} from "@/components/checkin/DatePicker";
 import StartDayPrompt from "@/components/day/StartDayPrompt";
 import NutritionDay from "@/components/nutrition/NutritionDay";
+import { useRecentDays } from "@/components/nutrition/useRecentDays";
 import PastDaysButton from "@/components/today/PastDaysButton";
 import { CARD_LINK_CLASS, CardSkeleton, InlineError } from "@/components/ui/Card";
 import PageHeader from "@/components/ui/PageHeader";
@@ -40,6 +45,7 @@ export default function NutritionPage() {
   const isToday = date === today;
   const canEdit = isWithinBackfillWindow(date, today, backfillMinDate(today));
   const day = useFoodDay(uid, date);
+  const recentDays = useRecentDays(uid, date);
 
   const pickDate = useCallback(
     (next: string) => router.replace(next === today ? "/nutrition" : `/nutrition?date=${next}`),
@@ -112,7 +118,7 @@ export default function NutritionPage() {
       ) : day.failed ? (
         // Logging onto a day that did not load would replace its food.
         <InlineError>Couldn&apos;t load this day&apos;s food. Reload the page to try again.</InlineError>
-      ) : !day.items ? (
+      ) : !day.items || !recentDays ? (
         <DaySkeleton />
       ) : (
         <div>
@@ -126,6 +132,9 @@ export default function NutritionPage() {
             title={isToday ? "Left to eat today" : `Left on ${shortDate(date)}`}
             items={day.items}
             profile={effectiveProfile}
+            isToday={isToday}
+            recentDays={recentDays}
+            dayBefore={shiftLocalDate(date, -1)}
             readOnly={!canEdit}
             libraryOpen={libraryOpen}
             onLibraryOpenChange={setLibraryOpen}
