@@ -6,6 +6,7 @@ import { useRouter, usePathname } from "next/navigation";
 import clsx from "clsx";
 
 import { useQuickCapture } from "@/lib/ui/quickCapture";
+import { useIsTabBarHidden } from "@/lib/ui/tabBarVisibility";
 import { useBodyScrollLock } from "@/lib/ui/useBodyScrollLock";
 import {
   Home,
@@ -92,6 +93,7 @@ export default function BottomTabBar() {
   }, [moreOpen]);
 
   const moreActive = isInMoreSection(pathname);
+  const isHidden = useIsTabBarHidden();
 
   const renderTab = ({ href, label, Icon }: Tab) => {
     const active = isActive(pathname, href);
@@ -116,6 +118,8 @@ export default function BottomTabBar() {
       </li>
     );
   };
+
+  if (isHidden) return null;
 
   return (
     <>

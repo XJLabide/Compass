@@ -153,9 +153,13 @@ Use these instead of drawing a page's own version. All are in `src/components/ui
 | `LineChart` | A small line over time, from three points up |
 | `ConfirmDialog` | Asking before something is lost |
 
+## A screen with its own bottom bar
+
+A workout in progress keeps weight, reps and the log button fixed at the bottom on phones, in place of the tab bar (`useHideTabBar`). Use this only where one action repeats for the whole visit. The bar rises above the keyboard, the page leaves room under its last button, and the round back button at the top is the way out.
+
 ## Known differences
 
-The workout in progress, the program editor, exercise, activity and day details, setup and sign-in have not been rebuilt yet. Do not copy their details.
+The program editor, exercise, activity and day details, setup and sign-in have not been rebuilt yet. Do not copy their details.
 
 Bank card artwork in Finances is drawn like the real cards, so it is exempt from the 12px rule and its shapes may run past the card's edge. Mark it with `data-artwork`.
 

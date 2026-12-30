@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { clearEmulators, seedUserDocument, signIn } from "./fixtures/auth";
 import { seedCalendar } from "./fixtures/calendar";
-import { seedActivity, seedProgram } from "./fixtures/fitness";
+import { seedActivity, seedProgram, seedWorkout } from "./fixtures/fitness";
 import { seedGoals } from "./fixtures/goals";
 import { daysAgo, seedBusyHome } from "./fixtures/home";
 import { seedProjects } from "./fixtures/projects";
@@ -445,6 +445,38 @@ test.describe("phone layout", () => {
       }
       expect(await brokenOnPhones(page), tab).toEqual([]);
     }
+  });
+
+  test("a workout being done, its dialogs, and after finishing", async ({ page }) => {
+    test.slow();
+    await seedWorkout(uid, LONG_NAME);
+    await page.goto("/workout/live");
+    const list = page.getByRole("region", { name: "Exercises" });
+    await expect(list).toBeVisible();
+    expect(await brokenOnPhones(page)).toEqual([]);
+    const expectDialogToFit = async (name: string) => {
+      await expect(page.getByRole("dialog", { name })).toBeVisible();
+      expect(await brokenOnPhones(page, "[role=dialog]"), name).toEqual([]);
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog", { name })).toBeHidden();
+    };
+    await page.getByRole("button", { name: /^Add RPE/ }).click();
+    await expectDialogToFit("How hard was it?");
+    await page.getByRole("button", { name: /Set 1/ }).click();
+    await expectDialogToFit("Set 1 of Back squat");
+
+    // The largest weight still shows in full on the smallest phone.
+    await page.setViewportSize({ width: 320, height: 740 });
+    const weight = page.getByLabel("Weight", { exact: false }).and(page.locator("input"));
+    await weight.fill("102.5");
+    expect(await weight.evaluate((input) => input.scrollWidth <= input.clientWidth)).toBe(true);
+
+    await list.getByRole("button", { name: LONG_NAME }).click();
+    await expect(page.getByRole("heading", { name: LONG_NAME })).toBeVisible();
+    expect(await brokenOnPhones(page)).toEqual([]);
+    await page.goto("/workout/past");
+    await expect(page.getByText("Workout finished")).toBeVisible();
+    expect(await brokenOnPhones(page)).toEqual([]);
   });
 
   test("a chat with Nori and its list of chats", async ({ page }) => {

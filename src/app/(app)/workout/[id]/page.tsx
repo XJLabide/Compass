@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { CalendarCheck, ChevronLeft, Flag, Pencil, Plus } from "lucide-react";
 import {
   doc,
   onSnapshot,
@@ -24,8 +25,17 @@ import type {
   SessionDoc,
 } from "@/lib/db/types";
 
-import ExerciseCard from "@/components/workout/ExerciseCard";
-import QuickAddExercise from "@/components/workout/QuickAddExercise";
+import Card, { CARD_LINK_CLASS, CardSkeleton, InlineError } from "@/components/ui/Card";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import RowMenu, { type RowAction } from "@/components/ui/RowMenu";
+import CurrentExercise, { repRange } from "@/components/workout/CurrentExercise";
+import EditSetDialog, { type EditableSet } from "@/components/workout/EditSetDialog";
+import ExerciseList from "@/components/workout/ExerciseList";
+import ExerciseSwapPicker, { buildPickerPool } from "@/components/workout/ExerciseSwapPicker";
+import FinishedWorkout from "@/components/workout/FinishedWorkout";
+import { Dock, DoneActions, LogForm } from "@/components/workout/LogDock";
+import SetList from "@/components/workout/SetList";
+import WaitingSetsNotice from "@/components/workout/WaitingSetsNotice";
 import EditPlannedExercisesDialog, {
   type PlannedExerciseSwap,
 } from "@/components/workout/EditPlannedExercisesDialog";
@@ -51,44 +61,24 @@ import {
   writeSetOperations,
   type SetOperation,
 } from "@/lib/workout/offlineSets";
-import { Calendar, Pencil } from "lucide-react";
+import { countLabel } from "@/lib/fitness/format";
+import { longDate } from "@/lib/today/dates";
+import { SOLID_BUTTON_CLASS } from "@/lib/ui/heroStyles";
+import { useHideTabBar } from "@/lib/ui/tabBarVisibility";
 
-/** Format a YYYY-MM-DD string for display, e.g. "May 22, 2026". */
-function formatLocalDate(yyyyMmDd: string): string {
-  // Parse as local midnight to avoid UTC-shift display issues.
-  const [year, month, day] = yyyyMmDd.split("-").map(Number);
-  return new Date(year, (month ?? 1) - 1, day ?? 1).toLocaleDateString("en-US", {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-  });
-}
+/** How long new sets may take to sync before the screen mentions it. */
+const SLOW_SYNC_MS = 3_000;
 
 /**
- * `/workout/[id]` — live session logger.
+ * `/workout/[id]`: a workout while it is being done, and once it is finished.
  *
- * Responsibilities now (fn-4-p9x.2 + .3):
- *   - Subscribe to the session, profile (unit system), and active program.
- *   - Render one `ExerciseCard` per planned exercise plus any unplanned
- *     exercises the user has quick-added (which surface via session.sets
- *     entries whose exerciseId doesn't match a planned slot).
- *   - Append-only writes to `sets[]` via immutable replacement.
- *   - Cross-session prefill (.3): on mount, fetch the most recent COMPLETED
- *     session of the same `programSessionId`, derive the heaviest set per
- *     exerciseId, and pass as a "ghost" hint to each card.
- *   - Quick-add unplanned exercise (.3): appends a placeholder zero-set to
- *     `sets[]` so the exercise surfaces as its own card.
- *   - Finish session (.3): write `status=completed`, `finishedAt`,
- *     `durationMin`, fire the (placeholder) PR detection hook, and route
- *     back to `/workout`.
- *
- * Out of scope:
- *   - PR detection logic (.4) — wired via `runPRDetectionPlaceholder`.
- *   - In-progress session recovery + 48h edit window (.5).
- *
- * Fallback when `programSessionId` is missing / legacy: we synthesize one
- * `PlannedExercise` per distinct exerciseId already present in `sets[]` so
- * the lifter keeps a usable surface.
+ * - One exercise at a time. Weight, reps and the log button stay fixed at the
+ *   bottom on phones, in place of the tab bar.
+ * - New sets go into a queue on the device first and sync from there, so they
+ *   can be logged offline. Changing or deleting a saved set needs a connection
+ *   (ADR 0009).
+ * - Exercises come from this workout's own plan, or its program slot. Anything
+ *   else that has sets is listed after them, without a target.
  */
 export default function WorkoutSessionPage() {
   const params = useParams<{ id: string }>();
@@ -101,6 +91,9 @@ export default function WorkoutSessionPage() {
   const [serverSession, setServerSession] = useState<SessionDoc | null>(null);
   const [pendingSets, setPendingSets] = useState<SetOperation[]>([]);
   const pendingSetsRef = useRef<SetOperation[]>([]);
+  // Sets the server has confirmed, kept until the workout we receive has them.
+  // Without this a set could vanish for a moment between the two.
+  const [confirmedSets, setConfirmedSets] = useState<SetOperation[]>([]);
   const [online, setOnline] = useState(true);
   const [retrySync, setRetrySync] = useState(0);
   const [syncingSets, setSyncingSets] = useState(false);
@@ -108,11 +101,19 @@ export default function WorkoutSessionPage() {
   const [setSyncError, setSetSyncError] = useState("");
   const syncingSetsRef = useRef(false);
   const session = useMemo(
-    () => serverSession ? { ...serverSession, sets: applySetOperations(serverSession.sets ?? [], pendingSets) } : null,
-    [serverSession, pendingSets],
+    () => serverSession ? { ...serverSession, sets: applySetOperations(serverSession.sets ?? [], [...confirmedSets, ...pendingSets]) } : null,
+    [serverSession, confirmedSets, pendingSets],
   );
+  useEffect(() => {
+    const received = new Set((serverSession?.sets ?? []).map((set) => set.clientId));
+    setConfirmedSets((current) => {
+      const missing = current.filter((operation) => !received.has(operation.id));
+      return missing.length === current.length ? current : missing;
+    });
+  }, [serverSession, confirmedSets]);
   const [program, setProgram] = useState<ProgramDoc | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [profileLoaded, setProfileLoaded] = useState(false);
 
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -212,6 +213,7 @@ export default function WorkoutSessionPage() {
           sets: applySetOperations(current.sets ?? [], batch),
         } : current);
         const done = new Set(batch.map((operation) => operation.id));
+        setConfirmedSets((current) => [...current, ...batch]);
         setPendingSets((current) => {
           const next = current.filter((operation) => !done.has(operation.id));
           writeSetOperations(user.uid, sessionId, next);
@@ -277,8 +279,14 @@ export default function WorkoutSessionPage() {
     if (!user?.uid) return;
     const unsub = onSnapshot(
       profilePath(user.uid),
-      (snap) => setProfile(snap.data() ?? null),
-      (err) => setError(err.message),
+      (snap) => {
+        setProfile(snap.data() ?? null);
+        setProfileLoaded(true);
+      },
+      (err) => {
+        setError(err.message);
+        setProfileLoaded(true);
+      },
     );
     return () => unsub();
   }, [user?.uid]);
@@ -376,7 +384,10 @@ export default function WorkoutSessionPage() {
       seen.add(s.exerciseId);
       planned.push({
         exerciseId: s.exerciseId,
-        name: getMasterExercise(s.exerciseId)?.name ?? s.exerciseId,
+        name:
+          userExercises.get(s.exerciseId)?.name ??
+          getMasterExercise(s.exerciseId)?.name ??
+          s.exerciseId,
         targetSets: 0,
         repRangeLow: 0,
         repRangeHigh: 0,
@@ -385,7 +396,7 @@ export default function WorkoutSessionPage() {
     });
 
     return planned;
-  }, [session, program]);
+  }, [session, program, userExercises]);
 
   // Group logged sets by exercise for cheap lookup in the render loop.
   // We also strip out any "placeholder" set we wrote on quick-add to anchor
@@ -433,7 +444,7 @@ export default function WorkoutSessionPage() {
       if (!user?.uid || !sessionId || !session) {
         throw new Error("Session not ready.");
       }
-      // Defensive clamp — the SetRow stepper already enforces [1, 10] but
+      // Defensive clamp — the picker already offers only 1 to 10 but
       // we don't trust the call site to have done that.
       const count = Math.max(1, Math.min(10, Math.floor(input.setCount)));
       const existing = session.sets ?? [];
@@ -508,7 +519,7 @@ export default function WorkoutSessionPage() {
   // pruned again at finish time before computing duration / PRs.
   // ---------------------------------------------------------------------------
   const handleQuickAdd = useCallback(
-    async (input: { exerciseId: string; exercise: Exercise }) => {
+    (input: { exerciseId: string }) => {
       if (!user?.uid || !sessionId || !session) return;
       const existing = session.sets ?? [];
       // If the exercise is already represented (planned in the per-session
@@ -554,8 +565,12 @@ export default function WorkoutSessionPage() {
   const handleFinish = useCallback(async () => {
     if (!user?.uid || !sessionId || !session) return;
     if (finishing) return;
+    if (!navigator.onLine) {
+      setFinishError("Finishing needs a connection. Your sets are safe until then.");
+      return;
+    }
     if (pendingSets.length > 0) {
-      setFinishError("Sync your pending sets before finishing this session.");
+      setFinishError("Your newest sets are still syncing. Try again in a moment.");
       return;
     }
     setFinishing(true);
@@ -595,14 +610,15 @@ export default function WorkoutSessionPage() {
         console.warn("PR detection failed:", prErr);
       }
 
-      router.push("/workout");
+      // The page now shows the finished workout.
+      document.body.scrollTo({ top: 0 });
     } catch (err) {
-      const message =
-        err instanceof Error ? err.message : "Failed to finish session.";
-      setFinishError(message);
+      console.error("Finishing the workout failed", err);
+      setFinishError("Couldn't finish the workout. Try again.");
+    } finally {
       setFinishing(false);
     }
-  }, [user?.uid, sessionId, session, finishing, router, pendingSets.length]);
+  }, [user?.uid, sessionId, session, finishing, pendingSets.length]);
 
   // ---------------------------------------------------------------------------
   // Mid-session edit handlers.
@@ -683,220 +699,366 @@ export default function WorkoutSessionPage() {
   }, [session?.plannedExercises, session?.programSessionId, program]);
 
   // ---------------------------------------------------------------------------
-  // Render
+  // What is on screen
   // ---------------------------------------------------------------------------
-  const unitSystem = profile?.unitSystem ?? "metric";
-  const inProgress = session?.status === "in_progress";
-  // 48h edit window: once a session has been completed for >48h, the UI
-  // becomes read-only. Edit affordances (quick-add, set logging) are gated
-  // by `inProgress` so they're already hidden for completed sessions; this
-  // flag surfaces an explicit banner and disables anything that might
-  // otherwise allow late edits (e.g. rules-level guard mirrors this).
-  const isLocked = session ? isPastEditWindow(session) : false;
-  const totalSets = (session?.sets ?? []).filter(
-    (s) => !isPlaceholderSet(s),
-  ).length;
+  // Until one is picked, the current exercise is the first unfinished one.
+  // Logging a set picks its exercise, so the screen does not jump ahead.
+  const [pickedId, setPickedId] = useState<string | null>(null);
+  // Set when more sets than planned are wanted, until one is logged.
+  const [oneMore, setOneMore] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [editOpenForSet, setEditOpenForSet] = useState(false);
+  const [editingSet, setEditingSet] = useState<EditableSet | null>(null);
+  const [confirmingFinish, setConfirmingFinish] = useState(false);
+  const [slowSync, setSlowSync] = useState(false);
 
-  return (
-    <section className="pb-24 lg:pb-8">
+  const isWaiting = pendingSets.length > 0;
+  useEffect(() => {
+    if (!isWaiting) {
+      setSlowSync(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setSlowSync(true), SLOW_SYNC_MS);
+    return () => window.clearTimeout(timer);
+  }, [isWaiting]);
+
+  const pickerPool = useMemo(
+    () => buildPickerPool([...userExercises].map(([id, ex]) => ({ id, ex }))),
+    [userExercises],
+  );
+
+  const unitSystem = profile?.unitSystem ?? "metric";
+  const inProgress = session?.status === "in_progress" && !setConflict;
+  useHideTabBar(inProgress);
+
+  const setCountOf = (exerciseId: string) => setsByExercise.get(exerciseId)?.length ?? 0;
+  const isExerciseDone = ({ exerciseId, targetSets }: PlannedExercise) =>
+    targetSets > 0 && setCountOf(exerciseId) >= targetSets;
+  const current =
+    plannedExercises.find(({ exerciseId }) => exerciseId === pickedId) ??
+    plannedExercises.find((exercise) => !isExerciseDone(exercise)) ??
+    plannedExercises[0];
+  const next = plannedExercises.find(
+    (exercise) => exercise !== current && exercise.targetSets > 0 && !isExerciseDone(exercise),
+  );
+  const loggedCount = plannedExercises.reduce(
+    (sum, { exerciseId }) => sum + setCountOf(exerciseId),
+    0,
+  );
+  const plannedCount = plannedExercises.reduce((sum, { targetSets }) => sum + targetSets, 0);
+  const leftCount = plannedExercises.reduce(
+    (sum, { exerciseId, targetSets }) => sum + Math.max(0, targetSets - setCountOf(exerciseId)),
+    0,
+  );
+  const waitingIds = new Set(pendingSets.map(({ id }) => id));
+  const waitingSets = pendingSets.map(({ set }) => set).filter((set) => !isPlaceholderSet(set));
+
+  const selectExercise = (exerciseId: string) => {
+    setPickedId(exerciseId);
+    setOneMore(false);
+    document.body.scrollTo({ top: 0 });
+  };
+  const askToFinish = () => {
+    setFinishError(null);
+    if (leftCount > 0) setConfirmingFinish(true);
+    else void handleFinish();
+  };
+
+  const canFixDate =
+    session?.status === "completed" &&
+    session.localDate !== actualDate &&
+    !isPastEditWindow(session);
+  const menu: RowAction[] = inProgress
+    ? [
+        { label: "Edit plan", Icon: Pencil, onSelect: () => setEditOpen(true), opensDialog: true },
+        { label: "Add exercise", Icon: Plus, onSelect: () => setAdding(true), opensDialog: true },
+        { label: "Finish workout", Icon: Flag, onSelect: askToFinish, opensDialog: true },
+      ]
+    : canFixDate
+      ? [
+          {
+            label: `Move to today, ${longDate(actualDate)}`,
+            Icon: CalendarCheck,
+            onSelect: () => void fixDateToToday(),
+            disabled: dateFixing,
+          },
+        ]
+      : [];
+
+  const header = (
+    <header className="flex items-center gap-2">
       <Link
         href="/workout"
-        className="text-xs font-medium text-muted hover:text-neutral-200"
+        aria-label="Back to Fitness"
+        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#202023] text-white transition-colors hover:bg-[#2a2a2e] focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
       >
-        ← Workout
+        <ChevronLeft aria-hidden="true" className="h-5 w-5" />
       </Link>
-
-      <div className="mt-2 flex items-baseline justify-between gap-3">
-        <h1 className="text-2xl font-semibold text-neutral-100">
-          {session?.name ?? "Session"}
+      <div className="min-w-0 flex-1">
+        <h1 className="line-clamp-2 break-words text-lg font-semibold leading-tight text-white">
+          {session?.name ?? "Workout"}
         </h1>
-        <div className="flex items-center gap-2">
-          {inProgress && !isLocked ? (
+        {session ? (
+          <p className="text-sm tabular-nums text-neutral-400">
+            {!inProgress
+              ? longDate(session.localDate)
+              : plannedCount > 0
+                ? `${loggedCount} of ${loggedCount + leftCount} sets logged`
+                : `${countLabel(loggedCount, "set")} logged`}
+          </p>
+        ) : null}
+      </div>
+      {menu.length > 0 ? <RowMenu name="this workout" actions={menu} /> : null}
+    </header>
+  );
+
+  // Weights wait for the profile, which says whether they are in kg or lb.
+  if (!loaded || !session || !profileLoaded) {
+    return (
+      <div className="space-y-3">
+        {header}
+        {error ? (
+          <InlineError>Couldn&apos;t load this workout. Reload the page to try again.</InlineError>
+        ) : loaded && !session ? (
+          <p className="text-sm text-neutral-400">
+            This workout isn&apos;t here any more.{" "}
+            <Link href="/workout" className={CARD_LINK_CLASS}>
+              Back to Fitness
+            </Link>
+          </p>
+        ) : (
+          <div role="status">
+            <span className="sr-only">Loading workout</span>
+            <CardSkeleton />
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const showWaiting = inProgress
+    ? !online || (isWaiting && (slowSync || setSyncError !== ""))
+    : isWaiting;
+  const facts = [
+    session.source === "apple_health" ? "Imported from Apple Watch" : null,
+    session.healthKitStatus === "deleted"
+      ? "Removed from Apple Health. Its sets are still here."
+      : null,
+    session.originalLocalDate && session.originalLocalDate !== session.localDate
+      ? `Planned for ${longDate(session.originalLocalDate)}`
+      : null,
+  ].filter(Boolean);
+
+  const currentSets = current ? (setsByExercise.get(current.exerciseId) ?? []) : [];
+  const currentDone = current ? isExerciseDone(current) : false;
+  const lastSet = currentSets[currentSets.length - 1];
+  const lastBest = current ? lastSessionPrefill.get(current.exerciseId) : undefined;
+  const suggestion = lastSet ?? lastBest;
+  const definition = current ? getExerciseDef(current.exerciseId) : null;
+
+  return (
+    // Phones leave room for the fixed bar at the bottom.
+    <div className={inProgress ? "space-y-3 pb-40 md:pb-0" : "space-y-3"}>
+      {header}
+      {error ? (
+        <InlineError>Some of this workout couldn&apos;t load. Reload the page to try again.</InlineError>
+      ) : null}
+      <InlineError>{editError ? "Couldn't save your plan changes. Try again." : null}</InlineError>
+      <InlineError>{dateFixError ? "Couldn't change the date. Try again." : null}</InlineError>
+      {facts.map((fact) => (
+        <p key={fact} className="text-sm text-neutral-400">
+          {fact}
+        </p>
+      ))}
+      {session.linkedHealthKitWorkoutUUID ? (
+        <Link
+          href={`/fitness/activity/health-${session.linkedHealthKitWorkoutUUID}`}
+          className={CARD_LINK_CLASS}
+        >
+          Open the Apple Watch record
+        </Link>
+      ) : null}
+      {showWaiting ? (
+        <WaitingSetsNotice
+          count={waitingSets.length}
+          online={online}
+          finishedElsewhere={!inProgress}
+          busy={syncingSets}
+          error={setSyncError ? "Couldn't sync yet." : ""}
+          onRetry={() => setRetrySync((value) => value + 1)}
+          onRecover={() => void recoverPendingSets()}
+        />
+      ) : null}
+
+      {inProgress ? (
+        <div className="space-y-3 lg:grid lg:grid-cols-[minmax(0,1fr)_24rem] lg:items-start lg:gap-3 lg:space-y-0">
+          <div className="space-y-3">
+            {current ? (
+              <CurrentExercise
+                key={current.exerciseId}
+                exercise={current}
+                setCount={currentSets.length}
+                isDone={currentDone && !oneMore}
+                lastBest={lastBest}
+                unitSystem={unitSystem}
+                gifUrl={definition?.gifUrl}
+                instructions={definition?.instructions}
+              />
+            ) : (
+              <p className="text-sm text-neutral-400">
+                Nothing is planned for this workout. Add your first exercise below.
+              </p>
+            )}
+            {current && currentSets.length > 0 ? (
+              <Card
+                id="workout-sets"
+                title="Your sets"
+                action={
+                  online ? (
+                    <span className="text-sm text-neutral-400">Tap one to change it</span>
+                  ) : null
+                }
+              >
+                <SetList
+                  sets={currentSets}
+                  unitSystem={unitSystem}
+                  waiting={showWaiting ? waitingIds : undefined}
+                  onEdit={(set, number) => {
+                    setEditingSet({ set, title: `Set ${number} of ${current.name}` });
+                    setEditOpenForSet(true);
+                  }}
+                />
+              </Card>
+            ) : null}
+            <ExerciseList
+              exercises={plannedExercises}
+              setsByExercise={setsByExercise}
+              currentId={current?.exerciseId}
+              onSelect={selectExercise}
+              onAdd={() => setAdding(true)}
+            />
             <button
               type="button"
-              onClick={() => setEditOpen(true)}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-neutral-900 px-2.5 text-[11px] font-medium text-neutral-100 transition hover:bg-neutral-800"
-              aria-label="Edit session"
+              disabled={finishing}
+              onClick={askToFinish}
+              className={`${SOLID_BUTTON_CLASS} w-full`}
             >
-              <Pencil aria-hidden="true" className="h-3 w-3 text-accent" />
-              Edit
+              {finishing ? "Finishing..." : "Finish workout"}
             </button>
-          ) : null}
-          {inProgress ? (
-            <span className="inline-flex items-center rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-amber-300">
-              In progress
-            </span>
-          ) : null}
-        </div>
-      </div>
-      <p className="mt-1 flex items-center gap-1 text-xs text-muted">
-        <span className="inline-flex items-center gap-1">
-          <Calendar aria-hidden="true" className="h-3 w-3 shrink-0" />
-          {session?.localDate ? formatLocalDate(session.localDate) : "—"}
-        </span>
-        <span aria-hidden="true"> · </span>
-        {totalSets} {totalSets === 1 ? "set" : "sets"} logged
-      </p>
-      {session?.source === "apple_health" ? <p className="mt-1 text-xs text-muted">Imported from Apple Watch</p> : null}
-      {session?.linkedHealthKitWorkoutUUID ? <p className="mt-1 text-xs text-muted">Apple Watch record: <Link className="text-orange-300 hover:underline" href={"/fitness/activity/health-" + session.linkedHealthKitWorkoutUUID}>Open imported record</Link></p> : null}
-      {session?.healthKitStatus === "deleted" ? <p role="status" className="mt-2 rounded-md border border-border bg-panel px-3 py-2 text-sm text-muted">Removed from Apple Health. This Compass record and its set history are preserved.</p> : null}
-      {session?.originalLocalDate && session.originalLocalDate !== session.localDate ? (
-        <p className="mt-1 text-xs text-muted">Originally planned for {formatLocalDate(session.originalLocalDate)}</p>
-      ) : null}
-      {session?.status === "completed" && session.localDate !== actualDate && !isLocked ? (
-        <button type="button" onClick={() => void fixDateToToday()} disabled={dateFixing} className="mt-2 min-h-11 text-xs font-medium text-accent hover:underline disabled:opacity-50">
-          {dateFixing ? "Updating date…" : `Fix date to ${formatLocalDate(actualDate)}`}
-        </button>
-      ) : null}
-      {dateFixError ? <p role="alert" className="mt-1 text-xs text-red-300">{dateFixError}</p> : null}
-
-      {error ? (
-        <div
-          role="alert"
-          aria-live="polite"
-          className="mt-4 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-300"
-        >
-          {error}
-        </div>
-      ) : null}
-
-      {editError ? (
-        <div
-          role="alert"
-          aria-live="polite"
-          className="mt-4 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-300"
-        >
-          {editError}
-        </div>
-      ) : null}
-
-      {pendingSets.length > 0 ? (
-        <div role="status" aria-live="polite" className="mt-4 rounded-lg border border-border bg-panel p-3 text-sm">
-          <p className="font-medium">
-            {setConflict ? "This workout finished elsewhere; your sets are still saved on this iPhone" : syncingSets ? "Syncing sets…" : online ? "Sets saved on this iPhone; waiting to sync" : "Offline — sets saved on this iPhone"}
-          </p>
-          <p className="mt-1 text-xs text-muted">{pendingSets.length} new {pendingSets.length === 1 ? "set" : "sets"} waiting to sync</p>
-          {setSyncError ? <p className="mt-2 text-xs text-red-300">{setSyncError}</p> : null}
-          {setConflict ? (
-            <div className="mt-3 flex flex-wrap gap-2">
-              <button type="button" onClick={() => void recoverPendingSets()} disabled={syncingSets} className="min-h-11 rounded-md bg-accent px-3 text-xs font-semibold text-neutral-950 disabled:opacity-50">Save pending sets as a new workout</button>
-            </div>
-          ) : online && !syncingSets ? (
-            <button type="button" onClick={() => setRetrySync((value) => value + 1)} className="mt-2 min-h-11 text-xs font-medium text-accent">Retry sync</button>
-          ) : null}
-        </div>
-      ) : null}
-
-      {isLocked ? (
-        <div
-          role="status"
-          aria-live="polite"
-          className="mt-4 rounded-lg border border-neutral-700 bg-neutral-900/60 px-3 py-2 text-sm text-neutral-300"
-        >
-          Read-only — this session finished more than 48 hours ago and can no
-          longer be edited.
-        </div>
-      ) : null}
-
-      {!loaded ? (
-        <p className="mt-6 text-sm text-muted">Loading…</p>
-      ) : !session ? (
-        <p className="mt-6 text-sm text-muted">Session not found.</p>
-      ) : (
-        /* On lg+: 2-column layout — exercise list left, active detail right.
-           Mobile: single column (default, no change). */
-        <div className="mt-6 lg:grid lg:grid-cols-[1fr_360px] lg:gap-6 lg:items-start">
-          {/* Left column: exercise cards */}
-          <div>
-            {plannedExercises.length === 0 ? (
-              <p className="text-sm text-muted">
-                No exercises planned for this session yet. Add one below.
-              </p>
-            ) : (
-              <div className="space-y-4">
-                {plannedExercises.map((planned) => {
-                  const exDef = getExerciseDef(planned.exerciseId);
-                  return (
-                    <ExerciseCard
-                      key={planned.exerciseId}
-                      planned={planned}
-                      loggedSetsForExercise={
-                        setsByExercise.get(planned.exerciseId) ?? []
-                      }
-                      unitSystem={unitSystem}
-                      lastSessionGhost={lastSessionPrefill.get(planned.exerciseId)}
-                      onLogSet={handleLogSet}
-                      onEditSet={handleEditSet}
-                      onDeleteSet={handleDeleteSet}
-                      gifUrl={exDef?.gifUrl}
-                      instructions={exDef?.instructions}
-                    />
-                  );
-                })}
-              </div>
-            )}
-
-            {user?.uid && inProgress ? (
-              <QuickAddExercise
-                uid={user.uid}
-                onSelect={handleQuickAdd}
-                disabled={finishing}
-              />
-            ) : null}
+            <InlineError>{finishError}</InlineError>
           </div>
 
-          {/* Right column (lg+): session controls panel.
-              On mobile this renders below the exercise list in normal flow. */}
-          {inProgress ? (
-            <div className="mt-6 lg:mt-0 lg:sticky lg:top-20">
-              <div className="rounded-xl border border-border bg-neutral-900/40 p-4 space-y-3">
-                <h2 className="text-xs font-medium uppercase tracking-wide text-muted">
-                  Session controls
-                </h2>
-                <button
-                  type="button"
-                  onClick={handleFinish}
-                  disabled={finishing}
-                  className="inline-flex h-11 w-full items-center justify-center rounded-lg bg-accent2 px-4 text-sm font-semibold text-neutral-900 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {finishing ? "Finishing…" : "Finish session"}
-                </button>
-                {finishError ? (
-                  <div
-                    role="alert"
-                    aria-live="polite"
-                    className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-300"
-                  >
-                    {finishError}
-                  </div>
-                ) : null}
-                <div className="border-t border-border pt-3">
-                  <p className="text-xs text-muted">
-                    {totalSets} {totalSets === 1 ? "set" : "sets"} logged
-                  </p>
-                  <p className="mt-0.5 text-xs text-muted">
-                    {session.localDate}
-                  </p>
-                </div>
-              </div>
+          {current ? (
+            <div className="lg:sticky lg:top-6">
+              <Dock label="Log a set">
+                {currentDone && !oneMore ? (
+                  <DoneActions
+                    message={next ? `${current.name} is done.` : "Every planned set is done."}
+                    action={next ? "Next exercise" : finishing ? "Finishing..." : "Finish workout"}
+                    busy={finishing}
+                    onAction={next ? () => selectExercise(next.exerciseId) : askToFinish}
+                    onOneMore={() => {
+                      setPickedId(current.exerciseId);
+                      setOneMore(true);
+                    }}
+                  />
+                ) : (
+                  <LogForm
+                    // A new form for each set. The unit is part of it: a weight
+                    // typed in kg must never be read as lb.
+                    key={`${unitSystem}-${current.exerciseId}-${currentSets.length}`}
+                    unitSystem={unitSystem}
+                    setNumber={currentSets.length + 1}
+                    suggestedKg={suggestion?.weightKg}
+                    suggestedReps={suggestion?.reps ?? (current.repRangeLow || undefined)}
+                    aim={repRange(current, "–") || undefined}
+                    onLog={async (set) => {
+                      await handleLogSet({ exerciseId: current.exerciseId, ...set });
+                      setPickedId(current.exerciseId);
+                      setOneMore(false);
+                    }}
+                  />
+                )}
+                <InlineError>{currentDone && !next ? finishError : null}</InlineError>
+              </Dock>
             </div>
           ) : null}
         </div>
+      ) : (
+        <>
+          {waitingSets.length > 0 ? (
+            <Card id="waiting-sets" title="Sets on this device">
+              <SetList
+                sets={waitingSets}
+                unitSystem={unitSystem}
+                waiting={waitingIds}
+                waitingLabel="Not saved yet"
+              />
+            </Card>
+          ) : null}
+          {session.status === "in_progress" ? null : (
+            <FinishedWorkout
+              session={session}
+              exercises={plannedExercises}
+              setsByExercise={
+                new Map(
+                  [...setsByExercise].flatMap(([id, sets]) => {
+                    const saved = sets.filter((set) => !waitingIds.has(set.clientId ?? ""));
+                    return saved.length > 0 ? [[id, saved] as const] : [];
+                  }),
+                )
+              }
+              unitSystem={unitSystem}
+            />
+          )}
+        </>
       )}
 
-      {/* Mid-session edit dialog */}
+      <EditSetDialog
+        open={editOpenForSet}
+        editing={editingSet}
+        unitSystem={unitSystem}
+        online={online}
+        onSave={handleEditSet}
+        onDelete={handleDeleteSet}
+        onClose={() => setEditOpenForSet(false)}
+      />
+      <ConfirmDialog
+        open={confirmingFinish}
+        title="Finish now?"
+        description={`${countLabel(leftCount, "planned set")} ${leftCount === 1 ? "is" : "are"} not logged yet. The ones you did are kept.`}
+        confirmLabel="Finish workout"
+        cancelLabel="Keep going"
+        onConfirm={() => {
+          setConfirmingFinish(false);
+          void handleFinish();
+        }}
+        onCancel={() => setConfirmingFinish(false)}
+      />
+      {user?.uid ? (
+        <ExerciseSwapPicker
+          open={adding}
+          uid={user.uid}
+          pool={pickerPool}
+          excludeIds={plannedExercises.map(({ exerciseId }) => exerciseId)}
+          onPick={(exerciseId) => {
+            handleQuickAdd({ exerciseId });
+            setAdding(false);
+            selectExercise(exerciseId);
+          }}
+          onCancel={() => setAdding(false)}
+        />
+      ) : null}
       <EditPlannedExercisesDialog
         open={editOpen}
         title="Edit this session"
-        sessionName={session?.name ?? "Session"}
-        sessionId={session?.programSessionId}
+        sessionName={session.name}
+        sessionId={session.programSessionId}
         initial={editInitial}
         loggedExerciseIds={loggedExerciseIds}
         onSave={handleEditSave}
         onCancel={() => setEditOpen(false)}
       />
-
-      {/* Save-swap-to-program prompt */}
       <SaveSwapPrompt
         open={!!programSaveDraft}
         sessionName={programSaveDraft?.sessionName ?? ""}
@@ -905,6 +1067,6 @@ export default function WorkoutSessionPage() {
         onYes={handleSwapYes}
         onNo={handleSwapNo}
       />
-    </section>
+    </div>
   );
 }

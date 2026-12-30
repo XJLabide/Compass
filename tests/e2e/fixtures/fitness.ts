@@ -114,3 +114,51 @@ export async function seedActivity(uid: string, name = "Badminton"): Promise<voi
   ]);
   await Promise.all(seeds.map(([path, seed]) => seedUserDocument(uid, path, seed)));
 }
+
+/**
+ * A workout in progress at `/workout/live` with one of three back squats
+ * logged, and the same workout finished a week ago at `/workout/past`. `name`
+ * is used for the third exercise.
+ */
+export async function seedWorkout(uid: string, name = "Split squat"): Promise<void> {
+  await seedProgram(uid, name);
+  const plannedExercises = [
+    planned("back-squat", "Back squat", 0, [6, 8]),
+    planned("romanian-deadlift", "Romanian deadlift", 1),
+    planned("split-squat", name, 2),
+  ];
+  const session = (days: number) => ({
+    localDate: daysAgo(days),
+    date: new Date(Date.now() - days * 86_400_000),
+    startedAt: new Date(Date.now() - days * 86_400_000 - 1_800_000),
+    source: "compass",
+    activityType: "weight_lifting",
+    name: "Lower body",
+    programSessionId: "lower",
+    plannedExercises,
+  });
+  const set = (exerciseId: string, order: number, weightKg: number, reps: number) => ({
+    clientId: `${exerciseId}-${order}`,
+    exerciseId,
+    order,
+    weightKg,
+    reps,
+  });
+  await seedUserDocument(uid, "sessions/past", {
+    ...session(7),
+    status: "completed",
+    finishedAt: new Date(Date.now() - 7 * 86_400_000),
+    durationMin: 52,
+    sets: [
+      { ...set("back-squat", 0, 80, 8), isPR: true },
+      { ...set("back-squat", 1, 77.5, 8), rpe: 8 },
+      set("romanian-deadlift", 2, 70, 10),
+      set("split-squat", 3, 16, 10),
+    ],
+  });
+  await seedUserDocument(uid, "sessions/live", {
+    ...session(0),
+    status: "in_progress",
+    sets: [set("back-squat", 0, 82.5, 7)],
+  });
+}
