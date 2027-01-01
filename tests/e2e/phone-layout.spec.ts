@@ -25,6 +25,7 @@ const PAGES: { path: string; known: Rule[] }[] = [
   { path: "/fitness/running", known: [] },
   { path: "/fitness/sports", known: [] },
   { path: "/workout", known: [] },
+  { path: "/workout/program", known: [] },
   { path: "/calendar", known: [] },
   { path: "/projects", known: [] },
   { path: "/goals", known: [] },

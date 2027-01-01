@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 
+import { DaysAWeek } from "@/components/fitness/ProgramCards";
 import Block, { BLOCK_STATEMENT_CLASS } from "@/components/ui/Block";
 import Card, { InlineError } from "@/components/ui/Card";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
@@ -95,6 +96,7 @@ export function NextWorkout({
   minutes,
   isEdited = false,
   showExercises = true,
+  programsBelow = false,
   quiet,
   starting,
   error,
@@ -107,6 +109,8 @@ export function NextWorkout({
   minutes?: number;
   isEdited?: boolean;
   showExercises?: boolean;
+  /** The ready-made programs are on the same page. */
+  programsBelow?: boolean;
   quiet: boolean;
   starting: boolean;
   error: string | null;
@@ -147,6 +151,7 @@ export function NextWorkout({
           {more > 0 ? <li className={`!border-0 text-sm ${supporting}`}>and {more} more</li> : null}
         </ul>
       ) : null}
+      {programsBelow ? <DaysAWeek /> : null}
       <div className="mt-5 flex flex-wrap gap-2">
         {next ? (
           <button
@@ -157,6 +162,10 @@ export function NextWorkout({
           >
             {starting ? "Starting..." : "Start workout"}
           </button>
+        ) : programsBelow ? (
+          <a href="#programs-heading" className={primary}>
+            Choose a program
+          </a>
         ) : (
           <Link href="/workout/program" className={primary}>
             {program ? "Edit program" : "Choose a program"}
@@ -184,7 +193,11 @@ export function NextWorkout({
   }
   return (
     <Block labelledBy="next-workout-heading">
-      <h2 id="next-workout-heading" className={`${BLOCK_STATEMENT_CLASS} break-words`}>
+      <h2
+        id="next-workout-heading"
+        tabIndex={-1}
+        className={`${BLOCK_STATEMENT_CLASS} break-words outline-none`}
+      >
         {title}
       </h2>
       {content}

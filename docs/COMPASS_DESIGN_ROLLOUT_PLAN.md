@@ -257,7 +257,7 @@ These are not restyling. Each can be added alone, after its page's step.
 | Feature | Page | Data |
 | --- | --- | --- |
 | Setup checklist and starter buttons | Home, Today, Todos | Exists: they fill in forms already there |
-| Program cards | Fitness | Exists: four programs in `programTemplates.ts` |
+| Program cards | Fitness | **Built.** All four, on Overview and the Program page until there is a program. Tapping a number of days goes to that program. The server is asked first, so a program that failed to load is never replaced. |
 | Quick foods on the page, copy yesterday | Nutrition | **Built.** "Log again" sits right under the calories on phones, not at the end as drawn, so a usual food is one tap away. |
 | Calories this week, with target line | Nutrition | **Built.** Shows from three finished days with food. Today and days without food are left out of the average. Tapping a bar opens that day. |
 | Bodyweight, sleep and mood beside the form | Daily log | **Built.** Bodyweight covers two weeks, because few people weigh in daily. The sleep bars are not links: leaving would lose what is typed. |

@@ -5,6 +5,11 @@ import { serverTimestamp, updateDoc } from "firebase/firestore";
 import { Pencil, Trash2 } from "lucide-react";
 import clsx from "clsx";
 
+import ProgramCards, {
+  DaysAWeek,
+  PROGRAM_NOT_SAVED,
+  useChooseProgram,
+} from "@/components/fitness/ProgramCards";
 import NameDialog, { type NameRequest } from "@/components/program/NameDialog";
 import BackLink from "@/components/ui/BackLink";
 import Block, { BLOCK_STATEMENT_CLASS } from "@/components/ui/Block";
@@ -43,6 +48,7 @@ export default function ProgramPage() {
   const [editing, setEditing] = useState<ProgramSession | null>(null);
   const [editFailed, setEditFailed] = useState(false);
   const [deleting, setDeleting] = useState<ProgramSession | null>(null);
+  const firstProgram = useChooseProgram(uid, program, "program-heading");
   const { error, run } = useGuardedAction("Couldn't save your program. Try again.");
 
   const header = (
@@ -83,16 +89,21 @@ export default function ProgramPage() {
     <div className="space-y-3">
       {header}
       <Block labelledBy="program-heading">
-        <h2 id="program-heading" className={`${BLOCK_STATEMENT_CLASS} line-clamp-3 break-words`}>
+        <h2
+          id="program-heading"
+          tabIndex={-1}
+          className={`${BLOCK_STATEMENT_CLASS} line-clamp-3 break-words outline-none`}
+        >
           {program ? program.name : "Choose a program to start from"}
         </h2>
         <p className="mt-1.5 text-[#c1d2da]">
           {!program
-            ? "Pick a ready-made one or build your own."
+            ? "Pick a ready-made one below, or build your own."
             : sessions.length === 0
               ? "No workouts yet. Add the first one."
               : `${countLabel(sessions.length, "workout")}, ${countLabel(exerciseCount, "exercise")}`}
         </p>
+        {program ? null : <DaysAWeek />}
         <div className="mt-5 flex flex-wrap gap-2">
           {program ? (
             <>
@@ -131,18 +142,35 @@ export default function ProgramPage() {
               >
                 Rename
               </button>
+              <button
+                type="button"
+                onClick={() => setSwitching(true)}
+                className={QUIET_BUTTON_CLASS}
+              >
+                Switch program
+              </button>
             </>
-          ) : null}
-          <button
-            type="button"
-            onClick={() => setSwitching(true)}
-            className={program ? QUIET_BUTTON_CLASS : BLUE_PRIMARY_BUTTON_CLASS}
-          >
-            {program ? "Switch program" : "Choose a program"}
-          </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void firstProgram.choose()}
+              disabled={firstProgram.saving}
+              className={BLUE_PRIMARY_BUTTON_CLASS}
+            >
+              Build your own
+            </button>
+          )}
         </div>
+        <InlineError>{firstProgram.failed === "blank" ? PROGRAM_NOT_SAVED : null}</InlineError>
       </Block>
       <InlineError>{namingOpen || editing ? null : error}</InlineError>
+      {program ? null : (
+        <ProgramCards
+          saving={firstProgram.saving}
+          failed={firstProgram.failed}
+          onChoose={(template) => void firstProgram.choose(template)}
+        />
+      )}
 
       {/* As many columns as fill the row, so none is left empty. */}
       <div
@@ -258,12 +286,14 @@ export default function ProgramPage() {
         }}
         onCancel={() => setDeleting(null)}
       />
-      <SwitchProgramDialog
-        open={switching}
-        uid={uid}
-        currentName={program?.name}
-        onClose={() => setSwitching(false)}
-      />
+      {program ? (
+        <SwitchProgramDialog
+          open={switching}
+          uid={uid}
+          currentName={program.name}
+          onClose={() => setSwitching(false)}
+        />
+      ) : null}
     </div>
   );
 }
