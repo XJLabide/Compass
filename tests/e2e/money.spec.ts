@@ -6,7 +6,7 @@ import {
   signIn,
   signInAs,
 } from "./fixtures/auth";
-import { seedMoney, seedWealth } from "./fixtures/money";
+import { seedBudgetLimits, seedMoney, seedWealth } from "./fixtures/money";
 
 async function signOut(page: Page) {
   await page.goto("/settings#account");
@@ -86,6 +86,36 @@ test.describe("budget, fees and hidden amounts", () => {
     const over = page.getByRole("region", { name: "Over budget by" });
     await expect(over).toContainText("$350.00");
     await expect(over).toContainText("$30,350.00 of $30,000.00 spent");
+  });
+
+  test("the limits closest to running out show in the block", async ({ page }) => {
+    const limits = page.getByRole("region", { name: "Left to spend" }).getByRole("list");
+    await expect(page.getByRole("region", { name: "Left to spend" })).toBeVisible();
+    await expect(limits).toHaveCount(0);
+
+    await seedBudgetLimits(uid);
+    const rows = limits.getByRole("button");
+    // Health and Transport are both unspent. Only three fit, so Transport is left to the Budget tab.
+    await expect(rows).toHaveText([
+      /Bills\s*\$5,000\.00 over/,
+      /Food\s*\$650\.00 left/,
+      /Health\s*\$100\.00 left/,
+    ]);
+    // Spending moves them at once. Food is chosen already.
+    await page.locator("#cashflow-amount").fill("700");
+    await page.getByRole("button", { name: "Save entry" }).click();
+    await expect(rows.nth(1)).toHaveText(/Food\s*\$50\.00 over/);
+
+    await page.getByRole("button", { name: "Hide amounts" }).click();
+    await expect(limits).not.toContainText(/\$\s?\d/);
+    await expect(limits).toContainText("over");
+    await page.getByRole("button", { name: "Show amounts" }).click();
+
+    await rows.first().click();
+    await expect(page.getByRole("tab", { name: "Budget" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("region", { name: "Category limits" })).toContainText("Transport");
+    // Listed in full beside it, so not in the block too.
+    await expect(limits).toHaveCount(0);
   });
 
   test("Hide amounts masks every amount, on both pages", async ({ page }) => {

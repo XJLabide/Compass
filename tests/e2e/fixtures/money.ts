@@ -78,3 +78,22 @@ export async function seedWealth(uid: string, name = "Vanguard S&P 500"): Promis
     seedUserDocument(uid, "portfolio/voo", { ticker: "VOO", name, category: "etf", shares: 2 }),
   ]);
 }
+
+/** The budget in `seedMoney` with four limits: one passed, and three with some left. */
+export async function seedBudgetLimits(uid: string, category = "health"): Promise<void> {
+  await seedUserDocument(uid, "budgets/current", {
+    name: "This month",
+    mode: "allowance",
+    amountMinor: 3_000_000,
+    currency: "USD",
+    startDate: daysAgo(3),
+    endDate: daysAgo(-10),
+    active: true,
+    categoryBudgetsMinor: {
+      transport: 200_000,
+      food: 200_000,
+      bills: 1_500_000,
+      [category]: 10_000,
+    },
+  });
+}
