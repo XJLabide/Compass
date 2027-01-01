@@ -11,6 +11,7 @@ import { FIELD_CLASS, FIELD_LABEL_CLASS, TextAreaField, TextField } from "@/comp
 import PageDialog, { PageDialogBody, PageDialogFooter } from "@/components/ui/PageDialog";
 import type { ProjectColumn, ProjectContentPlatform, ProjectType } from "@/lib/db/types";
 import { DEFAULT_PROJECT_COLUMNS, makeColumnId } from "@/lib/projects/kanban";
+import { PROJECT_STARTERS, type ProjectStarter } from "@/lib/projects/starters";
 import { CARD_BUTTON_CLASS, SUBMIT_BUTTON_CLASS } from "@/lib/ui/heroStyles";
 
 export interface ProjectDraft {
@@ -22,12 +23,15 @@ export interface ProjectDraft {
   topic: string;
   contentPlatforms: ProjectContentPlatform[];
   columns: ProjectColumn[];
+  /** Titles of the todos to add to its first column. */
+  todos: readonly string[];
 }
 
-export function newProjectDraft(name = ""): ProjectDraft {
+export function newProjectDraft(name = "", starter?: ProjectStarter): ProjectDraft {
   return {
-    name,
-    type: "dev",
+    name: name.trim() ? name : (starter?.name ?? ""),
+    type: starter?.type ?? "dev",
+    todos: starter?.todos ?? [],
     description: "",
     repositoryUrl: "",
     techStackInput: "",
@@ -50,6 +54,11 @@ const PLATFORMS: ProjectContentPlatform[] = [
   "newsletter",
   "podcast",
 ];
+const STARTS = [
+  { id: "empty", label: "Empty board" },
+  ...PROJECT_STARTERS.map(({ id, name }) => ({ id, label: name })),
+] as const;
+type StartId = (typeof STARTS)[number]["id"];
 const MAX_COLUMNS = 12;
 const ICON_BUTTON_CLASS =
   "flex h-11 w-10 shrink-0 items-center justify-center rounded-full text-neutral-300 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-white disabled:cursor-not-allowed disabled:opacity-40";
@@ -57,6 +66,7 @@ const ICON_BUTTON_CLASS =
 export default function CreateProjectDialog({
   open,
   initialName,
+  starter,
   saving,
   error,
   onClose,
@@ -64,6 +74,7 @@ export default function CreateProjectDialog({
 }: {
   open: boolean;
   initialName: string;
+  starter?: ProjectStarter;
   saving: boolean;
   error: string | null;
   onClose: () => void;
@@ -78,25 +89,45 @@ export default function CreateProjectDialog({
       title="New project"
       description="Only a name is needed. The board is ready to use as it is."
     >
-      <CreateForm initialName={initialName} saving={saving} error={error} onCreate={onCreate} />
+      <CreateForm
+        initialName={initialName}
+        starter={starter}
+        saving={saving}
+        error={error}
+        onCreate={onCreate}
+      />
     </PageDialog>
   );
 }
 
 function CreateForm({
   initialName,
+  starter,
   saving,
   error,
   onCreate,
 }: {
   initialName: string;
+  starter?: ProjectStarter;
   saving: boolean;
   error: string | null;
   onCreate: (draft: ProjectDraft) => void;
 }) {
-  const [draft, setDraft] = useState(() => newProjectDraft(initialName));
+  const [draft, setDraft] = useState(() => newProjectDraft(initialName, starter));
+  const [start, setStart] = useState<StartId>(starter?.id ?? "empty");
   const update = (patch: Partial<ProjectDraft>) =>
     setDraft((current) => ({ ...current, ...patch }));
+  const chooseStart = (id: StartId) => {
+    const previous = PROJECT_STARTERS.find((other) => other.id === start);
+    const next = PROJECT_STARTERS.find((other) => other.id === id);
+    setStart(id);
+    update({
+      todos: next?.todos ?? [],
+      // A name that was typed stays. One that came with a board changes with it.
+      ...(!draft.name.trim() || draft.name === previous?.name ? { name: next?.name ?? "" } : {}),
+      ...(next ? { type: next.type } : {}),
+    });
+  };
   const { columns } = draft;
   const setColumns = (next: ProjectColumn[]) =>
     update({ columns: next.map((column, order) => ({ ...column, order })) });
@@ -127,6 +158,12 @@ function CreateForm({
             value={draft.name}
             onChange={(event) => update({ name: event.target.value })}
           />
+          <ChoiceGroup label="Start with" options={STARTS} value={start} onChange={chooseStart} />
+          {draft.todos.length > 0 ? (
+            <p className="text-sm text-neutral-400">
+              Adds {draft.todos.length} todos: {draft.todos.join(", ")}.
+            </p>
+          ) : null}
           <ChoiceGroup
             label="Type"
             options={PROJECT_TYPES}
