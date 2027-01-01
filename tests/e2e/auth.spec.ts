@@ -212,7 +212,8 @@ test("a different account cannot see another user's goals or calendar data", asy
   expect(secondUid).not.toBe(firstUid);
 
   await page.goto("/goals");
-  await expect(page.getByRole("heading", { name: "Goals" })).toBeVisible();
+  // Shown only once this account's goals have loaded, and there are none.
+  await expect(page.getByRole("region", { name: "What do you want to be true" })).toBeVisible();
   await expect(page.getByText("First account private goal")).toHaveCount(0);
   expect(await readFirestoreFields(page, `users/${secondUid}/goals/private-goal`)).toBeNull();
   expect(
