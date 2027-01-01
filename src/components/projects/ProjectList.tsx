@@ -6,6 +6,7 @@ import clsx from "clsx";
 
 import { platformLabel, projectTypeLabel } from "@/components/projects/ProjectBranding";
 import ProjectFacts, { hasProjectFacts } from "@/components/projects/ProjectFacts";
+import ProgressCards from "@/components/projects/ProgressCards";
 import ProjectTodo, { type TodoToggle } from "@/components/projects/ProjectTodo";
 import Block, { BLOCK_STATEMENT_CLASS } from "@/components/ui/Block";
 import Card, { CARD_LINK_CLASS, InlineError } from "@/components/ui/Card";
@@ -15,9 +16,21 @@ import PageHeader from "@/components/ui/PageHeader";
 import PageTabs from "@/components/ui/PageTabs";
 import type { ProjectType } from "@/lib/db/types";
 import { countLabel } from "@/lib/fitness/format";
-import { openTodosByNext, projectStats, projectTypeOf } from "@/lib/projects/progress";
+import {
+  dueSoon,
+  finishedByDay,
+  finishedLately,
+  openTodosByNext,
+  projectStats,
+  projectTypeOf,
+} from "@/lib/projects/progress";
+import { PROJECT_STARTERS, type ProjectStarter } from "@/lib/projects/starters";
 import type { ProjectRow, TodoRow } from "@/lib/todos/completion";
-import { BLUE_PRIMARY_BUTTON_CLASS, QUIET_BUTTON_CLASS } from "@/lib/ui/heroStyles";
+import {
+  BLUE_PRIMARY_BUTTON_CLASS,
+  CARD_BUTTON_CLASS,
+  QUIET_BUTTON_CLASS,
+} from "@/lib/ui/heroStyles";
 
 type TypeFilter = "all" | ProjectType;
 const FILTERS: readonly { id: TypeFilter; label: string }[] = [
@@ -33,6 +46,8 @@ const PROJECT_GIVES = [
 ] as const;
 /** Open todos listed on each project's card. */
 const TODOS_ON_CARD = 2;
+/** As many columns as fit, and always the full width. */
+const CARD_GRID_CLASS = "grid gap-3 md:grid-cols-[repeat(auto-fit,minmax(18rem,1fr))]";
 
 function matches({ data }: ProjectRow, term: string): boolean {
   return [
@@ -54,6 +69,8 @@ export default function ProjectList({
   todos,
   toggle,
   error,
+  actualDate,
+  timezone,
   creating,
   createError,
   onOpen,
@@ -64,16 +81,20 @@ export default function ProjectList({
   todos: TodoRow[];
   toggle: TodoToggle;
   error: string | null;
+  /** The date on the calendar, which can be after the day that is open. */
+  actualDate: string;
+  timezone: string;
   creating: boolean;
   createError: string | null;
   onOpen: (id: string) => void;
   /** Creates a project from a name alone. */
   onCreate: (name: string) => void;
   /** Opens the full form, with whatever was typed as its name. */
-  onNewProject: (name?: string) => void;
+  onNewProject: (name?: string, starter?: ProjectStarter) => void;
 }) {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<TypeFilter>("all");
+  const [firstName, setFirstName] = useState("");
 
   const cards = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -88,6 +109,20 @@ export default function ProjectList({
       });
   }, [projects, todos, search, filter]);
 
+  const progress = useMemo(() => {
+    const projectNames = new Map(cards.map(({ project }) => [project.id, project.data.name]));
+    const shown = todos.filter((row) => projectNames.has(row.data.projectId ?? ""));
+    const due = dueSoon(shown, toggle.today);
+    const finished = finishedLately(shown, actualDate, timezone);
+    return {
+      projectNames,
+      // One project's own card already lists its first ones.
+      due: cards.length > 1 || due.length > TODOS_ON_CARD ? due : [],
+      finished,
+      week: finishedByDay(finished, actualDate),
+    };
+  }, [cards, todos, toggle.today, actualDate, timezone]);
+
   if (projects.length === 0) {
     return (
       <div className="space-y-3">
@@ -96,11 +131,36 @@ export default function ProjectList({
         </div>
         <InlineError>{error}</InlineError>
         <FirstProject
+          name={firstName}
+          onNameChange={setFirstName}
           saving={creating}
           error={createError}
           onCreate={onCreate}
           onMore={onNewProject}
         />
+        <h2 className="pt-3 text-xl font-semibold text-white">Or start from a board</h2>
+        <div className={CARD_GRID_CLASS}>
+          {PROJECT_STARTERS.map((starter) => (
+            <Card key={starter.id} id={`starter-${starter.id}`} title={starter.name}>
+              <p className="text-sm text-neutral-400">{TYPE_NAMES[starter.type]}</p>
+              <ul className="mt-1 divide-y divide-white/10 text-sm text-neutral-100">
+                {starter.todos.map((title) => (
+                  <li key={title} className="py-2.5">
+                    {title}
+                  </li>
+                ))}
+              </ul>
+              <button
+                type="button"
+                aria-label={`Use the ${starter.name} board`}
+                onClick={() => onNewProject(firstName, starter)}
+                className={`${CARD_BUTTON_CLASS} mt-2`}
+              >
+                Use this board
+              </button>
+            </Card>
+          ))}
+        </div>
         <Card id="project-gives" title="What a project gives you">
           <ul className="grid gap-4 text-sm md:grid-cols-3">
             {PROJECT_GIVES.map(([title, detail]) => (
@@ -149,7 +209,7 @@ export default function ProjectList({
           {search.trim() ? "No project matches that." : `No ${filter} projects yet.`}
         </p>
       ) : (
-        <div className="grid items-start gap-3 md:grid-cols-2 xl:grid-cols-3">
+        <div className={CARD_GRID_CLASS}>
           {cards.map(({ project, stats, next }) => (
             <Card
               key={project.id}
@@ -196,6 +256,9 @@ export default function ProjectList({
           ))}
         </div>
       )}
+      <div className={`${CARD_GRID_CLASS} empty:hidden`}>
+        <ProgressCards {...progress} today={toggle.today} onOpen={onOpen} />
+      </div>
     </div>
   );
 }
@@ -241,17 +304,20 @@ function NextBlock({
 }
 
 function FirstProject({
+  name,
+  onNameChange,
   saving,
   error,
   onCreate,
   onMore,
 }: {
+  name: string;
+  onNameChange: (name: string) => void;
   saving: boolean;
   error: string | null;
   onCreate: (name: string) => void;
   onMore: (name: string) => void;
 }) {
-  const [name, setName] = useState("");
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (name.trim() && !saving) onCreate(name);
@@ -270,7 +336,7 @@ function FirstProject({
           placeholder="Name your project"
           autoComplete="off"
           value={name}
-          onChange={(event) => setName(event.target.value)}
+          onChange={(event) => onNameChange(event.target.value)}
           className={`${BLOCK_FIELD_CLASS} h-11`}
         />
         <div className="flex flex-wrap gap-2 pt-1">

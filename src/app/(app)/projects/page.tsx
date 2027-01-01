@@ -10,7 +10,6 @@ import {
   orderBy,
   query,
   serverTimestamp,
-  setDoc,
   updateDoc,
   writeBatch,
   type UpdateData,
@@ -43,6 +42,7 @@ import {
   sortProjectTodos,
 } from "@/lib/projects/kanban";
 import { parseTechStack, sortProjects } from "@/lib/projects/progress";
+import type { ProjectStarter } from "@/lib/projects/starters";
 import { setTodoDone, type ProjectRow, type TodoRow } from "@/lib/todos/completion";
 import { useGuardedAction } from "@/lib/ui/useGuardedAction";
 
@@ -61,7 +61,7 @@ type Confirming = { kind: "archive" | "delete"; project: ProjectRow } | { kind: 
 
 export default function ProjectsPage() {
   const { uid } = useUserData();
-  const { activeDate: today, hasActiveDay } = useActiveDay();
+  const { activeDate: today, actualDate, hasActiveDay, timezone } = useActiveDay();
   const [projects, setProjects] = useState<ProjectRow[] | null>(null);
   const [todos, setTodos] = useState<TodoRow[] | null>(null);
   const [activeProjectId, setActiveProjectId] = useState("");
@@ -70,6 +70,7 @@ export default function ProjectsPage() {
 
   const [createOpen, setCreateOpen] = useState(false);
   const [createName, setCreateName] = useState("");
+  const [createStarter, setCreateStarter] = useState<ProjectStarter>();
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [boardDialogOpen, setBoardDialogOpen] = useState(false);
@@ -98,7 +99,14 @@ export default function ProjectsPage() {
     );
     const unsubTodos = onSnapshot(
       query(todosPath(uid), orderBy("createdAt", "desc")),
-      (snap) => setTodos(snap.docs.map((row) => ({ id: row.id, data: row.data() }))),
+      (snap) =>
+        setTodos(
+          snap.docs.map((row) => ({
+            id: row.id,
+            // A todo just ticked here counts as finished now, also while offline.
+            data: row.data({ serverTimestamps: "estimate" }),
+          })),
+        ),
       fail,
     );
     return () => {
@@ -175,8 +183,21 @@ export default function ProjectsPage() {
     setCreating(true);
     setCreateError(null);
     const ref = doc(projectsPath(uid));
+    const batch = writeBatch(ref.firestore);
+    batch.set(ref, payload as unknown as ProjectDoc);
+    draft.todos.forEach((title, index) =>
+      batch.set(doc(todosPath(uid)), {
+        title,
+        done: false,
+        projectId: ref.id,
+        projectColumnId: columns[0].id,
+        projectOrder: (index + 1) * 1000,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      } as unknown as TodoDoc),
+    );
     const problem = await save(
-      setDoc(ref, payload as unknown as ProjectDoc),
+      batch.commit(),
       "Couldn't create that project. Try again.",
     );
     setCreating(false);
@@ -419,12 +440,15 @@ export default function ProjectsPage() {
           todos={todos}
           toggle={toggle}
           error={error}
+          actualDate={actualDate}
+          timezone={timezone}
           creating={creating}
           createError={createOpen ? null : createError}
           onOpen={openProject}
           onCreate={(name) => void createProject(newProjectDraft(name))}
-          onNewProject={(name = "") => {
+          onNewProject={(name = "", starter) => {
             setCreateName(name);
+            setCreateStarter(starter);
             setCreateError(null);
             setCreateOpen(true);
           }}
@@ -434,6 +458,7 @@ export default function ProjectsPage() {
       <CreateProjectDialog
         open={createOpen}
         initialName={createName}
+        starter={createStarter}
         saving={creating}
         error={createError}
         onClose={() => setCreateOpen(false)}

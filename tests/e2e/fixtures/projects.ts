@@ -58,3 +58,20 @@ export async function seedProjects(uid: string, name = "Portfolio site"): Promis
     }),
   ]);
 }
+
+/** Six todos ticked in the last week, one three weeks ago and one long ago. */
+export async function seedFinishedTodos(uid: string, name = "Collect references"): Promise<void> {
+  const ticked = [0, 0, 1, 3, 3, 3, 21, 45];
+  await Promise.all(
+    ticked.map((days, index) =>
+      seedUserDocument(uid, `todos/finished-${index}`, {
+        title: `${name} ${index + 1}`,
+        done: true,
+        projectId: index % 2 === 0 ? "site" : "video",
+        projectColumnId: index % 2 === 0 ? "done" : "publish",
+        // Later in the list is earlier in the day, so the order is certain.
+        completedAt: new Date(Date.parse(`${daysAgo(days)}T00:00:30Z`) - index),
+      }),
+    ),
+  );
+}

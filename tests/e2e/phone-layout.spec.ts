@@ -4,7 +4,7 @@ import { seedCalendar } from "./fixtures/calendar";
 import { seedActivity, seedProgram, seedWorkout } from "./fixtures/fitness";
 import { seedGoals } from "./fixtures/goals";
 import { daysAgo, seedBusyHome } from "./fixtures/home";
-import { seedProjects } from "./fixtures/projects";
+import { seedFinishedTodos, seedProjects } from "./fixtures/projects";
 import { seedMoney, seedWealth } from "./fixtures/money";
 
 /**
@@ -356,9 +356,15 @@ test.describe("phone layout", () => {
 
   test("Projects, a board and its dialogs", async ({ page }) => {
     test.slow();
-    await seedProjects(uid, LONG_NAME);
     await page.goto("/projects");
+    await expect(page.getByRole("region", { name: "Blog post" })).toBeVisible();
+    expect(await brokenOnPhones(page), "empty").toEqual([]);
+    await seedProjects(uid, LONG_NAME);
+    await seedFinishedTodos(uid, LONG_NAME);
     await expect(page.getByRole("region", { name: "Product video" })).toBeVisible();
+    for (const name of ["Due soon", "Finished lately", "Todos finished"]) {
+      await expect(page.getByRole("region", { name })).toBeVisible();
+    }
     expect(await brokenOnPhones(page)).toEqual([]);
     const expectDialogToFit = async (name: string) => {
       await expect(page.getByRole("dialog", { name })).toBeVisible();
@@ -373,7 +379,7 @@ test.describe("phone layout", () => {
     await expectDialogToFit("New project");
 
     await page.getByRole("button", { name: `Open ${LONG_NAME} board` }).click();
-    for (const column of ["Backlog 2", `${LONG_NAME} 0`, "Done 1"]) {
+    for (const column of ["Backlog 2", `${LONG_NAME} 0`, "Done 5"]) {
       await page.getByRole("tab", { name: column }).click();
       expect(await brokenOnPhones(page), column).toEqual([]);
     }
