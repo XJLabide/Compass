@@ -42,6 +42,15 @@ const TITLE_EXAMPLES: Record<ItemKind, string> = {
   event: "e.g. Study group",
   todo: "e.g. Submit assignment",
 };
+/** What a new item starts as. */
+export interface NewItem {
+  kind: ItemKind;
+  recurrence?: CalendarItemRecurrence;
+  title?: string;
+  startTime?: string;
+  endTime?: string;
+}
+
 const DATE_FIELD_CLASS = "cashflow-date-input [color-scheme:dark]";
 
 function optionalStringField(value: string) {
@@ -62,12 +71,14 @@ export default function CalendarItemDialog({
   uid,
   selectedDate,
   editTarget,
+  newItem,
   onClose,
 }: {
   open: boolean;
   uid: string;
   selectedDate: LocalDate;
   editTarget: CalendarTarget | null;
+  newItem?: NewItem;
   onClose: () => void;
 }) {
   return (
@@ -79,7 +90,13 @@ export default function CalendarItemDialog({
       title={editTarget ? `Edit ${editTarget.kind}` : "Add to calendar"}
       description={editTarget ? editNote(editTarget) : longDate(selectedDate)}
     >
-      <ItemForm uid={uid} selectedDate={selectedDate} editTarget={editTarget} onClose={onClose} />
+      <ItemForm
+        uid={uid}
+        selectedDate={selectedDate}
+        editTarget={editTarget}
+        newItem={newItem}
+        onClose={onClose}
+      />
     </PageDialog>
   );
 }
@@ -88,23 +105,27 @@ function ItemForm({
   uid,
   selectedDate,
   editTarget,
+  newItem,
   onClose,
 }: {
   uid: string;
   selectedDate: LocalDate;
   editTarget: CalendarTarget | null;
+  newItem?: NewItem;
   onClose: () => void;
 }) {
   const isEditing = Boolean(editTarget);
   const selectedDow = weekdayOf(selectedDate);
-  const initialKind = editTarget?.kind ?? "event";
+  const initialKind = editTarget?.kind ?? newItem?.kind ?? "event";
   const initialItem =
     editTarget?.kind === "class" || editTarget?.kind === "event"
       ? editTarget.row.data
       : null;
   const initialTodo = editTarget?.kind === "todo" ? editTarget.row.data : null;
   const [kind, setKind] = useState<ItemKind>(initialKind);
-  const [title, setTitle] = useState(initialItem?.title ?? initialTodo?.title ?? "");
+  const [title, setTitle] = useState(
+    initialItem?.title ?? initialTodo?.title ?? newItem?.title ?? "",
+  );
   const [classWeekdays, setClassWeekdays] = useState<number[]>(
     editTarget?.kind === "class" ? editTarget.row.data.weekdays : [selectedDow],
   );
@@ -114,9 +135,11 @@ function ItemForm({
       : [selectedDow],
   );
   const [startTime, setStartTime] = useState(
-    initialItem?.startTime ?? "09:00",
+    initialItem?.startTime ?? newItem?.startTime ?? "09:00",
   );
-  const [endTime, setEndTime] = useState(initialItem?.endTime ?? "10:15");
+  const [endTime, setEndTime] = useState(
+    initialItem?.endTime ?? newItem?.endTime ?? "10:15",
+  );
   const [location, setLocation] = useState(initialItem?.location ?? "");
   const [termStart, setTermStart] = useState(
     editTarget?.kind === "class" ? editTarget.row.data.startDate ?? "" : "",
@@ -131,7 +154,7 @@ function ItemForm({
   );
   const [eventRecurrence, setEventRecurrence] =
     useState<CalendarItemRecurrence>(
-      editTarget?.kind === "event" ? editTarget.row.data.recurrence : "none",
+      editTarget?.kind === "event" ? editTarget.row.data.recurrence : newItem?.recurrence ?? "none",
     );
   const [todoDueDate, setTodoDueDate] = useState(
     initialTodo?.dueDate ?? selectedDate,

@@ -196,7 +196,7 @@ Built. Calculations and saving are unchanged. Deleting a fee, account or investm
 
 ### Step 9. Calendar
 
-Built. What is saved has not changed. The page is now split into `components/calendar/` and `lib/calendar/items.ts`. Events at the same time sit side by side, and the timeline stretches to fit early and late ones. Agenda lists only days that have something. Planned workouts are in the design but not in Calendar yet; they belong to part 2.
+Built. What is saved has not changed. The page is now split into `components/calendar/` and `lib/calendar/items.ts`. Events at the same time sit side by side, and the timeline stretches to fit early and late ones. Agenda lists only days that have something.
 
 - File: `calendar/page.tsx`.
 - "My Calendar" becomes "Calendar". On phones, month days show dots and the chosen day is listed below.
@@ -262,7 +262,7 @@ These are not restyling. Each can be added alone, after its page's step.
 | Calories this week, with target line | Nutrition | **Built.** Shows from three finished days with food. Today and days without food are left out of the average. Tapping a bar opens that day. |
 | Bodyweight, sleep and mood beside the form | Daily log | **Built.** Bodyweight covers two weeks, because few people weigh in daily. The sleep bars are not links: leaving would lose what is typed. |
 | Due soon, finished this month, todos finished | Projects | Exists: `dueDate` and `completedAt` |
-| Next event on a later day, quick add, planned workouts | Calendar | Exists |
+| Next event on a later day, quick add, planned workouts | Calendar | **Built.** Quick add shows only while the calendar is empty. Planned workouts show from today on, because on past days a plan would read as a missed workout. Days with only a workout get a grey dot, so events still stand out. |
 | Milestones ahead | Goals | **Needs a date field in the goal form.** The data type allows a milestone date, but the app never asks for one, so your milestones have none. |
 | Add next step to Today | Goals | Exists: same action as the reminder on Today |
 | Category amounts in the budget block | Finances | Exists: `categoryBudgetsMinor` |

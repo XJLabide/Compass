@@ -6,11 +6,12 @@ import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import clsx from "clsx";
 
 import Agenda from "@/components/calendar/Agenda";
-import CalendarItemDialog from "@/components/calendar/CalendarItemDialog";
+import CalendarItemDialog, { type NewItem } from "@/components/calendar/CalendarItemDialog";
 import DayGrid from "@/components/calendar/DayGrid";
 import DaySchedule from "@/components/calendar/DaySchedule";
 import ItemRow, { type ItemActions } from "@/components/calendar/ItemRow";
 import NextBlock from "@/components/calendar/NextBlock";
+import QuickAddCard from "@/components/calendar/QuickAddCard";
 import WeekGrid from "@/components/calendar/WeekGrid";
 import Card, { CardSkeleton, InlineError } from "@/components/ui/Card";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
@@ -24,6 +25,7 @@ import {
   buildScheduleItems,
   localToday,
   monthAnchorFromIso,
+  nextEventDate,
   shiftMonth,
   startOfWeekIso,
   viewTitle,
@@ -67,7 +69,7 @@ const STEP_NAMES: Record<CalendarView, string> = {
 const LOAD_ERROR = "Couldn't load your calendar. Reload the page to try again.";
 
 export default function CalendarPage() {
-  const { uid, effectiveProfile } = useUserData();
+  const { uid, effectiveProfile, program } = useUserData();
   const now = useMinuteClock();
   const today = localToday(effectiveProfile?.timezone);
   const [view, setView] = useState<CalendarView>("month");
@@ -100,6 +102,7 @@ export default function CalendarPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
   // Kept while the dialog closes, so its title does not change on the way out.
   const [editing, setEditing] = useState<CalendarTarget | null>(null);
+  const [newItem, setNewItem] = useState<NewItem>();
   const [deleteTarget, setDeleteTarget] = useState<CalendarTarget | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -155,7 +158,8 @@ export default function CalendarPage() {
     };
   }, [uid]);
 
-  const dayItems = (date: LocalDate) => buildScheduleItems(date, items, todos);
+  const dayItems = (date: LocalDate) =>
+    buildScheduleItems(date, items, todos, program, today);
   const withItems = (dates: LocalDate[]) =>
     dates.map((date) => ({ date, items: dayItems(date) }));
 
@@ -217,8 +221,9 @@ export default function CalendarPage() {
     selectDate(addDaysIso(selectedDate, delta * days));
   }
 
-  function openAdd() {
+  function openAdd(item?: NewItem) {
     setEditing(null);
+    setNewItem(item);
     setDialogOpen(true);
   }
 
@@ -246,8 +251,7 @@ export default function CalendarPage() {
   const dayGridProps = {
     today,
     selectedDate,
-    calendarItems: items,
-    todos,
+    itemsOn: dayItems,
     onSelect: selectDate,
   };
   const selectedItems = dayItems(selectedDate);
@@ -255,7 +259,7 @@ export default function CalendarPage() {
   const addToDay = (
     <button
       type="button"
-      onClick={openAdd}
+      onClick={() => openAdd()}
       aria-label={`Add to ${longDate(selectedDate)}`}
       className={CARD_BUTTON_CLASS}
     >
@@ -263,6 +267,13 @@ export default function CalendarPage() {
       Add
     </button>
   );
+
+  const isEmpty = items.length === 0 && todos.length === 0 && !error;
+  const laterDate = nextEventDate(items, today);
+  const laterEntry = laterDate ? buildSchedule(items, null, laterDate)[0] : undefined;
+  const quickAdd = isEmpty ? (
+    <QuickAddCard date={selectedDate} isWide={view !== "month"} onAdd={openAdd} />
+  ) : null;
 
   return (
     <div className="space-y-3">
@@ -305,10 +316,13 @@ export default function CalendarPage() {
         <>
           <NextBlock
             entries={buildSchedule(items, null, today)}
+            later={laterDate && laterEntry ? { date: laterDate, entry: laterEntry } : null}
+            today={today}
             dueCount={todos.filter((row) => row.data.dueDate === today).length}
             time={localTime(now, effectiveProfile?.timezone ?? "")}
-            isEmpty={items.length === 0 && todos.length === 0 && !error}
-            onAdd={openAdd}
+            isEmpty={isEmpty}
+            hasWorkouts={buildDateRange(today, 7).some((date) => dayItems(date).length > 0)}
+            onAdd={() => openAdd()}
           />
 
           {view === "month" ? (
@@ -321,7 +335,7 @@ export default function CalendarPage() {
                   {...dayGridProps}
                 />
               </Card>
-              <div data-testid="selected-day-agenda" className="min-w-0">
+              <div data-testid="selected-day-agenda" className="min-w-0 space-y-3">
                 <Card id="selected-day" title={longDate(selectedDate)} action={addToDay}>
                   {selectedItems.length > 0 ? (
                     <ul className="divide-y divide-white/10">
@@ -333,6 +347,7 @@ export default function CalendarPage() {
                     <p className="text-sm text-neutral-400">Nothing scheduled.</p>
                   )}
                 </Card>
+                {quickAdd}
               </div>
             </div>
           ) : null}
@@ -381,6 +396,7 @@ export default function CalendarPage() {
               />
             </Card>
           ) : null}
+          {view === "month" ? null : quickAdd}
         </>
       )}
 
@@ -390,6 +406,7 @@ export default function CalendarPage() {
           uid={uid}
           selectedDate={selectedDate}
           editTarget={editing}
+          newItem={newItem}
           onClose={() => setDialogOpen(false)}
         />
       ) : null}

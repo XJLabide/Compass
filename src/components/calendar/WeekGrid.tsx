@@ -1,5 +1,6 @@
+import Link from "next/link";
 import clsx from "clsx";
-import { Circle } from "lucide-react";
+import { Circle, Dumbbell } from "lucide-react";
 
 import type { ItemActions } from "@/components/calendar/ItemRow";
 import { InlineError } from "@/components/ui/Card";
@@ -150,6 +151,21 @@ function UntimedItem({ item, actions }: { item: ScheduleItem; actions: ItemActio
         >
           {title}
         </a>
+      </li>
+    );
+  }
+  if (item.href) {
+    return (
+      <li>
+        <Link
+          href={item.href}
+          title={item.title}
+          aria-label={`Open ${item.title}`}
+          className={`${className} gap-2 transition-colors hover:bg-[#343438] focus-visible:outline focus-visible:outline-2 focus-visible:outline-white`}
+        >
+          <Dumbbell aria-hidden="true" className="h-4 w-4 shrink-0 text-neutral-400" />
+          {title}
+        </Link>
       </li>
     );
   }

@@ -1,6 +1,16 @@
 "use client";
 
-import { CalendarDays, ExternalLink, GraduationCap, ListChecks, Pencil, Trash2 } from "lucide-react";
+import Link from "next/link";
+import {
+  CalendarDays,
+  ChevronRight,
+  Dumbbell,
+  ExternalLink,
+  GraduationCap,
+  ListChecks,
+  Pencil,
+  Trash2,
+} from "lucide-react";
 
 import { InlineError } from "@/components/ui/Card";
 import CheckRow from "@/components/ui/CheckRow";
@@ -13,8 +23,15 @@ import {
   type TodoRow,
 } from "@/lib/calendar/items";
 
-export const KIND_ICONS = { class: GraduationCap, event: CalendarDays, todo: ListChecks };
-const KIND_NAMES = { class: "Class", event: "Event", todo: "Todo" };
+export const KIND_ICONS = {
+  class: GraduationCap,
+  event: CalendarDays,
+  workout: Dumbbell,
+  todo: ListChecks,
+};
+const KIND_NAMES = { class: "Class", event: "Event", workout: "Workout", todo: "Todo" };
+const ICON_LINK_CLASS =
+  "flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-neutral-400 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-white";
 
 /** What every view can do with an item. */
 export interface ItemActions {
@@ -35,10 +52,17 @@ export function ItemMenu({ item, actions }: { item: ScheduleItem; actions: ItemA
         target="_blank"
         rel="noreferrer"
         aria-label={`Open ${item.title} in Google Calendar`}
-        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-neutral-400 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+        className={ICON_LINK_CLASS}
       >
         <ExternalLink aria-hidden="true" className="h-5 w-5" />
       </a>
+    );
+  }
+  if (item.href) {
+    return (
+      <Link href={item.href} aria-label={`Open ${item.title}`} className={ICON_LINK_CLASS}>
+        <ChevronRight aria-hidden="true" className="h-5 w-5" />
+      </Link>
     );
   }
   if (!target) return null;
@@ -66,7 +90,7 @@ export function ItemMenu({ item, actions }: { item: ScheduleItem; actions: ItemA
   );
 }
 
-/** A list row: a todo to tick, or an event or class with its time. */
+/** A list row: a todo to tick, or an event, class or planned workout with its time. */
 export default function ItemRow({ item, actions }: { item: ScheduleItem; actions: ItemActions }) {
   const menu = (
     <div className="-mr-2 shrink-0">
@@ -111,6 +135,7 @@ export default function ItemRow({ item, actions }: { item: ScheduleItem; actions
         <p className="flex flex-wrap gap-x-3 text-neutral-400">
           <span className="tabular-nums">{timeLabel(item)}</span>
           {item.location ? <span className="min-w-0 break-words">{item.location}</span> : null}
+          {item.detail ? <span>{item.detail}</span> : null}
         </p>
       </div>
       <span className="shrink-0 text-neutral-400">
