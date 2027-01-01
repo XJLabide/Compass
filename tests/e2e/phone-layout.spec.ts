@@ -5,7 +5,7 @@ import { seedActivity, seedProgram, seedWorkout } from "./fixtures/fitness";
 import { seedGoals } from "./fixtures/goals";
 import { daysAgo, seedBusyHome } from "./fixtures/home";
 import { seedFinishedTodos, seedProjects } from "./fixtures/projects";
-import { seedMoney, seedWealth } from "./fixtures/money";
+import { seedBudgetLimits, seedMoney, seedWealth } from "./fixtures/money";
 
 /**
  * The phone rules every restyled page must meet. See
@@ -261,6 +261,7 @@ test.describe("phone layout", () => {
 
   test("Spending and Transactions, with their dialogs", async ({ page }) => {
     await seedMoney(uid, LONG_NAME);
+    await seedBudgetLimits(uid, LONG_NAME.toLowerCase().slice(0, 32));
     const expectDialogToFit = async (name: string) => {
       await expect(page.getByRole("dialog", { name })).toBeVisible();
       expect(await brokenOnPhones(page, "[role=dialog]")).toEqual([]);
@@ -270,6 +271,7 @@ test.describe("phone layout", () => {
 
     await page.goto("/money");
     await expect(page.getByRole("region", { name: "Left to spend" })).toBeVisible();
+    await expect(page.getByRole("list", { name: "Category limits" })).toBeVisible();
     await expect(page.getByRole("button", { name: `More for ${LONG_NAME}` })).toHaveCount(2);
     expect(await brokenOnPhones(page)).toEqual([]);
     await page.getByRole("button", { name: "Transfer", exact: true }).click();

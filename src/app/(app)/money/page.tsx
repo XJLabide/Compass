@@ -49,6 +49,7 @@ import {
   stageAccountBalanceChange,
 } from "@/lib/money/accountBalanceLedger";
 import { waitForWriteAcknowledgement } from "@/lib/db/writeAck";
+import { categoryLimits, limitsByNeed } from "@/lib/money/limits";
 import { useHideAmounts } from "@/lib/money/useHideAmounts";
 import { CARD_BUTTON_CLASS } from "@/lib/ui/heroStyles";
 import { ensureDefaultCashWallet } from "@/lib/money/defaultCashWallet";
@@ -820,6 +821,8 @@ export default function FinancePage() {
         ? "Withdraw cash"
         : "Transfer money";
 
+  const limitsLeft = limitsByNeed(categoryLimits(activeBudget?.data, profile), spendByCategory);
+
   // The same block leads Spending and Budget.
   const budgetBlock =
     budgets === null ? (
@@ -828,10 +831,13 @@ export default function FinancePage() {
       <SpendingBlock
         budget={activeBudget.data}
         spentMinor={periodExpenseMinor}
+        // The Budget tab lists every limit beside this block.
+        limits={activeTab === "spending" && rows ? limitsLeft : undefined}
         currency={userCurrency}
         hideAmounts={hideAmounts}
         notice={freshStartNotice}
         canStartFresh={budgets !== null}
+        onOpenLimits={() => setActiveTab("budget")}
         onEditBudget={() => setBudgetFormOpen(true)}
         onStartFresh={() => {
           setFreshStartNotice(null);

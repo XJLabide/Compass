@@ -12,6 +12,7 @@ import type { BudgetDoc, Profile } from "@/lib/db/types";
 import { budgetPath } from "@/lib/db/paths";
 import { displayCategory, listExpenseCategories } from "@/lib/money/categories";
 import { formatMinorMoney } from "@/lib/money/currency";
+import { categoryLimits } from "@/lib/money/limits";
 
 type BudgetRow = { id: string; data: BudgetDoc };
 
@@ -35,13 +36,15 @@ export default function CategoryBudgetSection({
   hideAmounts,
 }: CategoryBudgetSectionProps) {
   const categoryOptions = useMemo(() => listExpenseCategories(profile), [profile]);
-  const legacyBudgets = profile?.budgets ?? {};
-  const categoryBudgets = activeBudget?.data.categoryBudgetsMinor ?? legacyBudgets;
+  const categoryBudgets = useMemo(
+    () => categoryLimits(activeBudget?.data, profile),
+    [activeBudget, profile],
+  );
   const totalBudgetMinor = activeBudget?.data.amountMinor ?? 0;
 
   const visibleCategoryIds = useMemo(() => {
     const ids = new Set<string>([
-      ...Object.keys(categoryBudgets).filter((id) => id !== "__monthly_total"),
+      ...Object.keys(categoryBudgets),
       ...spendByCategory.keys(),
       ...SUGGESTED_CATEGORIES,
     ]);
@@ -52,10 +55,10 @@ export default function CategoryBudgetSection({
     return [...known, ...customOrLegacy];
   }, [categoryBudgets, categoryOptions, spendByCategory]);
 
-  const assignedBudgetMinor = Object.entries(categoryBudgets).reduce((total, [categoryId, amount]) => {
-    if (categoryId === "__monthly_total" || !Number.isFinite(amount)) return total;
-    return total + amount;
-  }, 0);
+  const assignedBudgetMinor = Object.values(categoryBudgets).reduce(
+    (total, amount) => total + amount,
+    0,
+  );
   const unassignedMinor = totalBudgetMinor - assignedBudgetMinor;
 
   const [editing, setEditing] = useState(false);
