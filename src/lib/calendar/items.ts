@@ -3,9 +3,12 @@ import type {
   CalendarEventItemDoc,
   CalendarItemDoc,
   LocalDate,
+  ProgramDoc,
   TodoDoc,
 } from "@/lib/db/types";
+import { countLabel } from "@/lib/fitness/format";
 import { longDate, monthDay } from "@/lib/today/dates";
+import { getTodayScheduled } from "@/lib/workout/scheduling";
 
 export type CalendarRow = { id: string; data: CalendarItemDoc };
 export type CalendarClassRow = { id: string; data: CalendarClassItemDoc };
@@ -21,7 +24,8 @@ export type CalendarTarget =
 
 export type ScheduleItem = {
   id: string;
-  kind: ItemKind;
+  /** Planned workouts come from the program, so they are not edited here. */
+  kind: ItemKind | "workout";
   title: string;
   date: LocalDate;
   startTime?: string;
@@ -29,7 +33,12 @@ export type ScheduleItem = {
   location?: string;
   externalSource?: "google_calendar";
   externalUrl?: string;
-  row: CalendarRow | TodoRow;
+  /** Exercises in a planned workout, such as "6 exercises". */
+  detail?: string;
+  /** The page in Compass where a planned workout is started or changed. */
+  href?: string;
+  /** Null for a planned workout. */
+  row: CalendarRow | TodoRow | null;
 };
 
 export const AGENDA_WINDOW_DAYS = 14;
@@ -147,10 +156,33 @@ export function itemOccursOn(item: CalendarItemDoc, iso: LocalDate): boolean {
   return item.date === iso;
 }
 
-/** "09:00 to 10:15", "09:00", or "All day" */
-export function timeLabel({ startTime, endTime }: { startTime?: string; endTime?: string }): string {
+/** The first day after `date` that has an event or class, or null. */
+export function nextEventDate(rows: readonly CalendarRow[], date: LocalDate): LocalDate | null {
+  const tomorrow = addDaysIso(date, 1);
+  const dates = rows.flatMap(({ data }) => {
+    if (data.type === "event" && data.recurrence !== "weekly") {
+      return data.active && data.date && data.date > date ? [data.date] : [];
+    }
+    // A class can start later, such as with the next term.
+    const start = data.type === "class" ? data.startDate : undefined;
+    const from = start && start > tomorrow ? start : tomorrow;
+    return buildDateRange(from, 7).find((iso) => itemOccursOn(data, iso)) ?? [];
+  });
+  return dates.sort()[0] ?? null;
+}
+
+/** "09:00 to 10:15", "09:00", "All day", or "Any time" for a planned workout */
+export function timeLabel({
+  kind,
+  startTime,
+  endTime,
+}: {
+  kind?: string;
+  startTime?: string;
+  endTime?: string;
+}): string {
   if (startTime && endTime) return `${startTime} to ${endTime}`;
-  return startTime || "All day";
+  return startTime || (kind === "workout" ? "Any time" : "All day");
 }
 
 export function minutesFromTime(time?: string): number | null {
@@ -160,10 +192,38 @@ export function minutesFromTime(time?: string): number | null {
   return hours * 60 + minutes;
 }
 
+/**
+ * The workout the program plans for a day. Earlier days have none: the program
+ * may have been different then, and a plan there would read as a missed workout.
+ */
+function plannedWorkout(
+  iso: LocalDate,
+  program: ProgramDoc | null,
+  today: LocalDate,
+): ScheduleItem[] {
+  if (iso < today) return [];
+  const planned = getTodayScheduled(program, weekdayOf(iso));
+  if (planned.kind === "rest") return [];
+  const { id, name, exercises } = planned.session;
+  return [
+    {
+      id,
+      kind: "workout",
+      title: name,
+      date: iso,
+      detail: exercises.length > 0 ? countLabel(exercises.length, "exercise") : undefined,
+      href: iso === today ? "/workout" : "/workout/program",
+      row: null,
+    },
+  ];
+}
+
 export function buildScheduleItems(
   iso: LocalDate,
   calendarRows: CalendarRow[],
   todoRows: TodoRow[],
+  program: ProgramDoc | null,
+  today: LocalDate,
 ): ScheduleItem[] {
   const calendarItems = calendarRows
     .filter((row) => itemOccursOn(row.data, iso))
@@ -191,16 +251,17 @@ export function buildScheduleItems(
       row,
     }));
 
-  return [...calendarItems, ...dueTodos].sort((a, b) => {
+  return [...calendarItems, ...plannedWorkout(iso, program, today), ...dueTodos].sort((a, b) => {
     const byTime = (a.startTime ?? "99:99").localeCompare(b.startTime ?? "99:99");
     if (byTime !== 0) return byTime;
-    const priority = { class: 0, event: 1, todo: 2 };
+    const priority = { class: 0, event: 1, workout: 2, todo: 3 };
     return priority[a.kind] - priority[b.kind];
   });
 }
 
-/** The item to edit or delete, or null when it belongs to Google Calendar. */
+/** The item to edit or delete, or null when it belongs to Google Calendar or the program. */
 export function editTarget(item: ScheduleItem): CalendarTarget | null {
+  if (item.kind === "workout") return null;
   if (item.kind === "todo") return { kind: "todo", row: item.row as TodoRow };
   if (item.kind === "class") return { kind: "class", row: item.row as CalendarClassRow };
   return item.externalSource ? null : { kind: "event", row: item.row as CalendarEventRow };

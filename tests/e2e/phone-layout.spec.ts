@@ -330,8 +330,16 @@ test.describe("phone layout", () => {
 
   test("every Calendar view, with its dialogs", async ({ page }) => {
     test.slow();
-    await seedCalendar(uid, LONG_NAME);
+    // Without an open todo the calendar is empty.
+    await seedUserDocument(uid, "todos/report", { title: LONG_NAME, done: true });
     await page.goto("/calendar");
+    for (const view of ["Agenda", "Month"]) {
+      await page.getByRole("tab", { name: view }).click();
+      await expect(page.getByRole("region", { name: "Quick add" })).toBeVisible();
+      expect(await brokenOnPhones(page), `empty ${view}`).toEqual([]);
+    }
+    await seedProgram(uid, LONG_NAME, LONG_NAME);
+    await seedCalendar(uid, LONG_NAME);
     for (const view of ["Agenda", "Day", "Week", "Month"]) {
       await page.getByRole("tab", { name: view }).click();
       await expect(page.getByRole("button", { name: `More for ${LONG_NAME}` }).first()).toBeVisible();

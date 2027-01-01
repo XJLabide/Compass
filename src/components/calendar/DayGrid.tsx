@@ -1,12 +1,7 @@
 import clsx from "clsx";
 
 import { KIND_ICONS } from "@/components/calendar/ItemRow";
-import {
-  buildScheduleItems,
-  isSameMonth,
-  type CalendarRow,
-  type TodoRow,
-} from "@/lib/calendar/items";
+import { isSameMonth, type ScheduleItem } from "@/lib/calendar/items";
 import type { LocalDate } from "@/lib/db/types";
 import { countLabel } from "@/lib/fitness/format";
 import { DOW_FULL, DOW_LABELS } from "@/lib/routines/helpers";
@@ -17,15 +12,15 @@ const MAX_TITLES = 3;
 
 /**
  * Whole weeks of days to choose from. Phones mark a day that has something
- * with a dot; with `showTitles`, wide screens list what it is.
+ * with a dot, a grey one when that is only a planned workout; with
+ * `showTitles`, wide screens list what it is.
  */
 export default function DayGrid({
   days,
   month,
   today,
   selectedDate,
-  calendarItems,
-  todos,
+  itemsOn,
   showTitles = false,
   onSelect,
 }: {
@@ -34,8 +29,7 @@ export default function DayGrid({
   month?: Date;
   today: LocalDate;
   selectedDate: LocalDate;
-  calendarItems: CalendarRow[];
-  todos: TodoRow[];
+  itemsOn: (iso: LocalDate) => ScheduleItem[];
   showTitles?: boolean;
   onSelect: (iso: LocalDate) => void;
 }) {
@@ -53,7 +47,7 @@ export default function DayGrid({
       </div>
       <div className="grid grid-cols-7">
         {days.map((iso) => {
-          const items = buildScheduleItems(iso, calendarItems, todos);
+          const items = itemsOn(iso);
           const isSelected = iso === selectedDate;
           const isToday = iso === today;
           const extra = items.length - MAX_TITLES;
@@ -89,7 +83,8 @@ export default function DayGrid({
               {items.length > 0 ? (
                 <span
                   className={clsx(
-                    "mt-1 h-1.5 w-1.5 rounded-full bg-accent",
+                    "mt-1 h-1.5 w-1.5 rounded-full",
+                    items.every(({ kind }) => kind === "workout") ? "bg-neutral-500" : "bg-accent",
                     showTitles && "lg:hidden",
                   )}
                 />

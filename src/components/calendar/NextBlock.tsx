@@ -5,25 +5,43 @@ import { Plus } from "lucide-react";
 import Block from "@/components/ui/Block";
 import { timeLabel } from "@/lib/calendar/items";
 import { countLabel } from "@/lib/fitness/format";
+import type { LocalDate } from "@/lib/db/types";
+import { dayName, daysBetween } from "@/lib/today/dates";
 import { isPastEntry, nextEntry, type ScheduleEntry } from "@/lib/today/schedule";
 import { BLUE_PRIMARY_BUTTON_CLASS, QUIET_BUTTON_CLASS } from "@/lib/ui/heroStyles";
 
-/** A short block: what is next today, and the button to add something. */
+/** "Tomorrow", "Friday", "Friday, Jan 15", or with its year when far ahead. */
+function dayAhead(date: LocalDate, today: LocalDate): string {
+  const days = daysBetween(today, date);
+  if (days === 1) return "Tomorrow";
+  const name = dayName(date, today);
+  return days > 300 ? `${name}, ${date.slice(0, 4)}` : name;
+}
+
+/** A short block: what is next, today or later, and the button to add something. */
 export default function NextBlock({
   entries,
+  later,
+  today,
   dueCount,
   time,
   isEmpty,
+  hasWorkouts,
   onAdd,
 }: {
   /** Today's events and classes, in time order. */
   entries: ScheduleEntry[];
+  /** The first event after today. */
+  later: { date: LocalDate; entry: ScheduleEntry } | null;
+  today: LocalDate;
   /** Open todos due today. */
   dueCount: number;
   /** Current "HH:MM". */
   time: string;
   /** Nothing has been added to the calendar at all. */
   isEmpty: boolean;
+  /** The program still puts workouts on the calendar. */
+  hasWorkouts: boolean;
   onAdd: () => void;
 }) {
   const next = nextEntry(entries, time);
@@ -32,17 +50,29 @@ export default function NextBlock({
   const current = left.find(({ startTime }) => startTime) ?? left[0];
   const shown = next ?? current;
 
+  const due = dueCount > 0 ? `${countLabel(dueCount, "todo")} due today` : null;
   let title: string;
   let note: ReactNode;
   if (isEmpty) {
-    title = "Nothing planned yet";
+    title = hasWorkouts ? "No events yet" : "Nothing planned yet";
     note = "Tap any day in Month, or start here";
   } else if (shown) {
     title = `${next ? "Next" : "Now"}: ${shown.title}`;
     note = `Today, ${shown.startTime ? timeLabel(shown) : "all day"}`;
+  } else if (later) {
+    const { date, entry } = later;
+    title = `Next: ${entry.title}`;
+    note = (
+      <span className="flex flex-wrap gap-x-3">
+        <span>
+          {dayAhead(date, today)}, {entry.startTime ? timeLabel(entry) : "all day"}
+        </span>
+        {due ? <span>{due}</span> : null}
+      </span>
+    );
   } else {
     title = entries.length > 0 ? "Nothing else today" : "No events today";
-    note = dueCount > 0 ? `${countLabel(dueCount, "todo")} due today` : null;
+    note = due;
   }
 
   return (
