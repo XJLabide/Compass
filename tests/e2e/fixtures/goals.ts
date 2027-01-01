@@ -35,7 +35,7 @@ export async function seedGoals(uid: string, name = "Finish the course"): Promis
       deadlineLocalDate: daysAgo(-20),
       milestones: [
         { id: "m1", title: "Finish module 1", done: true },
-        { id: "m2", title: `${name}: module 2`, done: false },
+        { id: "m2", title: `${name}: module 2`, done: false, dueDate: daysAgo(-5) },
         { id: "m3", title: "Take the exam", done: false },
       ],
     }),

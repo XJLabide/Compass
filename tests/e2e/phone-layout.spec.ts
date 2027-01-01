@@ -389,9 +389,13 @@ test.describe("phone layout", () => {
 
   test("Goals and its dialogs", async ({ page }) => {
     test.slow();
-    await seedGoals(uid, LONG_NAME);
     await page.goto("/goals");
+    await expect(page.getByRole("button", { name: "Use Finish a course" })).toBeVisible();
+    expect(await brokenOnPhones(page), "empty").toEqual([]);
+    await seedGoals(uid, LONG_NAME);
     await expect(page.getByRole("region", { name: "Finished goals" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Milestones ahead" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Add next step to today" })).toBeVisible();
     expect(await brokenOnPhones(page)).toEqual([]);
     await page
       .getByRole("region", { name: "Personal", exact: true })
@@ -399,6 +403,8 @@ test.describe("phone layout", () => {
       .click();
     await expect(page.getByRole("dialog", { name: LONG_NAME })).toBeVisible();
     expect(await brokenOnPhones(page, "[role=dialog]")).toEqual([]);
+    await page.getByRole("button", { name: "Edit Take the exam" }).click();
+    expect(await brokenOnPhones(page, "[role=dialog]"), "a milestone").toEqual([]);
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toBeHidden();
 

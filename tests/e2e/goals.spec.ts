@@ -50,6 +50,7 @@ test("creates a life-area goal with automatic and manual signals", async ({ page
 test("a goal can start in an area with a name alone, without a target of zero", async ({
   page,
 }) => {
+  await seedGoals(uid);
   await page.goto("/goals");
   await page.getByRole("button", { name: "Add routines goal" }).click();
   const dialog = page.getByRole("dialog", { name: "New goal" });

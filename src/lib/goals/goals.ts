@@ -4,6 +4,7 @@ import type {
   GoalMetric,
   GoalMetricDirection,
   GoalMetricSource,
+  GoalMilestone,
   GoalState,
   GoalStatus,
 } from "@/lib/db/types";
@@ -113,6 +114,36 @@ export function makeId(): string {
     return crypto.randomUUID();
   }
   return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+/** The most milestones a goal can store. */
+export const MAX_MILESTONES = 50;
+
+export function toggleMilestone(milestones: readonly GoalMilestone[], id: string): GoalMilestone[] {
+  return milestones.map((milestone) =>
+    milestone.id === id ? { ...milestone, done: !milestone.done } : milestone,
+  );
+}
+
+/**
+ * Add a milestone, or replace the one with its id. The next step is the first
+ * open one, so a new date puts it before the first open one that is due later.
+ */
+export function placeMilestone(
+  milestones: readonly GoalMilestone[],
+  next: GoalMilestone,
+): GoalMilestone[] {
+  const { dueDate } = next;
+  const current = milestones.find(({ id }) => id === next.id);
+  if (current && (!dueDate || current.dueDate === dueDate)) {
+    return milestones.map((milestone) => (milestone.id === next.id ? next : milestone));
+  }
+  const others = milestones.filter(({ id }) => id !== next.id);
+  const later = dueDate
+    ? others.findIndex((other) => !other.done && other.dueDate && other.dueDate > dueDate)
+    : -1;
+  const index = later === -1 ? others.length : later;
+  return [...others.slice(0, index), next, ...others.slice(index)];
 }
 
 /** A target as typed. Blank means there is none, not zero. */

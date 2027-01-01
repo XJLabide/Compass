@@ -49,6 +49,15 @@ export function lateLabel(dueDate: LocalDate, today: LocalDate): string {
   return `${countDays(daysBetween(dueDate, today))} late`;
 }
 
+/** "3 days late", "Today", "Tomorrow", "Fri, Jan 8", or with its year when far ahead. */
+export function dueLabel(dueDate: LocalDate, today: LocalDate): string {
+  const days = daysBetween(today, dueDate);
+  if (days < 0) return lateLabel(dueDate, today);
+  if (days === 0) return "Today";
+  if (days === 1) return "Tomorrow";
+  return days > 300 ? `${monthDay(dueDate)}, ${dueDate.slice(0, 4)}` : shortDate(dueDate);
+}
+
 /** "20 days left", "due today", or "3 days late" */
 export function timeLeftLabel(deadline: LocalDate, today: LocalDate): string {
   const days = daysBetween(today, deadline);

@@ -6,7 +6,7 @@ import { Check } from "lucide-react";
 import clsx from "clsx";
 
 import { InlineError } from "@/components/ui/Card";
-import { SelectField, TextField } from "@/components/ui/Field";
+import { FIELD_LABEL_CLASS, SelectField, TextField } from "@/components/ui/Field";
 import PageDialog, { PageDialogBody, PageDialogFooter } from "@/components/ui/PageDialog";
 import { goalsPath } from "@/lib/db/paths";
 import type { GoalDoc, GoalLifeArea, GoalMetricSource } from "@/lib/db/types";
@@ -21,8 +21,9 @@ import {
   SOURCE_OPTIONS,
   targetLabel,
 } from "@/lib/goals/goals";
+import { goalIdeas, type DailyTargets, type GoalIdea } from "@/lib/goals/ideas";
 import { longDate } from "@/lib/today/dates";
-import { QUIET_BUTTON_CLASS, SUBMIT_BUTTON_CLASS } from "@/lib/ui/heroStyles";
+import { CARD_BUTTON_CLASS, QUIET_BUTTON_CLASS, SUBMIT_BUTTON_CLASS } from "@/lib/ui/heroStyles";
 
 const STEPS = ["Area", "Goal", "Main number", "Second number", "Finish"] as const;
 const LAST_STEP = STEPS.length - 1;
@@ -33,18 +34,22 @@ const STEP_LOCK_MS = 350;
 export interface GoalStart {
   title?: string;
   area?: GoalLifeArea;
+  metric?: GoalIdea["metric"];
 }
 
 export default function NewGoalDialog({
   open,
   uid,
   start,
+  targets,
   existingCount,
   onClose,
 }: {
   open: boolean;
   uid: string;
   start: GoalStart;
+  /** For ideas that follow a number the user has already chosen. */
+  targets: DailyTargets;
   existingCount: number;
   onClose: () => void;
 }) {
@@ -67,6 +72,7 @@ export default function NewGoalDialog({
       <GoalForm
         uid={uid}
         start={start}
+        targets={targets}
         existingCount={existingCount}
         step={step}
         onStep={setStep}
@@ -79,6 +85,7 @@ export default function NewGoalDialog({
 function GoalForm({
   uid,
   start,
+  targets,
   existingCount,
   step,
   onStep,
@@ -86,6 +93,7 @@ function GoalForm({
 }: {
   uid: string;
   start: GoalStart;
+  targets: DailyTargets;
   existingCount: number;
   step: number;
   onStep: (step: number) => void;
@@ -94,11 +102,14 @@ function GoalForm({
   const [title, setTitle] = useState(start.title ?? "");
   const [area, setArea] = useState<GoalLifeArea>(start.area ?? "fitness");
   const [deadline, setDeadline] = useState("");
-  const [primarySource, setPrimarySource] = useState<GoalMetricSource>("manual");
-  const [primaryTarget, setPrimaryTarget] = useState("");
+  const [primarySource, setPrimarySource] = useState<GoalMetricSource>(
+    start.metric?.source ?? "manual",
+  );
+  const [primaryTarget, setPrimaryTarget] = useState(start.metric?.target?.toString() ?? "");
   const [supportSource, setSupportSource] = useState<GoalMetricSource>("workouts_per_week");
   const [supportTarget, setSupportTarget] = useState("");
   const [milestone, setMilestone] = useState("");
+  const [milestoneDate, setMilestoneDate] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const lastStepAt = useRef(0);
@@ -109,6 +120,13 @@ function GoalForm({
   const targetProblem =
     (step === 2 && primaryTarget.trim() !== "" && primaryNumber === null) ||
     (step === 3 && supportTarget.trim() !== "" && supportNumber === null);
+
+  const applyIdea = ({ title: ideaTitle, metric }: GoalIdea) => {
+    setError(null);
+    setTitle(ideaTitle);
+    setPrimarySource(metric?.source ?? "manual");
+    setPrimaryTarget(metric?.target?.toString() ?? "");
+  };
 
   const goTo = (next: number) => {
     lastStepAt.current = Date.now();
@@ -133,7 +151,16 @@ function GoalForm({
         : {}),
       supportingMetrics:
         supportNumber !== null ? [metricFromForm(supportSource, supportNumber)] : [],
-      milestones: milestoneTitle ? [{ id: makeId(), title: milestoneTitle, done: false }] : [],
+      milestones: milestoneTitle
+        ? [
+            {
+              id: makeId(),
+              title: milestoneTitle,
+              done: false,
+              ...(milestoneDate ? { dueDate: milestoneDate } : {}),
+            },
+          ]
+        : [],
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     } as unknown as GoalDoc);
@@ -233,6 +260,25 @@ function GoalForm({
               onChange={(event) => setDeadline(event.target.value)}
               className="cashflow-date-input [color-scheme:dark]"
             />
+            {cleanTitle ? null : (
+              <div role="group" aria-label="Or pick one" className="space-y-2">
+                <p aria-hidden="true" className={FIELD_LABEL_CLASS}>
+                  Or pick one
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {goalIdeas(area, targets).map((idea) => (
+                    <button
+                      key={idea.title}
+                      type="button"
+                      onClick={() => applyIdea(idea)}
+                      className={CARD_BUTTON_CLASS}
+                    >
+                      {idea.title}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         ) : null}
 
@@ -268,6 +314,16 @@ function GoalForm({
               value={milestone}
               onChange={(event) => setMilestone(event.target.value)}
             />
+            {milestone.trim() ? (
+              <TextField
+                id="goal-milestone-date"
+                label="Milestone date, optional"
+                type="date"
+                value={milestoneDate}
+                onChange={(event) => setMilestoneDate(event.target.value)}
+                className="cashflow-date-input [color-scheme:dark]"
+              />
+            ) : null}
             <dl aria-label="Review" className="divide-y divide-white/10 text-sm">
               {review.map(([label, value]) => (
                 <div key={label} className="flex justify-between gap-4 py-2.5">
