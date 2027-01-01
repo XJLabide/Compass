@@ -26,6 +26,7 @@ test("nutrition logging updates the daily summary", async ({ page }, testInfo) =
   await expect(logDialog.getByText("70 kcal")).toBeVisible();
   await expect(logDialog.getByText("P 6g · C 0g · F 5g")).toBeVisible();
   await expect(logDialog.getByRole("button", { name: "Add to log" })).toBeInViewport();
+  await logDialog.getByRole("button", { name: "Breakfast" }).click();
   await page.keyboard.press("Escape");
   await expect(logDialog).not.toBeVisible();
   // Closing by accident keeps what was chosen.

@@ -1,4 +1,6 @@
-const CACHE_VERSION = "compass-shell-v6";
+// Raise this number when the offline workout page changes, so installed phones
+// fetch the new page instead of keeping their saved copy.
+const CACHE_VERSION = "compass-shell-v7";
 const STATIC_ASSETS = [
   "/manifest.webmanifest",
   "/apple-touch-icon.png",

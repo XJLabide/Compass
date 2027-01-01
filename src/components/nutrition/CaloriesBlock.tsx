@@ -2,7 +2,7 @@ import { Plus } from "lucide-react";
 
 import Block from "@/components/ui/Block";
 import { wholeNumber } from "@/lib/nutrition/meals";
-import { BLUE_PRIMARY_BUTTON_CLASS } from "@/lib/ui/heroStyles";
+import { BLUE_PRIMARY_BUTTON_CLASS, QUIET_BUTTON_CLASS } from "@/lib/ui/heroStyles";
 
 /** What is left to eat, and the button to log food. */
 export default function CaloriesBlock({
@@ -10,12 +10,18 @@ export default function CaloriesBlock({
   logged,
   target,
   onLog,
+  copyLabel,
+  onCopy,
 }: {
   title: string;
   logged: number;
   target: number;
   /** Left out when the day can no longer be changed. */
   onLog?: () => void;
+  /** Such as "Copy yesterday". */
+  copyLabel?: string;
+  /** Left out when the day before has no food. */
+  onCopy?: () => void;
 }) {
   const summary =
     logged > 0
@@ -53,10 +59,17 @@ export default function CaloriesBlock({
         />
       </div>
       {onLog ? (
-        <button type="button" onClick={onLog} className={`${BLUE_PRIMARY_BUTTON_CLASS} mt-5`}>
-          <Plus aria-hidden="true" className="h-4 w-4" />
-          Log food
-        </button>
+        <div className="mt-5 flex flex-wrap gap-2">
+          <button type="button" onClick={onLog} className={BLUE_PRIMARY_BUTTON_CLASS}>
+            <Plus aria-hidden="true" className="h-4 w-4" />
+            Log food
+          </button>
+          {onCopy ? (
+            <button type="button" onClick={onCopy} className={QUIET_BUTTON_CLASS}>
+              {copyLabel}
+            </button>
+          ) : null}
+        </div>
       ) : null}
     </Block>
   );

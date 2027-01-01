@@ -169,7 +169,7 @@ test.describe("phone layout", () => {
 
   test("Nutrition with food, its dialogs and its history", async ({ page }) => {
     const food = { name: LONG_NAME, calories: 1240, proteinG: 82.5, carbsG: 130, fatG: 34 };
-    for (const [index, days] of [0, 9, 18].entries()) {
+    for (const [index, days] of [0, 9, 18, 1, 2, 3].entries()) {
       await seedUserDocument(uid, `daily/${daysAgo(days)}`, {
         localDate: daysAgo(days),
         loggedMeals: ["breakfast", "lunch", "snack"].map((category) => ({
@@ -188,6 +188,10 @@ test.describe("phone layout", () => {
       await expect(page.getByRole("dialog", { name })).toBeVisible();
       expect(await brokenOnPhones(page, "[role=dialog]")).toEqual([]);
     };
+    await page.getByRole("button", { name: `Add ${LONG_NAME}` }).click();
+    await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
+    expect(await brokenOnPhones(page)).toEqual([]);
+    await page.getByRole("button", { name: "Undo" }).click();
     await page.getByRole("button", { name: "Log dinner" }).click();
     await page.getByRole("button", { name: "Chicken breast" }).click();
     await expectDialogToFit("Log food");
