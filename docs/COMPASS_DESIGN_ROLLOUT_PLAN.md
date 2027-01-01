@@ -260,7 +260,7 @@ These are not restyling. Each can be added alone, after its page's step.
 | Program cards | Fitness | Exists: four programs in `programTemplates.ts` |
 | Quick foods on the page, copy yesterday | Nutrition | **Built.** "Log again" sits right under the calories on phones, not at the end as drawn, so a usual food is one tap away. |
 | Calories this week, with target line | Nutrition | **Built.** Shows from three finished days with food. Today and days without food are left out of the average. Tapping a bar opens that day. |
-| Bodyweight, sleep and mood beside the form | Daily log | Exists |
+| Bodyweight, sleep and mood beside the form | Daily log | **Built.** Bodyweight covers two weeks, because few people weigh in daily. The sleep bars are not links: leaving would lose what is typed. |
 | Due soon, finished this month, todos finished | Projects | Exists: `dueDate` and `completedAt` |
 | Next event on a later day, quick add, planned workouts | Calendar | Exists |
 | Milestones ahead | Goals | **Needs a date field in the goal form.** The data type allows a milestone date, but the app never asks for one, so your milestones have none. |

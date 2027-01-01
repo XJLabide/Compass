@@ -359,7 +359,7 @@ function DayForm({
   const alertClass = "mt-4 text-sm text-rose-300";
 
   return (
-    <form onSubmit={handleSubmit} className="pb-32" noValidate>
+    <form onSubmit={handleSubmit} noValidate>
       {!hideHeader && (
         <header className="flex items-baseline justify-between gap-3">
           <div>
@@ -396,7 +396,7 @@ function DayForm({
       )}
 
       {/* The hidden fields hold the card's height while the day loads. */}
-      <div className="relative mt-4">
+      <div className="relative">
         {!loaded && (
           <div role="status" className="absolute inset-0">
             <span className="sr-only">Loading daily log</span>
@@ -436,7 +436,7 @@ function DayForm({
 
             <RatingChip
               id="checkin-sleep-quality"
-              label="Sleep quality"
+              label="Sleep quality, 1 is poor"
               value={state.sleepQuality}
               onChange={(v) => setField("sleepQuality", v)}
             />
@@ -464,7 +464,7 @@ function DayForm({
 
             <RatingChip
               id="checkin-mood"
-              label="Mood"
+              label="Mood, 1 is low"
               value={state.mood}
               onChange={(v) => setField("mood", v)}
             />

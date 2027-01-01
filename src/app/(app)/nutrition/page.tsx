@@ -13,7 +13,6 @@ import {
 } from "@/components/checkin/DatePicker";
 import StartDayPrompt from "@/components/day/StartDayPrompt";
 import NutritionDay from "@/components/nutrition/NutritionDay";
-import { useRecentDays } from "@/components/nutrition/useRecentDays";
 import PastDaysButton from "@/components/today/PastDaysButton";
 import { CARD_LINK_CLASS, CardSkeleton, InlineError } from "@/components/ui/Card";
 import PageHeader from "@/components/ui/PageHeader";
@@ -21,8 +20,10 @@ import { useUserData } from "@/lib/data/UserDataProvider";
 import { useActiveDay } from "@/lib/day/ActiveDayProvider";
 import { dailyPath, profilePath } from "@/lib/db/paths";
 import type { FavoriteFood, LocalDate, LoggedMealItem } from "@/lib/db/types";
+import { useDailyRange } from "@/lib/db/useDailyRange";
 import { waitForWriteAcknowledgement } from "@/lib/db/writeAck";
 import { sumFood } from "@/lib/nutrition/meals";
+import { RECENT_FOOD_DAYS } from "@/lib/nutrition/quickFoods";
 import { longDate, shortDate } from "@/lib/today/dates";
 import { SOLID_BUTTON_CLASS } from "@/lib/ui/heroStyles";
 import { cn } from "@/lib/utils";
@@ -45,7 +46,8 @@ export default function NutritionPage() {
   const isToday = date === today;
   const canEdit = isWithinBackfillWindow(date, today, backfillMinDate(today));
   const day = useFoodDay(uid, date);
-  const recentDays = useRecentDays(uid, date);
+  const dayBefore = shiftLocalDate(date, -1);
+  const recentDays = useDailyRange(uid, shiftLocalDate(date, -RECENT_FOOD_DAYS), dayBefore);
 
   const pickDate = useCallback(
     (next: string) => router.replace(next === today ? "/nutrition" : `/nutrition?date=${next}`),
@@ -135,7 +137,7 @@ export default function NutritionPage() {
             date={date}
             isToday={isToday}
             recentDays={recentDays}
-            dayBefore={shiftLocalDate(date, -1)}
+            dayBefore={dayBefore}
             readOnly={!canEdit}
             libraryOpen={libraryOpen}
             onLibraryOpenChange={setLibraryOpen}
