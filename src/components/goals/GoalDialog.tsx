@@ -2,8 +2,8 @@
 
 import { Trash2 } from "lucide-react";
 
+import MilestoneList from "@/components/goals/MilestoneList";
 import { InlineError } from "@/components/ui/Card";
-import CheckRow from "@/components/ui/CheckRow";
 import { SelectField } from "@/components/ui/Field";
 import PageDialog, { PageDialogBody } from "@/components/ui/PageDialog";
 import type { GoalDoc, GoalMetric, GoalState, GoalStatus } from "@/lib/db/types";
@@ -22,15 +22,6 @@ import type { GoalRow } from "@/lib/today/priorities";
 import { QUIET_BUTTON_CLASS } from "@/lib/ui/heroStyles";
 
 export type GoalPatch = Partial<Pick<GoalDoc, "status" | "state" | "milestones">>;
-
-/** The goal with one milestone ticked or unticked. */
-export function toggledMilestones({ data }: GoalRow, milestoneId: string): GoalPatch {
-  return {
-    milestones: data.milestones.map((milestone) =>
-      milestone.id === milestoneId ? { ...milestone, done: !milestone.done } : milestone,
-    ),
-  };
-}
 
 /** Everything about one goal. Each change is saved as it is made. */
 export default function GoalDialog({
@@ -51,7 +42,8 @@ export default function GoalDialog({
   snapshot: MetricSnapshot;
   busy: boolean;
   error: string | null;
-  onChange: (goal: GoalRow, patch: GoalPatch) => void;
+  /** Resolves to false when it could not be saved. */
+  onChange: (goal: GoalRow, patch: GoalPatch) => Promise<boolean>;
   onDelete: (goal: GoalRow) => void;
   onClose: () => void;
 }) {
@@ -86,23 +78,12 @@ export default function GoalDialog({
               ))}
             </ul>
           ) : null}
-          {data.milestones?.length > 0 ? (
-            <div>
-              <h3 className="text-sm font-medium text-neutral-200">Milestones</h3>
-              <ul className="mt-1 divide-y divide-white/10">
-                {data.milestones.map((milestone) => (
-                  <li key={milestone.id} className="py-0.5">
-                    <CheckRow
-                      label={milestone.title}
-                      checked={milestone.done}
-                      busy={busy}
-                      onToggle={() => onChange(goal, toggledMilestones(goal, milestone.id))}
-                    />
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
+          <MilestoneList
+            milestones={data.milestones ?? []}
+            today={today}
+            busy={busy}
+            onSave={(milestones) => onChange(goal, { milestones })}
+          />
           <div className="grid grid-cols-2 gap-3">
             <SelectField
               id="goal-status"
@@ -110,7 +91,7 @@ export default function GoalDialog({
               value={data.status}
               disabled={busy}
               onChange={(event) =>
-                onChange(goal, { status: event.target.value as GoalStatus })
+                void onChange(goal, { status: event.target.value as GoalStatus })
               }
             >
               {Object.entries(STATUS_LABELS).map(([value, label]) => (
@@ -124,7 +105,9 @@ export default function GoalDialog({
               label="When"
               value={data.state}
               disabled={busy}
-              onChange={(event) => onChange(goal, { state: event.target.value as GoalState })}
+              onChange={(event) =>
+                void onChange(goal, { state: event.target.value as GoalState })
+              }
             >
               {Object.entries(STATE_LABELS).map(([value, label]) => (
                 <option key={value} value={value}>

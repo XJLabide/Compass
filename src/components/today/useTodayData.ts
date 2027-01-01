@@ -86,7 +86,7 @@ export interface DayDoc {
 const LOADING_DAY: DayDoc = { status: "loading", data: null };
 
 /** Subscribe to one day, telling "no plan" apart from "not known on this device". */
-function useDay(
+export function useDay(
   key: string | null,
   buildRef: () => DocumentReference<DailyDoc>,
   onError: () => void,

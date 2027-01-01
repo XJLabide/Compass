@@ -263,11 +263,11 @@ These are not restyling. Each can be added alone, after its page's step.
 | Bodyweight, sleep and mood beside the form | Daily log | **Built.** Bodyweight covers two weeks, because few people weigh in daily. The sleep bars are not links: leaving would lose what is typed. |
 | Due soon, finished this month, todos finished | Projects | **Built.** "Finished this month" became the last 30 days, so it does not empty on the 1st. The chart covers the last seven days and shows from three finished todos. All three follow the tab and the search. |
 | Next event on a later day, quick add, planned workouts | Calendar | **Built.** Quick add shows only while the calendar is empty. Planned workouts show from today on, because on past days a plan would read as a missed workout. Days with only a workout get a grey dot, so events still stand out. |
-| Milestones ahead | Goals | **Needs a date field in the goal form.** The data type allows a milestone date, but the app never asks for one, so your milestones have none. |
-| Add next step to Today | Goals | Exists: same action as the reminder on Today |
+| Milestones ahead | Goals | **Built.** Milestones can have a date, and can now be added, changed and removed after the goal is created. |
+| Add next step to Today | Goals | **Built.** Only while a day is in progress, because a day starts on Today alone. |
 | Category amounts in the budget block | Finances | Exists: `categoryBudgetsMinor` |
 | Project boards to start from | Projects | **Built.** Website, Video and Blog post, each with its first todos. They are on the empty page and in the New project form. |
-| Suggested goals | Goals | A new fixed list, no new stored fields |
+| Suggested goals | Goals | **Built.** Three per area, on the empty page and in the New goal form. Ideas with a number fill it in. |
 | Finish dates for goals and milestones | Goals | **Not stored today.** Needs a new field and a rules check. Left out of the designs. |
 
 Until a no-data page's starters are built, its block asks for the first step and empty cards are left out.

@@ -147,6 +147,7 @@ Use these instead of drawing a page's own version. All are in `src/components/ui
 | `CheckRow` | A row that is ticked off |
 | `Choice` | A pill that sets a value |
 | `ChoiceCard` | The same for options that each need a sentence |
+| `DetailRow` | A row that opens something, with a date or value on the right |
 | `FactList` | Labelled values in two columns |
 | `CardColumns` | Cards of different heights, packed into two columns on desktop |
 | `RowMenu` | Everything else a row can do: edit, move, delete |

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import {
   deleteDoc,
@@ -13,12 +13,15 @@ import {
 import { Plus } from "lucide-react";
 import clsx from "clsx";
 
-import GoalDialog, { toggledMilestones, type GoalPatch } from "@/components/goals/GoalDialog";
+import AddToToday from "@/components/goals/AddToToday";
+import GoalDialog, { type GoalPatch } from "@/components/goals/GoalDialog";
+import { MilestoneDate } from "@/components/goals/MilestoneList";
 import NewGoalDialog, { type GoalStart } from "@/components/goals/NewGoalDialog";
 import Block, { BLOCK_STATEMENT_CLASS } from "@/components/ui/Block";
 import Card, { CARD_LINK_CLASS, CardSkeleton, InlineError } from "@/components/ui/Card";
 import CheckRow from "@/components/ui/CheckRow";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import DetailRow from "@/components/ui/DetailRow";
 import { BLOCK_FIELD_CLASS } from "@/components/ui/Field";
 import PageHeader from "@/components/ui/PageHeader";
 import { useUserData } from "@/lib/data/UserDataProvider";
@@ -31,7 +34,9 @@ import {
   goalProgress,
   LIFE_AREAS,
   STATUS_LABELS,
+  toggleMilestone,
 } from "@/lib/goals/goals";
+import { goalIdeas } from "@/lib/goals/ideas";
 import { useMetricSnapshot, type MetricSnapshot } from "@/lib/goals/useMetricSnapshot";
 import { timeLeftLabel } from "@/lib/today/dates";
 import { goalNextStep, urgentGoals, type GoalRow } from "@/lib/today/priorities";
@@ -44,9 +49,12 @@ const HOW_IT_WORKS = [
   ["Today", "Goals that are late or close suggest a next step"],
 ] as const;
 
+/** Dated milestones listed on the page. */
+const MAX_AHEAD = 5;
+
 export default function GoalsPage() {
   const { uid, effectiveProfile } = useUserData();
-  const { activeDate: today } = useActiveDay();
+  const { activeDate: today, hasActiveDay } = useActiveDay();
   const snapshot = useMetricSnapshot(uid, effectiveProfile?.timezone ?? "UTC");
   const [goals, setGoals] = useState<GoalRow[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -105,7 +113,7 @@ export default function GoalsPage() {
   };
   const saveChange = (goal: GoalRow, patch: GoalPatch) => {
     setChangedId(goal.id);
-    void change.run(goal.id, () =>
+    return change.run(goal.id, () =>
       updateDoc(goalPath(uid, goal.id), { ...patch, updatedAt: serverTimestamp() }),
     );
   };
@@ -117,6 +125,29 @@ export default function GoalsPage() {
     const milestone = goal.data.milestones?.find(({ done }) => !done);
     return milestone ? [{ goal, milestone }] : [];
   });
+  const ahead = active
+    .flatMap((goal) =>
+      (goal.data.milestones ?? [])
+        .filter(({ done, dueDate }) => !done && dueDate)
+        .map((milestone) => ({ goal, milestone })),
+    )
+    .sort((a, b) => a.milestone.dueDate!.localeCompare(b.milestone.dueDate!));
+  const targets = {
+    calories: effectiveProfile?.calorieTargetKcal || undefined,
+    protein: effectiveProfile?.proteinTargetG || undefined,
+  };
+  const howItWorks = (
+    <Card id="how-goals-work" title="How goals stay on track">
+      <ul className="divide-y divide-white/10 text-sm">
+        {HOW_IT_WORKS.map(([title, detail]) => (
+          <li key={title} className="py-2.5">
+            <p className="font-medium text-neutral-100">{title}</p>
+            <p className="text-neutral-400">{detail}</p>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
   const changeError = (id: string) => (changedId === id ? change.error : null);
 
   return (
@@ -128,8 +159,7 @@ export default function GoalsPage() {
         className={clsx(
           "grid gap-3",
           // With nothing beside it, the block spans the page.
-          (nextSteps.length > 0 || goals.length === 0) &&
-            "lg:grid-cols-[minmax(0,1.18fr)_minmax(0,1fr)]",
+          nextSteps.length > 0 && "lg:grid-cols-[minmax(0,1.18fr)_minmax(0,1fr)]",
         )}
       >
         {main ? (
@@ -138,6 +168,9 @@ export default function GoalsPage() {
             today={today}
             snapshot={snapshot}
             onNewGoal={() => startGoal()}
+            todayAction={
+              hasActiveDay ? <AddToToday uid={uid} goal={main} today={today} /> : null
+            }
           />
         ) : (
           <FirstGoalBlock onStart={(title) => startGoal({ title })} />
@@ -151,7 +184,11 @@ export default function GoalsPage() {
                     label={milestone.title}
                     checked={milestone.done}
                     busy={change.busy.has(goal.id)}
-                    onToggle={() => saveChange(goal, toggledMilestones(goal, milestone.id))}
+                    onToggle={() =>
+                      void saveChange(goal, {
+                        milestones: toggleMilestone(goal.data.milestones, milestone.id),
+                      })
+                    }
                     detail={
                       <span className="break-words">
                         {goal.data.title}
@@ -167,13 +204,140 @@ export default function GoalsPage() {
             </ul>
           </Card>
         ) : null}
-        {goals.length === 0 ? (
-          <Card id="how-goals-work" title="How goals stay on track">
-            <ul className="divide-y divide-white/10 text-sm">
-              {HOW_IT_WORKS.map(([title, detail]) => (
-                <li key={title} className="py-2.5">
-                  <p className="font-medium text-neutral-100">{title}</p>
-                  <p className="text-neutral-400">{detail}</p>
+      </div>
+
+      {goals.length === 0 ? (
+        <>
+          <h2 className="pt-3 text-xl font-semibold tracking-tight text-white">
+            Or pick one to adjust
+          </h2>
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {LIFE_AREAS.map((area) => (
+              <Card key={area.id} id={`ideas-${area.id}`} title={area.name}>
+                <ul className="divide-y divide-white/10">
+                  {goalIdeas(area.id, targets).map(({ title, metric }) => (
+                    <li
+                      key={title}
+                      className="flex min-h-14 items-center justify-between gap-3 py-1.5 text-sm"
+                    >
+                      <span className="min-w-0 break-words text-neutral-100">{title}</span>
+                      <button
+                        type="button"
+                        aria-label={`Use ${title}`}
+                        onClick={() => startGoal({ title, area: area.id, metric })}
+                        className={CARD_BUTTON_CLASS}
+                      >
+                        Use
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            ))}
+            {howItWorks}
+          </div>
+        </>
+      ) : (
+        <>
+          <h2 className="pt-3 text-xl font-semibold tracking-tight text-white">Life areas</h2>
+          {/* One card with rows on phones. Wider, a card for each area, filling every row. */}
+          <div className="divide-y divide-white/10 rounded-2xl bg-[#18181a] px-4 md:grid md:grid-cols-6 md:gap-3 md:divide-y-0 md:bg-transparent md:px-0 min-[1400px]:grid-cols-5">
+            {LIFE_AREAS.map((area) => {
+              const own = goals.filter(
+                ({ data }) => data.area === area.id && data.state !== "completed",
+              );
+              // What is active comes before what is for later.
+              own.sort(
+                (a, b) => Number(a.data.state === "later") - Number(b.data.state === "later"),
+              );
+              return (
+                <section
+                  key={area.id}
+                  aria-labelledby={`area-${area.id}`}
+                  className="py-2 md:rounded-2xl md:col-span-3 md:bg-[#18181a] md:px-5 md:py-4 md:last:col-span-6 lg:col-span-2 lg:[&:nth-child(n+4)]:col-span-3 min-[1400px]:!col-span-1"
+                >
+                  <div className="flex min-h-11 items-center justify-between gap-3">
+                    <h3 id={`area-${area.id}`} className="text-base font-semibold text-white">
+                      {area.name}
+                    </h3>
+                    <Link
+                      href={area.href}
+                      aria-label={`Open ${area.name}`}
+                      className={clsx(CARD_LINK_CLASS, "shrink-0")}
+                    >
+                      Open
+                    </Link>
+                  </div>
+                  {own.length > 0 ? (
+                    <ul>
+                      {own.map((goal) => (
+                        <li key={goal.id}>
+                          <GoalSummary
+                            goal={goal}
+                            today={today}
+                            snapshot={snapshot}
+                            onOpen={() => openGoal(goal.id)}
+                          />
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <div className="flex items-center justify-between gap-3 pb-1 md:block">
+                      <p className="text-sm text-neutral-400">{area.description}</p>
+                      <button
+                        type="button"
+                        aria-label={`Add ${area.name.toLowerCase()} goal`}
+                        onClick={() => startGoal({ area: area.id })}
+                        className={`${CARD_BUTTON_CLASS} md:mt-3`}
+                      >
+                        Add goal
+                      </button>
+                    </div>
+                  )}
+                </section>
+              );
+            })}
+          </div>
+        </>
+      )}
+
+      <div
+        className={clsx(
+          "grid gap-3 empty:hidden",
+          ahead.length > 0 && finished.length > 0 && "md:grid-cols-2",
+        )}
+      >
+        {ahead.length > 0 ? (
+          <Card id="milestones-ahead" title="Milestones ahead">
+            <ul className="divide-y divide-white/10">
+              {ahead.slice(0, MAX_AHEAD).map(({ goal, milestone }) => (
+                <DetailRow
+                  key={`${goal.id}-${milestone.id}`}
+                  title={milestone.title}
+                  detail={goal.data.title}
+                  value={<MilestoneDate milestone={milestone} today={today} />}
+                  onOpen={() => openGoal(goal.id)}
+                />
+              ))}
+            </ul>
+            {ahead.length > MAX_AHEAD ? (
+              <p className="pt-2 text-sm text-neutral-400">and {ahead.length - MAX_AHEAD} more</p>
+            ) : null}
+          </Card>
+        ) : null}
+        {finished.length > 0 ? (
+          <Card id="finished-goals" title="Finished goals">
+            <ul className="divide-y divide-white/10">
+              {finished.map((goal) => (
+                <li key={goal.id}>
+                  <button
+                    type="button"
+                    onClick={() => openGoal(goal.id)}
+                    className={GOAL_BUTTON_CLASS}
+                  >
+                    <span className="block break-words text-neutral-100">{goal.data.title}</span>
+                    <span className="block text-neutral-400">{areaName(goal.data.area)}</span>
+                  </button>
                 </li>
               ))}
             </ul>
@@ -181,89 +345,11 @@ export default function GoalsPage() {
         ) : null}
       </div>
 
-      <h2 className="pt-3 text-xl font-semibold tracking-tight text-white">Life areas</h2>
-      {/* One card with rows on phones, a card for each area on wider screens. */}
-      <div className="divide-y divide-white/10 rounded-2xl bg-[#18181a] px-4 md:grid md:grid-cols-2 md:gap-3 md:divide-y-0 md:bg-transparent md:px-0 lg:grid-cols-3 min-[1400px]:grid-cols-5">
-        {LIFE_AREAS.map((area) => {
-          const own = goals.filter(
-            ({ data }) => data.area === area.id && data.state !== "completed",
-          );
-          // What is active comes before what is for later.
-          own.sort(
-            (a, b) => Number(a.data.state === "later") - Number(b.data.state === "later"),
-          );
-          return (
-            <section
-              key={area.id}
-              aria-labelledby={`area-${area.id}`}
-              className="py-2 md:rounded-2xl md:bg-[#18181a] md:px-5 md:py-4"
-            >
-              <div className="flex min-h-11 items-center justify-between gap-3">
-                <h3 id={`area-${area.id}`} className="text-base font-semibold text-white">
-                  {area.name}
-                </h3>
-                <Link
-                  href={area.href}
-                  aria-label={`Open ${area.name}`}
-                  className={clsx(CARD_LINK_CLASS, "shrink-0")}
-                >
-                  Open
-                </Link>
-              </div>
-              {own.length > 0 ? (
-                <ul>
-                  {own.map((goal) => (
-                    <li key={goal.id}>
-                      <GoalSummary
-                        goal={goal}
-                        today={today}
-                        snapshot={snapshot}
-                        onOpen={() => openGoal(goal.id)}
-                      />
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <div className="flex items-center justify-between gap-3 pb-1 md:block">
-                  <p className="text-sm text-neutral-400">{area.description}</p>
-                  <button
-                    type="button"
-                    aria-label={`Add ${area.name.toLowerCase()} goal`}
-                    onClick={() => startGoal({ area: area.id })}
-                    className={`${CARD_BUTTON_CLASS} md:mt-3`}
-                  >
-                    Add goal
-                  </button>
-                </div>
-              )}
-            </section>
-          );
-        })}
-      </div>
-
-      {finished.length > 0 ? (
-        <Card id="finished-goals" title="Finished goals">
-          <ul className="divide-y divide-white/10">
-            {finished.map((goal) => (
-              <li key={goal.id}>
-                <button
-                  type="button"
-                  onClick={() => openGoal(goal.id)}
-                  className={GOAL_BUTTON_CLASS}
-                >
-                  <span className="block break-words text-neutral-100">{goal.data.title}</span>
-                  <span className="block text-neutral-400">{areaName(goal.data.area)}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      ) : null}
-
       <NewGoalDialog
         open={createOpen}
         uid={uid}
         start={createStart}
+        targets={targets}
         existingCount={goals.length}
         onClose={() => setCreateOpen(false)}
       />
@@ -375,11 +461,14 @@ function MainGoalBlock({
   today,
   snapshot,
   onNewGoal,
+  todayAction,
 }: {
   goal: GoalRow;
   today: string;
   snapshot: MetricSnapshot;
   onNewGoal: () => void;
+  /** Adds the next step to Today. Null while no day is in progress. */
+  todayAction: ReactNode;
 }) {
   const { data } = goal;
   const progress = goalProgress(data, snapshot);
@@ -415,10 +504,13 @@ function MainGoalBlock({
           />
         </div>
       ) : null}
-      <button type="button" onClick={onNewGoal} className={`${BLUE_PRIMARY_BUTTON_CLASS} mt-5`}>
-        <Plus aria-hidden="true" className="h-4 w-4" />
-        New goal
-      </button>
+      <div className="mt-5 flex flex-wrap gap-2">
+        <button type="button" onClick={onNewGoal} className={BLUE_PRIMARY_BUTTON_CLASS}>
+          <Plus aria-hidden="true" className="h-4 w-4" />
+          New goal
+        </button>
+        {todayAction}
+      </div>
     </Block>
   );
 }

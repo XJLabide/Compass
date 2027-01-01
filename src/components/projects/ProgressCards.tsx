@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import clsx from "clsx";
 
 import Card from "@/components/ui/Card";
+import DetailRow from "@/components/ui/DetailRow";
 import { countLabel } from "@/lib/fitness/format";
 import {
   MIN_FINISHED_FOR_CHART,
@@ -9,46 +10,10 @@ import {
   type FinishedTodo,
 } from "@/lib/projects/progress";
 import type { TodoRow } from "@/lib/todos/completion";
-import { daysBetween, lateLabel, longDate, monthDay, shortDate } from "@/lib/today/dates";
+import { dueLabel, longDate, monthDay, shortDate } from "@/lib/today/dates";
 
 const MAX_DUE = 5;
 const MAX_FINISHED = 3;
-
-function dueLabel(dueDate: string, today: string): string {
-  const days = daysBetween(today, dueDate);
-  if (days < 0) return lateLabel(dueDate, today);
-  if (days === 0) return "Today";
-  return days === 1 ? "Tomorrow" : shortDate(dueDate);
-}
-
-/** A todo with its project. Tapping it opens the project's board. */
-function TodoLine({
-  title,
-  project,
-  when,
-  onOpen,
-}: {
-  title: string;
-  project: string;
-  when: ReactNode;
-  onOpen: () => void;
-}) {
-  return (
-    <li className="py-0.5">
-      <button
-        type="button"
-        onClick={onOpen}
-        className="-mx-2 flex min-h-14 w-[calc(100%+1rem)] items-center justify-between gap-3 rounded-lg px-2 py-2 text-left text-sm transition-colors hover:bg-[#242427] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
-      >
-        <span className="min-w-0">
-          <span className="line-clamp-2 break-words text-neutral-100">{title}</span>
-          <span className="line-clamp-1 break-words text-neutral-400">{project}</span>
-        </span>
-        <span className="shrink-0 tabular-nums text-neutral-100">{when}</span>
-      </button>
-    </li>
-  );
-}
 
 /**
  * What the projects shown have due, and what was finished in them lately.
@@ -70,11 +35,11 @@ export default function ProgressCards({
   onOpen: (projectId: string) => void;
 }) {
   const line = (row: TodoRow, when: ReactNode) => (
-    <TodoLine
+    <DetailRow
       key={row.id}
       title={row.data.title}
-      project={projectNames.get(row.data.projectId!) ?? ""}
-      when={when}
+      detail={projectNames.get(row.data.projectId!) ?? ""}
+      value={when}
       onOpen={() => onOpen(row.data.projectId!)}
     />
   );
