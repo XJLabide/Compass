@@ -8,6 +8,7 @@ import ActivityList from "@/components/fitness/ActivityList";
 import FitnessHeader from "@/components/fitness/FitnessHeader";
 import LogRunDialog from "@/components/fitness/LogRunDialog";
 import LogSportDialog from "@/components/fitness/LogSportDialog";
+import ProgramCards, { useChooseProgram } from "@/components/fitness/ProgramCards";
 import { LogNowCard, TodayCard, WatchCard } from "@/components/fitness/TodayCards";
 import {
   useHealthMetrics,
@@ -47,6 +48,7 @@ export default function FitnessPage() {
   const unfinished = useUnfinishedWorkout(uid);
   const health = useHealthMetrics(uid, today);
   const { start, starting, error } = useStartWorkout(uid);
+  const firstProgram = useChooseProgram(uid, program, "next-workout-heading");
   const [logging, setLogging] = useState<"run" | "sport" | null>(null);
 
   const thisWeek = weekStart(today);
@@ -101,6 +103,7 @@ export default function FitnessPage() {
             <NextWorkout
               program={program}
               next={data.next}
+              programsBelow={!program}
               quiet={unfinished !== null}
               starting={starting}
               error={error}
@@ -119,6 +122,13 @@ export default function FitnessPage() {
               <LogNowCard onLogRun={logRun} onLogSport={logSport} />
             )}
           </div>
+          {program ? null : (
+            <ProgramCards
+              saving={firstProgram.saving}
+              failed={firstProgram.failed}
+              onChoose={(template) => void firstProgram.choose(template)}
+            />
+          )}
           {hasActivity || program ? (
             <WeekStripCard
               key={monday}

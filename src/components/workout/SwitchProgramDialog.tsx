@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { serverTimestamp, setDoc } from "firebase/firestore";
+import { setDoc } from "firebase/firestore";
 
 import { InlineError } from "@/components/ui/Card";
 import ChoiceCard from "@/components/ui/ChoiceCard";
@@ -9,16 +9,15 @@ import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import PageDialog, { PageDialogBody, PageDialogFooter } from "@/components/ui/PageDialog";
 import { PROGRAM_TEMPLATES } from "@/lib/data/programTemplates";
 import { programPath } from "@/lib/db/paths";
-import type { ProgramDoc } from "@/lib/db/types";
 import { countLabel } from "@/lib/fitness/format";
 import { SUBMIT_BUTTON_CLASS } from "@/lib/ui/heroStyles";
 import { useGuardedAction } from "@/lib/ui/useGuardedAction";
+import { newProgram } from "@/lib/workout/chooseProgram";
 
 const BLANK = "__blank__";
 
 /**
- * Replaces the whole program with a built-in one or a blank one. Asks first
- * when there is a program to lose.
+ * Replaces the whole program with a built-in one or a blank one. Asks first.
  */
 export default function SwitchProgramDialog({
   open,
@@ -28,8 +27,8 @@ export default function SwitchProgramDialog({
 }: {
   open: boolean;
   uid: string;
-  /** The program that would be replaced, if there is one. */
-  currentName?: string;
+  /** The program that would be replaced. */
+  currentName: string;
   onClose: () => void;
 }) {
   const [selected, setSelected] = useState("upper-lower");
@@ -40,17 +39,8 @@ export default function SwitchProgramDialog({
   const apply = async () => {
     setConfirming(false);
     const template = PROGRAM_TEMPLATES.find(({ id }) => id === selected);
-    const now = serverTimestamp() as unknown as ProgramDoc["createdAt"];
-    const program: ProgramDoc = {
-      name: template?.name ?? "My Program",
-      sessions: template?.sessions ?? [
-        { id: `session-${Date.now().toString(36)}`, name: "Day 1", exercises: [] },
-      ],
-      createdAt: now,
-      updatedAt: now,
-    };
     // Replaces everything, including the old weekly schedule.
-    if (await run("switch", () => setDoc(programPath(uid), program, { merge: false }))) onClose();
+    if (await run("switch", () => setDoc(programPath(uid), newProgram(template), { merge: false }))) onClose();
   };
 
   const options = [
@@ -69,7 +59,7 @@ export default function SwitchProgramDialog({
       onOpenChange={(next) => {
         if (!next && !saving) onClose();
       }}
-      title={currentName ? "Switch program" : "Choose a program"}
+      title="Switch program"
       description="You can change any of it afterwards."
     >
       <PageDialogBody>
@@ -88,7 +78,7 @@ export default function SwitchProgramDialog({
         <button
           type="button"
           disabled={saving}
-          onClick={() => (currentName ? setConfirming(true) : void apply())}
+          onClick={() => setConfirming(true)}
           className={`${SUBMIT_BUTTON_CLASS} w-full`}
         >
           {saving ? "Saving..." : "Use this program"}
