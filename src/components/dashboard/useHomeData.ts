@@ -12,6 +12,7 @@ import {
 
 import { HOME_WINDOW_DAYS } from "@/lib/dashboard/home";
 import {
+  budgetsPath,
   dailyCollectionPath,
   expensesPath,
   projectsPath,
@@ -21,6 +22,7 @@ import {
   todosPath,
 } from "@/lib/db/paths";
 import type {
+  BudgetDoc,
   DailyDoc,
   ExpenseDoc,
   LocalDate,
@@ -43,6 +45,8 @@ export interface HomeData {
   routines: { id: string; data: RoutineDoc }[] | null;
   expenses: ExpenseDoc[] | null;
   prs: PRDoc[] | null;
+  /** One at most: only whether there is a budget matters here. */
+  budgets: BudgetDoc[] | null;
 }
 
 const LOADING: HomeData = {
@@ -53,6 +57,7 @@ const LOADING: HomeData = {
   routines: null,
   expenses: null,
   prs: null,
+  budgets: null,
 };
 
 export default function useHomeData({
@@ -128,6 +133,7 @@ export default function useHomeData({
         query(prsPath(uid), orderBy("date", "desc"), limit(RECENT_PR_COUNT)),
         (_, doc) => doc,
       ),
+      listen("budgets", query(budgetsPath(uid), limit(1)), (_, doc) => doc),
       listen(
         "expenses",
         query(

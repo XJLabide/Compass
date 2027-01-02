@@ -9,7 +9,6 @@ import {
   type FormEvent,
 } from "react";
 import {
-  addDoc,
   deleteDoc,
   deleteField,
   onSnapshot,
@@ -22,6 +21,9 @@ import {
 import { Pencil, Trash2 } from "lucide-react";
 
 import StartDayPrompt from "@/components/day/StartDayPrompt";
+import ExplainCard from "@/components/starters/ExplainCard";
+import IdeaPicker, { ideasLeft } from "@/components/starters/IdeaPicker";
+import RoutineIdeasCard from "@/components/starters/RoutineIdeasCard";
 import TodoOptions from "@/components/todos/TodoOptions";
 import Block from "@/components/ui/Block";
 import Card, { CardSkeleton, InlineError } from "@/components/ui/Card";
@@ -37,6 +39,8 @@ import type { TodoDoc, TodoRecurrence } from "@/lib/db/types";
 import { waitForWriteAcknowledgement } from "@/lib/db/writeAck";
 import { lateLabel, shortDate } from "@/lib/today/dates";
 import { setTodoDone, type ProjectRow } from "@/lib/todos/completion";
+import { createTodo } from "@/lib/todos/create";
+import { TODO_IDEAS } from "@/lib/todos/ideas";
 import {
   BLUE_PRIMARY_BUTTON_CLASS,
   CARD_BUTTON_CLASS,
@@ -44,9 +48,18 @@ import {
   SUBMIT_BUTTON_CLASS,
 } from "@/lib/ui/heroStyles";
 import { useGuardedAction } from "@/lib/ui/useGuardedAction";
+import { useOnceTrue } from "@/lib/ui/useOnceTrue";
 import { cn } from "@/lib/utils";
 
 type Row = { id: string; data: TodoDoc };
+
+const TODO_IDEA_ROWS = TODO_IDEAS.map((idea) => ({ ...idea, name: idea.title }));
+
+const WHERE_TODOS_SHOW = [
+  { term: "On Today", detail: "When they are due or late" },
+  { term: "On Calendar", detail: "On their due date" },
+  { term: "In a project", detail: "When you add them to a board" },
+];
 
 export default function TodosTab() {
   const { uid } = useUserData();
@@ -96,6 +109,9 @@ export default function TodosTab() {
     return () => unsub();
   }, [uid]);
 
+  const showsStarters = useOnceTrue(rows?.length === 0);
+  const titles = useMemo(() => (rows ?? []).map(({ data }) => data.title), [rows]);
+
   const projectNames = useMemo(() => {
     const names = new Map<string, string>();
     for (const project of projects ?? []) names.set(project.id, project.data.name);
@@ -132,18 +148,7 @@ export default function TodosTab() {
       if (!t || !uid || adding) return;
       setAdding(true);
       try {
-        const payload: Record<string, unknown> = {
-          title: t,
-          done: false,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        };
-        if (dueDate) payload.dueDate = dueDate;
-        if (recurrence !== "none") payload.recurrence = recurrence;
-        // Offline, the todo is on this device at once and syncs later.
-        await waitForWriteAcknowledgement(
-          addDoc(todosPath(uid), payload as unknown as TodoDoc),
-        );
+        await waitForWriteAcknowledgement(createTodo(uid, { title: t, dueDate, recurrence }));
         setTitle("");
         setDueDate("");
         setRecurrence("none");
@@ -291,6 +296,26 @@ export default function TodosTab() {
           ) : null,
         )
       )}
+
+      {showsStarters && uid ? (
+        <>
+          <div className="flex flex-col gap-3 lg:flex-row [&>*]:min-w-0 [&>*]:flex-1">
+            {ideasLeft(TODO_IDEA_ROWS, titles).length > 0 ? (
+              <Card id="todo-ideas" title="Things people forget">
+                <IdeaPicker
+                  label="Todo ideas"
+                  layout="rows"
+                  ideas={TODO_IDEA_ROWS}
+                  taken={titles}
+                  onAdd={(idea) => createTodo(uid, idea)}
+                />
+              </Card>
+            ) : null}
+            <RoutineIdeasCard uid={uid} />
+          </div>
+          <ExplainCard id="where-todos-show" title="Where todos show up" items={WHERE_TODOS_SHOW} />
+        </>
+      ) : null}
 
       <EditTodoDialog
         todo={editing}

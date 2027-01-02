@@ -163,7 +163,7 @@ Built, with these additions:
 - In the morning the block shows the streak up to yesterday. Before, it showed 0 until today was logged.
 - One rule decides whether a day counts as logged: `hasDailyLog`, which Today already uses. The streak and Activity each had their own shorter list, so a day with only wins, struggles, plans or carbs and fat now counts.
 - A todo ticked on Home stays in place and can be undone.
-- With no data, "Set up Compass" links to the first steps and "Appears as you log" says what each chart still needs. The checklist that tracks progress is still part 2.
+- With no data, "Set up Compass" links to the first steps and "Appears as you log" says what each chart still needs. The checklist that tracks progress came in part 2.
 - New parts: `LineChart` and `MeterRow`. New tests: `home.spec.ts`.
 
 ### Step 6. Nutrition
@@ -256,7 +256,7 @@ These are not restyling. Each can be added alone, after its page's step.
 
 | Feature | Page | Data |
 | --- | --- | --- |
-| Setup checklist and starter buttons | Home, Today, Todos | Exists: they fill in forms already there |
+| Setup checklist and starter buttons | Home, Today, Todos | **Built.** Six steps, each done when what it asks for exists. Home shows them until they are done, hidden, or there are seven daily logs or workouts. Hiding is saved on the profile, so it holds on every device. The first priority can be typed on Home, but the day still starts on Today. Starters add with one tap and stay while the page is open, so several can be added in a row. |
 | Program cards | Fitness | **Built.** All four, on Overview and the Program page until there is a program. Tapping a number of days goes to that program. The server is asked first, so a program that failed to load is never replaced. |
 | Quick foods on the page, copy yesterday | Nutrition | **Built.** "Log again" sits right under the calories on phones, not at the end as drawn, so a usual food is one tap away. |
 | Calories this week, with target line | Nutrition | **Built.** Shows from three finished days with food. Today and days without food are left out of the average. Tapping a bar opens that day. |
@@ -269,8 +269,6 @@ These are not restyling. Each can be added alone, after its page's step.
 | Project boards to start from | Projects | **Built.** Website, Video and Blog post, each with its first todos. They are on the empty page and in the New project form. |
 | Suggested goals | Goals | **Built.** Three per area, on the empty page and in the New goal form. Ideas with a number fill it in. |
 | Finish dates for goals and milestones | Goals | **Not stored today.** Needs a new field and a rules check. Left out of the designs. |
-
-Until a no-data page's starters are built, its block asks for the first step and empty cards are left out.
 
 ## Order and size
 

@@ -37,6 +37,7 @@ export default function MorningStep({
   draft,
   onDraftChange,
   suggest,
+  ideas,
   goals,
   today,
   saving,
@@ -51,6 +52,8 @@ export default function MorningStep({
   draft: MorningDraft;
   onDraftChange: Dispatch<SetStateAction<MorningDraft>>;
   suggest: (current: DailyPriority[]) => SuggestionGroup[];
+  /** Examples to pick from on a first morning. */
+  ideas?: readonly string[];
   goals: readonly GoalRow[];
   today: LocalDate;
   saving: boolean;
@@ -116,6 +119,7 @@ export default function MorningStep({
             onDraftChange((current) => ({ ...current, text: next }))
           }
           suggestions={suggestions}
+          ideas={ideas}
           goals={goals}
           today={today}
         />

@@ -60,6 +60,7 @@ export default function PriorityChooser({
   text,
   onTextChange,
   suggestions,
+  ideas = [],
   goals,
   today,
   tone,
@@ -69,6 +70,8 @@ export default function PriorityChooser({
   text: string;
   onTextChange: (text: string) => void;
   suggestions: SuggestionGroup[];
+  /** Plain examples, for someone who has never planned a day here. */
+  ideas?: readonly string[];
   goals: readonly GoalRow[];
   today: LocalDate;
   tone: "block" | "dialog";
@@ -79,6 +82,9 @@ export default function PriorityChooser({
   const isRepeated =
     text.trim() !== "" &&
     priorities.some((priority) => isSamePriority(priority, { title: text }));
+  const ideasLeft = ideas.filter(
+    (title) => !priorities.some((priority) => isSamePriority(priority, { title })),
+  );
   const supporting = tone === "block" ? "text-[#c1d2da]" : "text-neutral-400";
   const fieldClass = clsx(
     FIELD_TEXT_CLASS,
@@ -248,6 +254,28 @@ export default function PriorityChooser({
           {isRepeated ? "That one is already on your list." : null}
         </p>
       </form>
+
+      {ideasLeft.length > 0 && !isFull ? (
+        <div>
+          <h3 id={`${fieldId}-ideas`} className="text-sm font-medium text-white">
+            Or start with one of these
+          </h3>
+          <ul aria-labelledby={`${fieldId}-ideas`} className="mt-2 flex flex-wrap gap-2">
+            {ideasLeft.map((title) => (
+              <li key={title}>
+                <button
+                  type="button"
+                  aria-label={`Add ${title}`}
+                  onClick={() => onChange(addPriority(priorities, { title }))}
+                  className={QUIET_BUTTON_CLASS}
+                >
+                  {title}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   addDoc,
   deleteDoc,
@@ -42,7 +43,7 @@ import {
   sortProjectTodos,
 } from "@/lib/projects/kanban";
 import { parseTechStack, sortProjects } from "@/lib/projects/progress";
-import type { ProjectStarter } from "@/lib/projects/starters";
+import { PROJECT_STARTERS, type ProjectStarter } from "@/lib/projects/starters";
 import { setTodoDone, type ProjectRow, type TodoRow } from "@/lib/todos/completion";
 import { useGuardedAction } from "@/lib/ui/useGuardedAction";
 
@@ -61,6 +62,7 @@ type Confirming = { kind: "archive" | "delete"; project: ProjectRow } | { kind: 
 
 export default function ProjectsPage() {
   const { uid } = useUserData();
+  const router = useRouter();
   const { activeDate: today, actualDate, hasActiveDay, timezone } = useActiveDay();
   const [projects, setProjects] = useState<ProjectRow[] | null>(null);
   const [todos, setTodos] = useState<TodoRow[] | null>(null);
@@ -114,6 +116,18 @@ export default function ProjectsPage() {
       unsubTodos();
     };
   }, [uid]);
+
+  // Home links here with a board to start from. The link is used once, so going
+  // back or reloading does not open the form again.
+  const startId = useSearchParams().get("start");
+  useEffect(() => {
+    const starter = PROJECT_STARTERS.find(({ id }) => id === startId);
+    if (!starter) return;
+    setCreateName("");
+    setCreateStarter(starter);
+    setCreateOpen(true);
+    router.replace("/projects");
+  }, [startId, router]);
 
   const visibleProjects = useMemo(
     () => sortProjects((projects ?? []).filter((project) => !project.data.archived)),

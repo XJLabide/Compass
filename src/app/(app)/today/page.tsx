@@ -8,6 +8,9 @@ import {
   backfillMinDate,
   isWithinBackfillWindow,
 } from "@/components/checkin/DatePicker";
+import ExplainCard from "@/components/starters/ExplainCard";
+import RoutineStarter from "@/components/starters/RoutineStarter";
+import TodoStarter from "@/components/starters/TodoStarter";
 import AreaTiles from "@/components/today/AreaTiles";
 import { ClosedDayBlock, PastDayBlock } from "@/components/today/DayRecordBlock";
 import DayReviewDialog, { type DayReview } from "@/components/today/DayReviewDialog";
@@ -22,7 +25,7 @@ import OfflinePlanNote from "@/components/today/OfflinePlanNote";
 import PriorityBlock from "@/components/today/PriorityBlock";
 import RoutinesCard, { ManageRoutinesDialog } from "@/components/today/RoutinesCard";
 import ScheduleCard from "@/components/today/ScheduleCard";
-import { CardSkeleton } from "@/components/ui/Card";
+import Card, { CardSkeleton } from "@/components/ui/Card";
 import TodayHeader from "@/components/today/TodayHeader";
 import { useTodayActions } from "@/components/today/useTodayActions";
 import { useTodayData } from "@/components/today/useTodayData";
@@ -43,12 +46,14 @@ import {
 } from "@/lib/today/priorities";
 import { buildSchedule, nextEntry } from "@/lib/today/schedule";
 import { getDayBlock, localTime, type DayBlock } from "@/lib/today/timeOfDay";
+import { TODAY_TODO_IDEAS } from "@/lib/todos/ideas";
 import {
   BLUE_HERO_BACKGROUND_STYLE,
   BLUE_HERO_CARD_CLASS,
 } from "@/lib/ui/heroStyles";
 import { useMediaQuery } from "@/lib/ui/useMediaQuery";
 import { useMinuteClock } from "@/lib/ui/useMinuteClock";
+import { useOnceTrue } from "@/lib/ui/useOnceTrue";
 import { computeLocalDate } from "@/lib/workout/scheduling";
 
 type CardName = "due" | "schedule" | "routines";
@@ -63,6 +68,15 @@ const CARD_ORDER: Record<DayBlock, CardName[]> = {
 
 /** On wide screens, a routine list longer than this spans the page in columns. */
 const SIDE_ROUTINES = 5;
+
+/** For a first morning, when there is nothing of the user's own to suggest. */
+const PRIORITY_IDEAS = ["Finish one thing I put off", "Move for 30 minutes", "Plan the week"];
+
+const HOW_A_DAY_WORKS = [
+  { term: "Morning", detail: "Choose up to three priorities" },
+  { term: "During the day", detail: "Check things off as you go" },
+  { term: "Evening", detail: "End the day and carry over what is left" },
+];
 
 const NO_PRIORITIES: DailyPriority[] = [];
 
@@ -245,6 +259,13 @@ export default function TodayPage() {
     [routines, date],
   );
 
+  // They stay while this page is open, so several can be added in a row.
+  const startsTodos = useOnceTrue(data.todos?.length === 0) && !isPastDay;
+  const startsRoutines = useOnceTrue(routines?.length === 0) && !isPastDay;
+  const isFirstPlan =
+    earlierDays !== null &&
+    !earlierDays.some((row) => (row.data.priorities?.length ?? 0) > 0);
+
   if (!uid) return null;
 
   const isReady =
@@ -298,6 +319,7 @@ export default function TodayPage() {
           draft={morningDraft}
           onDraftChange={setMorningDraft}
           suggest={suggest}
+          ideas={isFirstPlan ? PRIORITY_IDEAS : undefined}
           goals={goals}
           today={date}
           saving={daySaving}
@@ -334,9 +356,51 @@ export default function TodayPage() {
 
   const spansRoutines = isWide && (dayRoutines?.length ?? 0) > SIDE_ROUTINES;
 
+  const todoStarter = startsTodos ? (
+    <TodoStarter
+      uid={uid}
+      titles={todos.map((row) => row.data.title)}
+      ideas={TODAY_TODO_IDEAS}
+      dueDate={date}
+    />
+  ) : null;
+  const routineNames = (routines ?? []).map((row) => row.data.name);
+  const routineStarter = startsRoutines ? (
+    <RoutineStarter uid={uid} names={routineNames} />
+  ) : null;
+
+  // Before the day starts these only add: nothing can be checked off yet.
+  const morningStarters: Partial<Record<CardName, JSX.Element>> = {
+    ...(todoStarter
+      ? {
+          due: (
+            <Card key="due" id="first-todos" title="Todos for today">
+              {todoStarter}
+              <AddedNote count={todos.length} />
+            </Card>
+          ),
+        }
+      : {}),
+    ...(routineStarter
+      ? {
+          routines: (
+            <Card key="routines" id="first-routines" title="Routines">
+              <p className="mb-3 text-sm text-neutral-400">
+                Small things you want to do most days. Tap to add.
+              </p>
+              {routineStarter}
+              <AddedNote count={routineNames.length} />
+            </Card>
+          ),
+        }
+      : {}),
+  };
+
   const cards: Record<CardName, () => JSX.Element> = {
     due: () =>
-      isReady ? (
+      mode === "morning" && morningStarters.due ? (
+        morningStarters.due
+      ) : isReady ? (
         <DueTodayCard
           key="due"
           open={due.open}
@@ -350,6 +414,7 @@ export default function TodayPage() {
           error={actions.todoAction.error}
           onToggle={actions.toggleTodo}
           onMove={() => actions.moveTodos(due.open, tomorrow)}
+          starter={todoStarter}
         />
       ) : (
         <CardSkeleton key="due" />
@@ -362,12 +427,15 @@ export default function TodayPage() {
           time={time}
           isPastDay={isPastDay}
           canStartWorkout={isActive}
+          hasProgram={program !== null}
         />
       ) : (
         <CardSkeleton key="schedule" />
       ),
     routines: () =>
-      dayRoutines ? (
+      mode === "morning" && morningStarters.routines ? (
+        morningStarters.routines
+      ) : dayRoutines ? (
         <RoutinesCard
           key="routines"
           routines={dayRoutines}
@@ -380,6 +448,7 @@ export default function TodayPage() {
           onToggle={actions.toggleRoutine}
           onManage={() => setIsManagingRoutines(true)}
           inColumns={spansRoutines}
+          starter={routineStarter}
         />
       ) : (
         <CardSkeleton key="routines" />
@@ -417,7 +486,20 @@ export default function TodayPage() {
       ? CARD_ORDER[block]
       : mode === "past"
         ? ["routines", "schedule"]
-        : ["schedule"];
+        : mode === "morning" && isReady
+          ? ["schedule", ...(Object.keys(morningStarters) as CardName[])]
+          : ["schedule"];
+
+  const explainer =
+    isReady && mode === "morning" && isFirstPlan && (startsTodos || startsRoutines) ? (
+      <ExplainCard
+        key="how-a-day-works"
+        id="how-a-day-works"
+        title="How a day works"
+        items={HOW_A_DAY_WORKS}
+        isStacked={isWide}
+      />
+    ) : null;
 
   const renderPhone = () => {
     const rest = (
@@ -425,6 +507,7 @@ export default function TodayPage() {
         {nudge}
         {shownCards.map((name) => cards[name]())}
         {tiles}
+        {explainer}
       </>
     );
     const holdsRest = isReady && mode === "morning";
@@ -451,6 +534,7 @@ export default function TodayPage() {
           </div>
           <div className="flex min-w-0 flex-col gap-3">
             <div className="grid flex-1">{cards.schedule()}</div>
+            {explainer}
             {spansRoutines ? null : routinesCard}
             {tiles}
           </div>
@@ -547,6 +631,15 @@ export default function TodayPage() {
       />
     </section>
   );
+}
+
+/** Says where something added before the day starts has gone. */
+function AddedNote({ count }: { count: number }) {
+  return count > 0 ? (
+    <p className="mt-3 text-sm text-neutral-400">
+      {count} added. Check {count === 1 ? "it" : "them"} off once your day starts.
+    </p>
+  ) : null;
 }
 
 /** Same surface and rough height as the block it stands in for. */

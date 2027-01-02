@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
   addDoc,
@@ -132,7 +133,9 @@ export default function FinancePage() {
   const currentMonthStart = useMemo(() => monthStartFor(today), [today]);
   const currentMonthEnd = useMemo(() => monthEndFor(today), [today]);
 
-  const [activeTab, setActiveTab] = useState<TabId>("spending");
+  const [activeTab, setActiveTab] = useState<TabId>(
+    useSearchParams().get("tab") === "budget" ? "budget" : "spending",
+  );
   const [hasVisitedNetWorth, setHasVisitedNetWorth] = useState(false);
   const openTab = (tab: TabId) => {
     if (tab === "netWorth") setHasVisitedNetWorth(true);

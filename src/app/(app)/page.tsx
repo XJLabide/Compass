@@ -2,13 +2,15 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { getDocs } from "firebase/firestore";
+import clsx from "clsx";
 
 import ActivityCard from "@/components/dashboard/ActivityCard";
 import MoneySummary from "@/components/dashboard/MoneySummary";
 import ProjectSummary from "@/components/dashboard/ProjectSummary";
 import RecentPRs from "@/components/dashboard/RecentPRs";
 import RoutinesSummary from "@/components/dashboard/RoutinesSummary";
-import SetupCard, { type SetupStep } from "@/components/dashboard/SetupCard";
+import SetupBlock from "@/components/dashboard/SetupBlock";
+import SetupCard from "@/components/dashboard/SetupCard";
 import StillToCome, { type Upcoming } from "@/components/dashboard/StillToCome";
 import StreakBlock from "@/components/dashboard/StreakBlock";
 import TodoSummary from "@/components/dashboard/TodoSummary";
@@ -25,6 +27,12 @@ import {
   buildMuscleVolumes,
   buildStreak,
 } from "@/lib/dashboard/home";
+import {
+  buildSetupSteps,
+  countLoggedDays,
+  isSettledIn,
+  SETTLED_IN_DAYS,
+} from "@/lib/dashboard/setup";
 import {
   buildBodyweightSeries,
   buildDailyAvgSeries,
@@ -67,11 +75,8 @@ export default function HomePage() {
 function HomeCards({ uid, profile }: { uid: string; profile: Profile }) {
   const { program, programLoaded, profile: savedProfile } = useUserData();
   const { activeDate, actualDate: today, timezone } = useActiveDay();
-  const { daily, sessions, todos, projects, routines, expenses, prs, failed } = useHomeData({
-    uid,
-    today,
-    activeDate,
-  });
+  const { daily, sessions, todos, projects, routines, expenses, prs, budgets, failed } =
+    useHomeData({ uid, today, activeDate });
   const exercises = useExercises(uid);
 
   const { unitSystem } = profile;
@@ -91,25 +96,30 @@ function HomeCards({ uid, profile }: { uid: string; profile: Profile }) {
     [daily, sessions, unitSystem, timezone, today],
   );
 
-  const hasLogs = daily?.some(hasDailyLog) ?? false;
-  const hasWorkouts = sessions?.some(({ status }) => status !== "discarded") ?? false;
+  /** Anything logged, so the week's numbers have something to say. */
+  const hasUse =
+    (daily?.some(hasDailyLog) ?? false) ||
+    (sessions?.some(({ status }) => status !== "discarded") ?? false);
   const hasVolume = volumes !== null && [...volumes.values()].some((volume) => volume > 0);
 
-  const setupSteps: SetupStep[] = [
-    ...(savedProfile
-      ? []
-      : [{ label: "Finish your profile", detail: "Units, timezone and weekly goal", href: "/settings#preferences" }]),
-    { label: "Log today's weight", detail: "Starts your bodyweight trend", href: "/check-in" },
-    ...(profile.calorieTargetKcal || profile.proteinTargetG
-      ? []
-      : [{ label: "Set food targets", detail: "Calories and protein", href: "/settings#targets" }]),
-    ...(program || !programLoaded
-      ? []
-      : [{ label: "Pick a training program", detail: "Or start a workout without one", href: "/workout" }]),
-    ...(Object.keys(profile.budgets ?? {}).length > 0
-      ? []
-      : [{ label: "Set a budget", detail: "Shows what you have left", href: "/money" }]),
-  ];
+  // Setup shows until it is done, hidden, or Home has enough of its own to show.
+  // Without all of it loaded, a finished step could look open.
+  const skipsSetup =
+    Boolean(savedProfile?.setupHidden) ||
+    failed.size > 0 ||
+    Boolean(daily && sessions && isSettledIn(daily, sessions));
+  const allSteps =
+    !skipsSetup && savedProfile && programLoaded && daily && sessions && routines && budgets
+      ? buildSetupSteps({
+          daily,
+          profile: savedProfile,
+          hasProgram: program !== null,
+          hasBudget: budgets.length > 0,
+          hasRoutine: routines.length > 0,
+        })
+      : null;
+  const setupSteps = allSteps?.some(({ isDone }) => !isDone) ? allSteps : null;
+  const isDeciding = !skipsSetup && allSteps === null;
 
   const upcoming: Upcoming[] = [
     ...(trends ?? [])
@@ -123,8 +133,28 @@ function HomeCards({ uid, profile }: { uid: string; profile: Profile }) {
     ...(volumes && !hasVolume
       ? [{ label: "Volume by muscle", have: 0, need: 1, unit: "workout" }]
       : []),
+    ...(setupSteps && daily
+      ? [{ label: "Streak", have: countLoggedDays(daily), need: SETTLED_IN_DAYS, unit: "daily logs" }]
+      : []),
     ...(prs?.length === 0 ? [{ label: "Recent PRs", have: 0, need: 1, unit: "record" }] : []),
   ];
+
+  /** During setup the budget step already points to Finances. */
+  const showsMoney = !setupSteps || (expenses?.length ?? 0) > 0;
+
+  const weekCard =
+    daily && sessions ? (
+      <WeekCard
+        daily={daily}
+        sessions={sessions}
+        program={program}
+        programLoaded={programLoaded}
+        profile={profile}
+        today={today}
+        activeDate={activeDate}
+        timezone={timezone}
+      />
+    ) : null;
 
   return (
     <>
@@ -133,36 +163,44 @@ function HomeCards({ uid, profile }: { uid: string; profile: Profile }) {
       ) : null}
 
       <div className="space-y-3">
-        <div className="grid gap-3 xl:grid-cols-2">
-          {streak ? (
-            <StreakBlock
-              streak={streak}
-              isDayLogged={hasDailyLog(daily?.find(({ localDate }) => localDate === activeDate))}
-            />
+        <div className={clsx("grid gap-3", (isDeciding || setupSteps || hasUse) && "xl:grid-cols-2")}>
+          {isDeciding ? (
+            <>
+              <CardSkeleton />
+              <CardSkeleton />
+            </>
+          ) : setupSteps ? (
+            <>
+              <SetupBlock uid={uid} steps={setupSteps} />
+              <SetupCard steps={setupSteps.filter(({ id }) => id !== "priority")} />
+            </>
           ) : (
-            <Waiting stopped={failed.has("daily")} />
-          )}
-          {daily && sessions ? (
-            hasLogs || hasWorkouts ? (
-              <WeekCard
-                daily={daily}
-                sessions={sessions}
-                program={program}
-                programLoaded={programLoaded}
-                profile={profile}
-                today={today}
-                activeDate={activeDate}
-                timezone={timezone}
-              />
-            ) : (
-              <SetupCard steps={setupSteps} />
-            )
-          ) : (
-            <Waiting stopped={failed.has("daily") || failed.has("sessions")} />
+            <>
+              {streak ? (
+                <StreakBlock
+                  streak={streak}
+                  isDayLogged={hasDailyLog(
+                    daily?.find(({ localDate }) => localDate === activeDate),
+                  )}
+                />
+              ) : (
+                <Waiting stopped={failed.has("daily")} />
+              )}
+              {daily && sessions ? (
+                hasUse ? weekCard : null
+              ) : (
+                <Waiting stopped={failed.has("daily") || failed.has("sessions")} />
+              )}
+            </>
           )}
         </div>
 
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+        <div
+          className={clsx(
+            "grid gap-3",
+            showsMoney ? "md:grid-cols-2 xl:grid-cols-4" : "lg:grid-cols-3",
+          )}
+        >
           {todos ? (
             <TodoSummary
               uid={uid}
@@ -181,6 +219,7 @@ function HomeCards({ uid, profile }: { uid: string; profile: Profile }) {
           )}
           {routines ? (
             <RoutinesSummary
+              uid={uid}
               routines={routines}
               timeBlocks={resolveTimeBlocks(profile)}
               today={activeDate}
@@ -188,7 +227,7 @@ function HomeCards({ uid, profile }: { uid: string; profile: Profile }) {
           ) : (
             <Waiting stopped={failed.has("routines")} />
           )}
-          {expenses ? (
+          {!showsMoney ? null : expenses ? (
             <MoneySummary expenses={expenses} profile={profile} />
           ) : (
             <Waiting stopped={failed.has("expenses")} />
@@ -202,7 +241,8 @@ function HomeCards({ uid, profile }: { uid: string; profile: Profile }) {
 
       {/* The cards share each row evenly, however many there are. */}
       <div className="flex flex-wrap gap-3 [&>*]:min-w-0 [&>*]:flex-[1_1_100%] md:[&>*]:flex-[1_1_18rem]">
-        {activity && (hasLogs || hasWorkouts) ? <ActivityCard weeks={activity} /> : null}
+        {setupSteps && hasUse ? weekCard : null}
+        {activity && hasUse ? <ActivityCard weeks={activity} /> : null}
         {volumes && hasVolume ? (
           <VolumeByMuscle volumes={volumes} unitSystem={unitSystem} />
         ) : null}

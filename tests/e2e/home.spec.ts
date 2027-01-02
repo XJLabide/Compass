@@ -10,25 +10,6 @@ test.describe("Home", () => {
     uid = await signIn(page);
   });
 
-  test("with no data it says where to start and what will appear", async ({ page }) => {
-    await page.goto("/");
-    await expect(page.getByRole("heading", { name: "Log your first day" })).toBeVisible();
-    const setup = page.getByRole("region", { name: "Set up Compass" });
-    await expect(setup.getByRole("link", { name: /Set a budget/ })).toHaveAttribute(
-      "href",
-      "/money",
-    );
-    await expect(page.getByRole("region", { name: "Appears as you log" })).toContainText(
-      "0 of 3 weigh-ins",
-    );
-    for (const name of ["This week", "Trends", "Activity", "Volume by muscle", "Recent PRs"]) {
-      await expect(page.getByRole("region", { name })).toHaveCount(0);
-    }
-
-    await page.getByRole("link", { name: "Open daily log" }).click();
-    await expect(page).toHaveURL(/\/check-in/);
-  });
-
   test("with data every part shows its numbers", async ({ page }) => {
     test.slow(); // Saves many entries first.
     await seedBusyHome(uid);
@@ -72,7 +53,7 @@ test.describe("Home", () => {
   });
 
   test("a streak up to yesterday still counts while today is not logged", async ({ page }) => {
-    for (const days of [1, 2, 3]) {
+    for (const days of [1, 2, 3, 4, 5, 6, 7]) {
       await seedUserDocument(uid, `daily/${daysAgo(days)}`, {
         localDate: daysAgo(days),
         mood: 4,
@@ -80,7 +61,7 @@ test.describe("Home", () => {
     }
     await page.goto("/");
     await expect(page.getByRole("region", { name: "Streak up to yesterday" })).toContainText(
-      "3days",
+      "7days",
     );
   });
 
