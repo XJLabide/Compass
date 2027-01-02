@@ -5,6 +5,7 @@ import type {
   DailyDoc,
   DailyPriority,
   GoalDoc,
+  GoalMilestone,
   LocalDate,
   PriorityOutcome,
 } from "@/lib/db/types";
@@ -30,7 +31,7 @@ export const OUTCOMES = Object.keys(OUTCOME_LABELS) as PriorityOutcome[];
 
 export type PriorityDraft = Pick<
   DailyPriority,
-  "title" | "todoId" | "goalId" | "carriedFrom"
+  "title" | "todoId" | "goalId" | "milestoneId" | "carriedFrom"
 >;
 
 // ---------------------------------------------------------------------------
@@ -48,6 +49,7 @@ function createPriority(draft: PriorityDraft): DailyPriority {
   };
   if (draft.todoId) priority.todoId = draft.todoId;
   if (draft.goalId) priority.goalId = draft.goalId;
+  if (draft.milestoneId) priority.milestoneId = draft.milestoneId;
   if (draft.carriedFrom) priority.carriedFrom = draft.carriedFrom;
   return priority;
 }
@@ -59,6 +61,8 @@ export function withPriorityField<K extends "goalId" | "outcome">(
   value: DailyPriority[K] | undefined,
 ): DailyPriority {
   const next = { ...priority };
+  // A milestone belongs to one goal.
+  if (field === "goalId" && value !== priority.goalId) delete next.milestoneId;
   if (value === undefined) delete next[field];
   else next[field] = value;
   return next;
@@ -87,10 +91,11 @@ function normalizedTitle(title: string): string {
 }
 
 export function isSamePriority(
-  a: Pick<PriorityDraft, "title" | "todoId">,
-  b: Pick<PriorityDraft, "title" | "todoId">,
+  a: Pick<PriorityDraft, "title" | "todoId" | "milestoneId">,
+  b: Pick<PriorityDraft, "title" | "todoId" | "milestoneId">,
 ): boolean {
   if (a.todoId && a.todoId === b.todoId) return true;
+  if (a.milestoneId && a.milestoneId === b.milestoneId) return true;
   return normalizedTitle(a.title) === normalizedTitle(b.title);
 }
 
@@ -224,7 +229,27 @@ export function goalNextStep(goal: GoalRow): PriorityDraft {
   const milestone = goal.data.milestones?.find(
     ({ done, title }) => !done && title.trim() !== "",
   );
-  return { title: milestone?.title ?? goal.data.title, goalId: goal.id };
+  return {
+    title: milestone?.title ?? goal.data.title,
+    goalId: goal.id,
+    milestoneId: milestone?.id,
+  };
+}
+
+/**
+ * The milestone a priority stands for, if it belongs to this goal. Priorities
+ * added before the link was stored are matched by their title.
+ */
+export function linkedMilestone(
+  goal: GoalRow,
+  priority: DailyPriority,
+): GoalMilestone | undefined {
+  if (priority.goalId !== goal.id) return undefined;
+  return goal.data.milestones?.find(({ id, title }) =>
+    priority.milestoneId
+      ? id === priority.milestoneId
+      : normalizedTitle(title) === normalizedTitle(priority.title),
+  );
 }
 
 /** The most urgent goal, when none of today's priorities supports it. */
@@ -258,6 +283,7 @@ export interface SuggestionGroup {
 function unfinishedFromLastPlan(
   earlierDays: readonly DailyDoc[],
   todos: readonly TodoRow[],
+  goals: readonly GoalRow[],
   today: LocalDate,
 ): SuggestionGroup | null {
   const lastPlan = earlierDays
@@ -271,14 +297,16 @@ function unfinishedFromLastPlan(
   const items = (lastPlan.priorities ?? []).flatMap((priority): Suggestion[] => {
     if (priority.outcome === "done" || priority.outcome === "not_relevant") return [];
     const todo = todos.find(({ id }) => id === priority.todoId);
-    // Never reviewed, but its todo is finished: nothing left to suggest.
-    if (!priority.outcome && todo?.data.done) return [];
+    const isStepDone = goals.some((goal) => linkedMilestone(goal, priority)?.done);
+    // Never reviewed, but what it stands for is finished: nothing left to suggest.
+    if (!priority.outcome && (todo?.data.done || isStepDone)) return [];
     return [
       {
         key: `unfinished-${priority.id}`,
         title: priority.title,
         todoId: todo?.id,
         goalId: priority.goalId,
+        milestoneId: priority.milestoneId,
         carriedFrom: lastPlan.localDate,
         detail: priority.outcome === "partly_done" ? "Partly done" : undefined,
       },
@@ -305,7 +333,7 @@ export function buildSuggestions({
   goals: readonly GoalRow[];
   today: LocalDate;
 }): SuggestionGroup[] {
-  const unfinished = unfinishedFromLastPlan(earlierDays, todos, today);
+  const unfinished = unfinishedFromLastPlan(earlierDays, todos, goals, today);
   const groups: SuggestionGroup[] = [
     ...(unfinished ? [unfinished] : []),
     {
@@ -333,7 +361,7 @@ export function buildSuggestions({
     },
   ];
 
-  const taken: Pick<PriorityDraft, "title" | "todoId">[] = [...current];
+  const taken: Pick<PriorityDraft, "title" | "todoId" | "milestoneId">[] = [...current];
   return groups
     .map((group) => ({
       ...group,
@@ -384,8 +412,8 @@ export function planCarryOver({
   const priorities = reviewed
     .filter(({ id }) => carriedIds.has(id))
     .reduce<DailyPriority[]>(
-      (list, { title, todoId, goalId }) =>
-        addPriority(list, { title, todoId, goalId, carriedFrom: fromDate }),
+      (list, { title, todoId, goalId, milestoneId }) =>
+        addPriority(list, { title, todoId, goalId, milestoneId, carriedFrom: fromDate }),
       kept,
     );
   return {

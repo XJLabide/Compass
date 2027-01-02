@@ -1,5 +1,6 @@
-import type { CalendarItemDoc, LocalDate, ProgramDoc } from "@/lib/db/types";
+import type { CalendarItemDoc, LocalDate, ProgramDoc, SessionDoc } from "@/lib/db/types";
 import { dowOfIso } from "@/lib/routines/helpers";
+import { findDoneWorkout } from "@/lib/workout/doneWorkout";
 import { getTodayScheduled } from "@/lib/workout/scheduling";
 
 export interface ScheduleEntry {
@@ -9,6 +10,8 @@ export interface ScheduleEntry {
   startTime?: string;
   endTime?: string;
   detail?: string;
+  /** The finished workout that took the planned one's place. */
+  doneId?: string;
 }
 
 function occursOn(item: CalendarItemDoc, date: LocalDate): boolean {
@@ -31,6 +34,7 @@ export function buildSchedule(
   items: readonly { id: string; data: CalendarItemDoc }[],
   program: ProgramDoc | null,
   date: LocalDate,
+  sessions: readonly { id: string; data: SessionDoc }[] = [],
 ): ScheduleEntry[] {
   const entries: ScheduleEntry[] = items
     .filter(({ data }) => occursOn(data, date))
@@ -51,12 +55,14 @@ export function buildSchedule(
   const workout = getTodayScheduled(program, dowOfIso(date));
   if (workout.kind === "session") {
     const count = workout.session.exercises.length;
+    const done = findDoneWorkout(sessions, date, workout.session.id);
     entries.push({
       id: "workout",
       kind: "workout",
-      title: workout.session.name,
+      title: done?.name ?? workout.session.name,
+      doneId: done?.id,
       detail:
-        count > 0 ? `${count} ${count === 1 ? "exercise" : "exercises"}` : undefined,
+        !done && count > 0 ? `${count} ${count === 1 ? "exercise" : "exercises"}` : undefined,
     });
   }
   return entries;

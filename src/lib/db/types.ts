@@ -499,6 +499,8 @@ export interface DailyPriority {
   todoId?: string;
   /** Goal this priority moves forward. */
   goalId?: string;
+  /** The goal's milestone this stands for. Checking the priority ticks it. */
+  milestoneId?: string;
   /** Day this priority was carried over from. */
   carriedFrom?: LocalDate;
   /** Set by checking the priority or in the day review. */

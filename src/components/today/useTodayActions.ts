@@ -18,10 +18,12 @@ import type {
   RoutineDoc,
 } from "@/lib/db/types";
 import { getFirebaseDb } from "@/lib/firebase";
+import { stageMilestonesDone } from "@/lib/goals/stageMilestones";
 import {
   planCarryOver,
   stagePriorities,
   withPriorityField,
+  type GoalRow,
 } from "@/lib/today/priorities";
 import {
   setTodoDone,
@@ -50,12 +52,14 @@ export function useTodayActions({
   priorities,
   todos,
   projects,
+  goals,
 }: {
   uid: string;
   date: LocalDate;
   priorities: DailyPriority[];
   todos: readonly TodoRow[];
   projects: readonly ProjectRow[];
+  goals: readonly GoalRow[];
 }) {
   const priorityAction = useGuardedAction("Couldn't save your priorities. Try again.");
   const todoAction = useGuardedAction("Couldn't update your todos. Try again.");
@@ -113,6 +117,13 @@ export function useTodayActions({
           stageTodoDone(batch, { uid, today: date, todos, projects }, todo, true);
         }
       }
+      stageMilestonesDone(
+        batch,
+        uid,
+        goals,
+        review.priorities.filter(({ outcome }) => outcome === "done"),
+        true,
+      );
       const plan = planCarryOver({
         nextDayPriorities,
         reviewed: review.priorities,
@@ -122,7 +133,7 @@ export function useTodayActions({
       if (plan.changed) stagePriorities(batch, uid, nextDate, plan.priorities);
       stageDueDate(batch, uid, review.todosToMove, nextDate);
     },
-    [uid, date, todos, projects],
+    [uid, date, todos, projects, goals],
   );
 
   return {
@@ -131,17 +142,19 @@ export function useTodayActions({
     routineAction,
     stageClose,
 
-    /** Check or uncheck a priority, keeping its linked todo in step. */
-    togglePriority: ({ id, todoId, outcome }: DailyPriority) => {
+    /** Check or uncheck a priority, keeping its linked todo or milestone in step. */
+    togglePriority: (priority: DailyPriority) => {
+      const { id, todoId, outcome } = priority;
       const done = outcome !== "done";
       void priorityAction.run(id, () =>
         commitPriorities(withOutcome(id, done ? "done" : undefined), (batch) => {
           const todo = todos.find((row) => row.id === todoId);
           if (todo) stageTodoDone(batch, completion, todo, done);
+          stageMilestonesDone(batch, uid, goals, [priority], done);
         }),
       );
     },
-    /** Correct how a priority went on a past day. Todos are left as they are. */
+    /** Correct how a priority went on a past day. Todos and milestones are left as they are. */
     setOutcome: ({ id }: DailyPriority, outcome: PriorityOutcome) =>
       void priorityAction.run(id, () => commitPriorities(withOutcome(id, outcome))),
     /** `update` gets the newest list, so nothing saved meanwhile is lost. */

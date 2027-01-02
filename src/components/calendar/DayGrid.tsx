@@ -1,6 +1,6 @@
 import clsx from "clsx";
 
-import { KIND_ICONS } from "@/components/calendar/ItemRow";
+import { iconFor } from "@/components/calendar/ItemRow";
 import { isSameMonth, type ScheduleItem } from "@/lib/calendar/items";
 import type { LocalDate } from "@/lib/db/types";
 import { countLabel } from "@/lib/fitness/format";
@@ -92,7 +92,7 @@ export default function DayGrid({
               {showTitles ? (
                 <span className="mt-1 hidden min-h-0 space-y-0.5 text-xs text-neutral-200 lg:block">
                   {items.slice(0, extra > 0 ? MAX_TITLES - 1 : MAX_TITLES).map((item) => {
-                    const Icon = KIND_ICONS[item.kind];
+                    const Icon = iconFor(item);
                     return (
                       <span
                         key={`${item.kind}-${item.id}`}

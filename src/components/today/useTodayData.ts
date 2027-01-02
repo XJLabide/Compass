@@ -18,6 +18,7 @@ import {
   goalsPath,
   projectsPath,
   routinesPath,
+  sessionsPath,
   todosPath,
 } from "@/lib/db/paths";
 import type { DailyDoc, LocalDate } from "@/lib/db/types";
@@ -183,6 +184,12 @@ export function useTodayData(
     calendarItems: useRows(
       keyFor("calendarItems"),
       () => calendarItemsPath(user),
+      fail,
+    ),
+    /** The day's workouts, so a planned one that is finished says so. */
+    sessions: useRows(
+      keyFor(`sessions/${date}`),
+      () => query(sessionsPath(user), where("localDate", "==", date)),
       fail,
     ),
     expenses: useRows(

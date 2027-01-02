@@ -1,8 +1,8 @@
 import Link from "next/link";
 import clsx from "clsx";
-import { Circle, Dumbbell } from "lucide-react";
+import { Circle } from "lucide-react";
 
-import type { ItemActions } from "@/components/calendar/ItemRow";
+import { iconFor, type ItemActions } from "@/components/calendar/ItemRow";
 import { InlineError } from "@/components/ui/Card";
 import { HourColumn, HourLabels } from "@/components/calendar/Timeline";
 import {
@@ -155,15 +155,16 @@ function UntimedItem({ item, actions }: { item: ScheduleItem; actions: ItemActio
     );
   }
   if (item.href) {
+    const Icon = iconFor(item);
     return (
       <li>
         <Link
           href={item.href}
           title={item.title}
-          aria-label={`Open ${item.title}`}
+          aria-label={item.isDone ? `Open ${item.title}, done` : `Open ${item.title}`}
           className={`${className} gap-2 transition-colors hover:bg-[#343438] focus-visible:outline focus-visible:outline-2 focus-visible:outline-white`}
         >
-          <Dumbbell aria-hidden="true" className="h-4 w-4 shrink-0 text-neutral-400" />
+          <Icon aria-hidden="true" className="h-4 w-4 shrink-0 text-neutral-400" />
           {title}
         </Link>
       </li>

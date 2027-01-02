@@ -5,6 +5,9 @@ import CheckRow from "@/components/ui/CheckRow";
 import type { TodoRow } from "@/lib/todos/completion";
 import { lateLabel, shortDate } from "@/lib/today/dates";
 
+/** Shown on a todo that was moved in or out of Done. */
+export const MOVE_NEEDS_DAY = "Start your day on Today first. Todos in Done count as finished.";
+
 /** Ticking todos, shared by the list and the board. */
 export interface TodoToggle {
   onToggle: (row: TodoRow) => void;
@@ -66,7 +69,11 @@ export default function ProjectTodo({
           ) : undefined
         }
       />
-      {toggle.failed?.id === row.id ? <InlineError>{toggle.failed.message}</InlineError> : null}
+      {toggle.failed?.id === row.id ? (
+        <div className="pb-2">
+          <InlineError>{toggle.failed.message}</InlineError>
+        </div>
+      ) : null}
     </div>
   );
 }

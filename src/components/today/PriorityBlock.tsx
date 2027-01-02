@@ -8,6 +8,7 @@ import { dayName } from "@/lib/today/dates";
 import {
   OUTCOME_LABELS,
   goalSupportLabel,
+  linkedMilestone,
   type GoalRow,
 } from "@/lib/today/priorities";
 import type { ScheduleEntry } from "@/lib/today/schedule";
@@ -162,6 +163,7 @@ export function PriorityDetail({
   const isTodoFinished = todos.some(
     ({ id, data }) => id === priority.todoId && data.done,
   );
+  const isStepFinished = Boolean(goal && linkedMilestone(goal, priority)?.done);
   const lines = [
     goal ? goalSupportLabel(goal.data, today) : null,
     priority.carriedFrom ? `Carried from ${dayName(priority.carriedFrom, today)}` : null,
@@ -169,6 +171,7 @@ export function PriorityDetail({
       ? OUTCOME_LABELS[priority.outcome]
       : null,
     isTodoFinished && priority.outcome !== "done" ? "Todo finished" : null,
+    isStepFinished && priority.outcome !== "done" ? "Milestone finished" : null,
   ].filter((line): line is string => line !== null);
   if (lines.length === 0) return null;
   return (

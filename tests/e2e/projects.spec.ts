@@ -111,11 +111,15 @@ test.describe("with projects", () => {
 
     await choose(page, "Renew the domain", "Move to Done");
     const done = page.getByRole("region", { name: "Done", exact: true });
-    await expect(done.getByRole("checkbox", { name: "Renew the domain" })).toBeVisible();
+    await expect(done.getByRole("checkbox", { name: "Renew the domain" })).toBeChecked();
 
-    await choose(page, "Renew the domain", "Delete");
+    // It repeats, so finishing it left the next one where it was.
+    await showColumn(page, "Backlog", isMobile);
+    await expect(backlog.getByRole("checkbox", { name: "Renew the domain" })).not.toBeChecked();
+    await backlog.getByRole("button", { name: "More for Renew the domain" }).click();
+    await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
-    await expect(page.getByRole("checkbox", { name: "Renew the domain" })).toHaveCount(0);
+    await expect(backlog.getByRole("checkbox", { name: "Renew the domain" })).toHaveCount(0);
   });
 
   test("todos are dragged by their handle", async ({ page, isMobile }) => {

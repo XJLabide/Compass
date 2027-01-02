@@ -26,7 +26,7 @@ import CreateProjectDialog, {
 } from "@/components/projects/CreateProjectDialog";
 import ProjectBoard from "@/components/projects/ProjectBoard";
 import ProjectList from "@/components/projects/ProjectList";
-import type { TodoToggle } from "@/components/projects/ProjectTodo";
+import { MOVE_NEEDS_DAY, type TodoToggle } from "@/components/projects/ProjectTodo";
 import { CardSkeleton, InlineError } from "@/components/ui/Card";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import PageHeader from "@/components/ui/PageHeader";
@@ -36,6 +36,7 @@ import { projectPath, projectsPath, todoPath, todosPath } from "@/lib/db/paths";
 import type { ProjectColumn, ProjectDoc, ProjectType, TodoDoc } from "@/lib/db/types";
 import { waitForWriteAcknowledgement } from "@/lib/db/writeAck";
 import {
+  completedColumnId,
   defaultColumnId,
   makeColumnId,
   nextProjectOrder,
@@ -44,7 +45,7 @@ import {
 } from "@/lib/projects/kanban";
 import { parseTechStack, sortProjects } from "@/lib/projects/progress";
 import { PROJECT_STARTERS, type ProjectStarter } from "@/lib/projects/starters";
-import { setTodoDone, type ProjectRow, type TodoRow } from "@/lib/todos/completion";
+import { setTodoDone, stageTodoDone, type ProjectRow, type TodoRow } from "@/lib/todos/completion";
 import { useGuardedAction } from "@/lib/ui/useGuardedAction";
 
 /** Waits for a write, or for it to be safe on the device. Says what failed. */
@@ -81,6 +82,7 @@ export default function ProjectsPage() {
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
 
+  const [moveFailed, setMoveFailed] = useState<TodoToggle["failed"]>(null);
   const [toggledId, setToggledId] = useState<string | null>(null);
   const {
     busy: togglingIds,
@@ -318,21 +320,44 @@ export default function ProjectsPage() {
       (candidate) => candidate.id !== row.id,
     );
     const order = typeof targetOrder === "number" ? targetOrder : nextProjectOrder(rows);
-    const problem = await save(
-      updateDoc(todoPath(uid, row.id), {
+    // The done column holds finished todos, so going in ticks it and coming out
+    // reopens it, the same as its checkbox.
+    const doneColumnId = completedColumnId(activeProject.data);
+    const wasInDone = (todosByColumn.get(doneColumnId) ?? []).some(({ id }) => id === row.id);
+    const goesInDone = targetColumnId === doneColumnId;
+    const isDone = wasInDone === goesInDone ? row.data.done : goesInDone;
+    const changesDone = isDone !== row.data.done;
+    if (changesDone && !hasActiveDay) {
+      setMoveFailed({ id: row.id, message: MOVE_NEEDS_DAY });
+      return;
+    }
+    const ref = todoPath(uid, row.id);
+    const batch = writeBatch(ref.firestore);
+    if (changesDone) {
+      stageTodoDone(
+        batch,
+        { uid, today, todos: todos ?? [], projects: projects ?? [] },
+        row,
+        isDone,
+        { columnId: targetColumnId, order },
+      );
+    } else {
+      batch.update(ref, {
         projectId: activeProject.id,
         projectColumnId: targetColumnId,
         projectOrder: order,
         updatedAt: serverTimestamp(),
-      }),
-      "Couldn't move that todo. Try again.",
-    );
-    setError(problem);
+      });
+    }
+    setMoveFailed(null);
+    const problem = await save(batch.commit(), "Couldn't move that todo. Try again.");
+    setMoveFailed(problem ? { id: row.id, message: problem } : null);
     if (!problem) setActiveColumnId(targetColumnId);
   }
 
   async function toggleTodo(row: TodoRow) {
     if (!uid || todos === null) return;
+    setMoveFailed(null);
     setToggledId(row.id);
     await runToggle(row.id, () =>
       setTodoDone({ uid, today, todos, projects: projects ?? [] }, row, !row.data.done),
@@ -417,7 +442,8 @@ export default function ProjectsPage() {
     onToggle: (row) => void toggleTodo(row),
     canToggle: hasActiveDay,
     busy: togglingIds,
-    failed: toggledId && toggleError ? { id: toggledId, message: toggleError } : null,
+    failed:
+      moveFailed ?? (toggledId && toggleError ? { id: toggledId, message: toggleError } : null),
     today,
   };
 
