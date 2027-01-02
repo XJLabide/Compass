@@ -114,13 +114,20 @@ export default function TodayPage() {
   const tomorrow = addDaysIso(today > actualDate ? today : actualDate, 1);
 
   const data = useTodayData(uid, date, nextDate);
-  const { day, nextDay, routines, calendarItems, earlierDays } = data;
+  const { day, nextDay, routines, calendarItems, sessions, earlierDays } = data;
   const daily = day.data;
   const todos = useMemo(() => data.todos ?? [], [data.todos]);
   const projects = useMemo(() => data.projects ?? [], [data.projects]);
   const goals = useMemo(() => data.goals ?? [], [data.goals]);
   const priorities = daily?.priorities ?? NO_PRIORITIES;
-  const actions = useTodayActions({ uid: uid ?? "", date, priorities, todos, projects });
+  const actions = useTodayActions({
+    uid: uid ?? "",
+    date,
+    priorities,
+    todos,
+    projects,
+    goals,
+  });
   const { stageClose } = actions;
 
   const mode = isPastDay
@@ -248,8 +255,11 @@ export default function TodayPage() {
     [projects],
   );
   const schedule = useMemo(
-    () => (calendarItems && programLoaded ? buildSchedule(calendarItems, program, date) : null),
-    [calendarItems, program, programLoaded, date],
+    () =>
+      calendarItems && programLoaded && sessions
+        ? buildSchedule(calendarItems, program, date, sessions)
+        : null,
+    [calendarItems, program, programLoaded, date, sessions],
   );
   const dayRoutines = useMemo(
     () =>

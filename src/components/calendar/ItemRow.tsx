@@ -3,6 +3,7 @@
 import Link from "next/link";
 import {
   CalendarDays,
+  Check,
   ChevronRight,
   Dumbbell,
   ExternalLink,
@@ -23,12 +24,14 @@ import {
   type TodoRow,
 } from "@/lib/calendar/items";
 
-export const KIND_ICONS = {
+const KIND_ICONS = {
   class: GraduationCap,
   event: CalendarDays,
   workout: Dumbbell,
   todo: ListChecks,
 };
+/** A finished workout shows a tick instead. */
+export const iconFor = ({ kind, isDone }: ScheduleItem) => (isDone ? Check : KIND_ICONS[kind]);
 const KIND_NAMES = { class: "Class", event: "Event", workout: "Workout", todo: "Todo" };
 const ICON_LINK_CLASS =
   "flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-neutral-400 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-white";
@@ -133,7 +136,12 @@ export default function ItemRow({ item, actions }: { item: ScheduleItem; actions
       <div className="min-w-0 flex-1">
         <p className="line-clamp-2 break-words font-medium text-neutral-100">{item.title}</p>
         <p className="flex flex-wrap gap-x-3 text-neutral-400">
-          <span className="tabular-nums">{timeLabel(item)}</span>
+          <span className="inline-flex items-center gap-1.5 tabular-nums">
+            {item.isDone ? (
+              <Check aria-hidden="true" className="h-4 w-4 text-accent" />
+            ) : null}
+            {timeLabel(item)}
+          </span>
           {item.location ? <span className="min-w-0 break-words">{item.location}</span> : null}
           {item.detail ? <span>{item.detail}</span> : null}
         </p>

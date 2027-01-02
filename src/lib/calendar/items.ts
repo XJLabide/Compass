@@ -4,10 +4,12 @@ import type {
   CalendarItemDoc,
   LocalDate,
   ProgramDoc,
+  SessionDoc,
   TodoDoc,
 } from "@/lib/db/types";
 import { countLabel } from "@/lib/fitness/format";
 import { longDate, monthDay } from "@/lib/today/dates";
+import { findDoneWorkout } from "@/lib/workout/doneWorkout";
 import { getTodayScheduled } from "@/lib/workout/scheduling";
 
 export type CalendarRow = { id: string; data: CalendarItemDoc };
@@ -37,6 +39,8 @@ export type ScheduleItem = {
   detail?: string;
   /** The page in Compass where a planned workout is started or changed. */
   href?: string;
+  /** A planned workout that is finished. */
+  isDone?: boolean;
   /** Null for a planned workout. */
   row: CalendarRow | TodoRow | null;
 };
@@ -171,16 +175,19 @@ export function nextEventDate(rows: readonly CalendarRow[], date: LocalDate): Lo
   return dates.sort()[0] ?? null;
 }
 
-/** "09:00 to 10:15", "09:00", "All day", or "Any time" for a planned workout */
+/** "09:00 to 10:15", "09:00", "All day", or "Any time" or "Done" for a planned workout */
 export function timeLabel({
   kind,
   startTime,
   endTime,
+  isDone,
 }: {
   kind?: string;
   startTime?: string;
   endTime?: string;
+  isDone?: boolean;
 }): string {
+  if (isDone) return "Done";
   if (startTime && endTime) return `${startTime} to ${endTime}`;
   return startTime || (kind === "workout" ? "Any time" : "All day");
 }
@@ -200,11 +207,26 @@ function plannedWorkout(
   iso: LocalDate,
   program: ProgramDoc | null,
   today: LocalDate,
+  sessions: readonly { id: string; data: SessionDoc }[],
 ): ScheduleItem[] {
   if (iso < today) return [];
   const planned = getTodayScheduled(program, weekdayOf(iso));
   if (planned.kind === "rest") return [];
   const { id, name, exercises } = planned.session;
+  const done = findDoneWorkout(sessions, iso, id);
+  if (done) {
+    return [
+      {
+        id,
+        kind: "workout",
+        title: done.name,
+        date: iso,
+        href: `/workout/${done.id}`,
+        isDone: true,
+        row: null,
+      },
+    ];
+  }
   return [
     {
       id,
@@ -224,6 +246,8 @@ export function buildScheduleItems(
   todoRows: TodoRow[],
   program: ProgramDoc | null,
   today: LocalDate,
+  /** Today's workouts. */
+  sessions: readonly { id: string; data: SessionDoc }[] = [],
 ): ScheduleItem[] {
   const calendarItems = calendarRows
     .filter((row) => itemOccursOn(row.data, iso))
@@ -251,7 +275,7 @@ export function buildScheduleItems(
       row,
     }));
 
-  return [...calendarItems, ...plannedWorkout(iso, program, today), ...dueTodos].sort((a, b) => {
+  return [...calendarItems, ...plannedWorkout(iso, program, today, sessions), ...dueTodos].sort((a, b) => {
     const byTime = (a.startTime ?? "99:99").localeCompare(b.startTime ?? "99:99");
     if (byTime !== 0) return byTime;
     const priority = { class: 0, event: 1, workout: 2, todo: 3 };

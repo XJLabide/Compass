@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 import clsx from "clsx";
 
 import { isPastEntry, nextEntry, type ScheduleEntry } from "@/lib/today/schedule";
@@ -98,7 +98,8 @@ export default function ScheduleCard({
   );
 }
 
-function whenLabel({ kind, startTime, endTime }: ScheduleEntry): string {
+function whenLabel({ kind, startTime, endTime, doneId }: ScheduleEntry): string {
+  if (doneId) return "Workout";
   if (startTime) return endTime ? `${startTime} to ${endTime}` : startTime;
   return kind === "workout" ? "Any time" : "All day";
 }
@@ -131,7 +132,16 @@ function ScheduleRow({
           {entry.detail ? <span className="min-w-0 break-words">{entry.detail}</span> : null}
         </p>
       </div>
-      {entry.kind === "workout" && canStartWorkout ? (
+      {entry.doneId ? (
+        <Link
+          href={`/workout/${entry.doneId}`}
+          aria-label={`${entry.title}, done. Open it`}
+          className={`${CARD_LINK_CLASS} shrink-0 gap-2`}
+        >
+          <Check aria-hidden="true" className="h-4 w-4" />
+          Done
+        </Link>
+      ) : entry.kind === "workout" && canStartWorkout ? (
         <Link href="/workout" className={CARD_BUTTON_CLASS}>
           Start workout
         </Link>

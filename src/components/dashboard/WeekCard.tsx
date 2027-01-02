@@ -18,6 +18,7 @@ import {
 } from "@/lib/dashboard/weekly";
 import type { DailyDoc, LocalDate, Profile, ProgramDoc, SessionDoc } from "@/lib/db/types";
 import { dowOfIso } from "@/lib/routines/helpers";
+import { findDoneWorkout } from "@/lib/workout/doneWorkout";
 import { getTodayScheduled } from "@/lib/workout/scheduling";
 import { kgToDisplay, weightUnitLabel } from "@/lib/workout/units";
 
@@ -73,6 +74,14 @@ export default function WeekCard({
   const weightChangeKg = weightDeltaKg(daily, week);
 
   const scheduled = getTodayScheduled(program, dowOfIso(activeDate));
+  const doneWorkout =
+    scheduled.kind === "session"
+      ? findDoneWorkout(
+          sessions.map((data, index) => ({ id: String(index), data })),
+          activeDate,
+          scheduled.session.id,
+        )
+      : null;
   const pace = buildWeightPace(daily, today, weeklyGainLb, unitSystem);
   const consistency = buildConsistency(daily, today, proteinTargetG);
   const hasConsistency = consistency.proteinLogged > 0 || consistency.sleepLogged > 0;
@@ -133,7 +142,9 @@ export default function WeekCard({
           {!programLoaded
             ? null
             : scheduled.kind === "session"
-              ? scheduled.session.name
+              ? doneWorkout
+                ? `${doneWorkout.name}, done`
+                : scheduled.session.name
               : planned === null
                 ? "Nothing planned"
                 : "Rest day"}

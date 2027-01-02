@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { deleteDoc, onSnapshot, orderBy, query } from "firebase/firestore";
+import { deleteDoc, onSnapshot, orderBy, query, where } from "firebase/firestore";
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import clsx from "clsx";
 
@@ -41,10 +41,11 @@ import {
   calendarItemPath,
   calendarItemsPath,
   projectsPath,
+  sessionsPath,
   todoPath,
   todosPath,
 } from "@/lib/db/paths";
-import type { LocalDate } from "@/lib/db/types";
+import type { LocalDate, SessionDoc } from "@/lib/db/types";
 import { waitForWriteAcknowledgement } from "@/lib/db/writeAck";
 import { longDate } from "@/lib/today/dates";
 import { buildSchedule } from "@/lib/today/schedule";
@@ -171,8 +172,20 @@ export default function CalendarPage() {
     router.replace("/calendar");
   }, [isAdding, router]);
 
+  // Only today's can change what is shown: no plan shows on earlier days.
+  const [sessions, setSessions] = useState<{ id: string; data: SessionDoc }[]>([]);
+  useEffect(() => {
+    if (!uid) return;
+    return onSnapshot(
+      query(sessionsPath(uid), where("localDate", "==", today)),
+      (snap) => setSessions(snap.docs.map((doc) => ({ id: doc.id, data: doc.data() }))),
+      // Without them the plan still shows, as not done yet.
+      (err) => console.error("Today's workouts failed to load", err),
+    );
+  }, [uid, today]);
+
   const dayItems = (date: LocalDate) =>
-    buildScheduleItems(date, items, todos, program, today);
+    buildScheduleItems(date, items, todos, program, today, sessions);
   const withItems = (dates: LocalDate[]) =>
     dates.map((date) => ({ date, items: dayItems(date) }));
 

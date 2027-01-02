@@ -165,6 +165,8 @@ export function stageTodoDone(
   context: TodoCompletionContext,
   row: TodoRow,
   done: boolean,
+  /** Where on its board it goes. Without it, the end of the matching column. */
+  place?: { columnId: string; order: number },
 ): void {
   if (row.data.done === done) return;
   const { projectId } = row.data;
@@ -179,12 +181,12 @@ export function stageTodoDone(
   };
   if (projectId && project) {
     const doneColumn = completedColumnId(project);
-    const columnId = done ? doneColumn : openColumnId(project);
+    const columnId = place?.columnId ?? (done ? doneColumn : openColumnId(project));
     batch.update(todoPath(context.uid, row.id), {
       ...change,
       projectColumnId: columnId,
       projectCompletedColumnId: doneColumn,
-      projectOrder: nextOrderInColumn(context, projectId, columnId),
+      projectOrder: place?.order ?? nextOrderInColumn(context, projectId, columnId),
     });
   } else {
     batch.update(todoPath(context.uid, row.id), change);

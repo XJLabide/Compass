@@ -102,8 +102,8 @@ export default function PriorityChooser({
     onTextChange("");
   };
 
-  const addSuggestion = ({ title, todoId, goalId, carriedFrom }: Suggestion) =>
-    onChange(addPriority(priorities, { title, todoId, goalId, carriedFrom }));
+  const addSuggestion = (suggestion: Suggestion) =>
+    onChange(addPriority(priorities, suggestion));
 
   return (
     <div className="space-y-5">
