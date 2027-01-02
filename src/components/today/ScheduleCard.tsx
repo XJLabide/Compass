@@ -14,12 +14,15 @@ export default function ScheduleCard({
   time,
   isPastDay,
   canStartWorkout,
+  hasProgram,
 }: {
   entries: ScheduleEntry[];
   /** Current "HH:MM", or null when the day on screen is not the actual date. */
   time: string | null;
   isPastDay: boolean;
   canStartWorkout: boolean;
+  /** Without a program, workouts never show here, so it offers to pick one. */
+  hasProgram: boolean;
 }) {
   const [showEarlier, setShowEarlier] = useState(false);
   const earlier = time ? entries.filter((entry) => isPastEntry(entry, time)) : [];
@@ -79,6 +82,18 @@ export default function ScheduleCard({
               : "Nothing scheduled today."}
         </p>
       )}
+      {entries.length === 0 && !isPastDay ? (
+        <div className="mt-1 flex flex-wrap gap-2">
+          <Link href="/calendar?add=event" className={CARD_BUTTON_CLASS}>
+            Add event
+          </Link>
+          {hasProgram ? null : (
+            <Link href="/fitness" className={CARD_BUTTON_CLASS}>
+              Pick a training program
+            </Link>
+          )}
+        </div>
+      ) : null}
     </Card>
   );
 }

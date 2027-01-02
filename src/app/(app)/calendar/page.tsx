@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { deleteDoc, onSnapshot, orderBy, query } from "firebase/firestore";
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import clsx from "clsx";
@@ -157,6 +158,18 @@ export default function CalendarPage() {
       unsubProjects();
     };
   }, [uid]);
+
+  // Today links here to add an event. The link is used once, so going back or
+  // reloading does not open the form again.
+  const router = useRouter();
+  const isAdding = useSearchParams().get("add") === "event";
+  useEffect(() => {
+    if (!isAdding) return;
+    setEditing(null);
+    setNewItem({ kind: "event" });
+    setDialogOpen(true);
+    router.replace("/calendar");
+  }, [isAdding, router]);
 
   const dayItems = (date: LocalDate) =>
     buildScheduleItems(date, items, todos, program, today);

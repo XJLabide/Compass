@@ -1,7 +1,12 @@
-import OpenLink, { FirstStep } from "@/components/dashboard/OpenLink";
+import Link from "next/link";
+import { Plus } from "lucide-react";
+
+import OpenLink from "@/components/dashboard/OpenLink";
 import Card from "@/components/ui/Card";
 import MeterRow from "@/components/ui/MeterRow";
+import { PROJECT_STARTERS } from "@/lib/projects/starters";
 import type { ProjectRow, TodoRow } from "@/lib/todos/completion";
+import { CARD_BUTTON_CLASS } from "@/lib/ui/heroStyles";
 
 /** Progress of the three projects with the most open cards. */
 export default function ProjectSummary({
@@ -25,9 +30,25 @@ export default function ProjectSummary({
   return (
     <Card id="projects" title="Projects" action={<OpenLink href="/projects" name="projects" />}>
       {active.length === 0 ? (
-        <FirstStep href="/projects" action="Start a project">
-          A project keeps related todos on one board.
-        </FirstStep>
+        <>
+          <p className="text-sm text-neutral-400">
+            Related todos on one board. Start from one that fits.
+          </p>
+          <ul aria-label="Project boards" className="mt-3 flex flex-wrap gap-2">
+            {PROJECT_STARTERS.map(({ id, name }) => (
+              <li key={id}>
+                <Link
+                  href={`/projects?start=${id}`}
+                  aria-label={`Start a ${name} project`}
+                  className={CARD_BUTTON_CLASS}
+                >
+                  <Plus aria-hidden="true" className="h-4 w-4" />
+                  {name}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </>
       ) : (
         <>
           <p className="text-sm tabular-nums text-neutral-400">

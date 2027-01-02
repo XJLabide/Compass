@@ -3,11 +3,14 @@
 import { useState } from "react";
 
 import OpenLink, { FirstStep } from "@/components/dashboard/OpenLink";
+import TodoStarter from "@/components/starters/TodoStarter";
 import Card, { InlineError } from "@/components/ui/Card";
 import CheckRow from "@/components/ui/CheckRow";
 import type { LocalDate } from "@/lib/db/types";
 import { setTodoDone, type ProjectRow, type TodoRow } from "@/lib/todos/completion";
+import { TODO_IDEAS } from "@/lib/todos/ideas";
 import { useGuardedAction } from "@/lib/ui/useGuardedAction";
+import { useOnceTrue } from "@/lib/ui/useOnceTrue";
 
 /** Three open todos to tick off here. The rest are on the Todos page. */
 export default function TodoSummary({
@@ -28,6 +31,8 @@ export default function TodoSummary({
   /** Ticked here, so they stay in place and can be undone. */
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
 
+  const showsStarter = useOnceTrue(todos.length === 0);
+
   const rows = todos
     .slice(0, 20)
     .filter(({ id, data }) => !data.done || ticked.has(id))
@@ -42,11 +47,12 @@ export default function TodoSummary({
 
   return (
     <Card id="todos" title="Todos" action={<OpenLink href="/todos" name="todos" />}>
-      {rows.length === 0 ? (
+      {rows.length === 0 && !showsStarter ? (
         <FirstStep href="/todos" action="Add a todo">
           Nothing on your list.
         </FirstStep>
-      ) : (
+      ) : null}
+      {rows.length > 0 ? (
         <ul className="divide-y divide-white/10">
           {rows.map((row) => (
             <li key={row.id}>
@@ -61,7 +67,16 @@ export default function TodoSummary({
             </li>
           ))}
         </ul>
-      )}
+      ) : null}
+      {showsStarter ? (
+        <div className={rows.length > 0 ? "mt-3" : undefined}>
+          <TodoStarter
+            uid={uid}
+            titles={todos.map(({ data }) => data.title)}
+            ideas={TODO_IDEAS}
+          />
+        </div>
+      ) : null}
       <InlineError>
         {projectsFailed
           ? "Couldn't load your projects, so project todos can't be completed. Reload the page to try again."

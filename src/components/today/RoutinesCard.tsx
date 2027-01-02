@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import clsx from "clsx";
@@ -37,6 +37,7 @@ export default function RoutinesCard({
   onToggle,
   onManage,
   inColumns = false,
+  starter,
 }: {
   /** Active routines planned for the day on screen. */
   routines: RoutineRow[];
@@ -51,6 +52,8 @@ export default function RoutinesCard({
   onManage: () => void;
   /** Set the groups side by side, for a card that spans the page. */
   inColumns?: boolean;
+  /** Ways to add a first routine, while there are none. */
+  starter?: ReactNode;
 }) {
   const doneCount = routines.filter(({ data }) => data.done?.[date]).length;
 
@@ -83,7 +86,11 @@ export default function RoutinesCard({
     >
       {routines.length === 0 ? (
         <p className="py-2 text-sm text-neutral-400">
-          {isPastDay ? "No routines were planned." : "No routines planned today."}
+          {isPastDay
+            ? "No routines were planned."
+            : starter
+              ? "Small things you want to do most days. Tap to add."
+              : "No routines planned today."}
         </p>
       ) : (
         <>
@@ -118,6 +125,7 @@ export default function RoutinesCard({
           </div>
         </>
       )}
+      {starter ? <div className="mt-2">{starter}</div> : null}
       <InlineError>{error}</InlineError>
     </Card>
   );

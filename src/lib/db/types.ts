@@ -224,6 +224,8 @@ export interface Profile {
   customCategories?: string[];
   /** True once the user has completed the onboarding wizard. */
   onboarded?: boolean;
+  /** True once the user has hidden the setup checklist on Home. */
+  setupHidden?: boolean;
   /** True once the required nutrition target setup has been completed. */
   nutritionSetupComplete?: boolean;
   /** Profile inputs and method used to derive the current nutrition targets. */

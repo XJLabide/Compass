@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import type { LocalDate, TodoDoc } from "@/lib/db/types";
@@ -26,6 +26,7 @@ export default function DueTodayCard({
   error,
   onToggle,
   onMove,
+  starter,
 }: {
   open: TodoRow[];
   done: TodoRow[];
@@ -39,6 +40,8 @@ export default function DueTodayCard({
   error: string | null;
   onToggle: (row: TodoRow) => void;
   onMove: () => Promise<unknown>;
+  /** Ways to add a first todo, while there are none. */
+  starter?: ReactNode;
 }) {
   const [showAll, setShowAll] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -106,6 +109,8 @@ export default function DueTodayCard({
         </button>
       ) : null}
       <InlineError>{error}</InlineError>
+
+      {starter ? <div className="mt-2">{starter}</div> : null}
 
       {undatedCount > 0 || open.length > 0 ? (
         <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-white/10 pt-3">

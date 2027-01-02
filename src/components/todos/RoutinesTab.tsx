@@ -9,7 +9,6 @@ import {
   type ReactNode,
 } from "react";
 import {
-  addDoc,
   deleteDoc,
   onSnapshot,
   orderBy,
@@ -22,6 +21,8 @@ import { ArrowDown, ArrowUp, ChevronDown, Pause, Pencil, Play, Trash2 } from "lu
 import clsx from "clsx";
 
 import StartDayPrompt from "@/components/day/StartDayPrompt";
+import { ideasLeft } from "@/components/starters/IdeaPicker";
+import RoutineStarter from "@/components/starters/RoutineStarter";
 import TimeBlockManager from "@/components/todos/TimeBlockManager";
 import Block from "@/components/ui/Block";
 import Card, { CardSkeleton, InlineError } from "@/components/ui/Card";
@@ -56,6 +57,8 @@ import {
   groupRoutinesByBlock,
   resolveTimeBlocks,
 } from "@/lib/routines/helpers";
+import { createRoutine } from "@/lib/routines/create";
+import { ROUTINE_IDEAS } from "@/lib/routines/ideas";
 import { longDate } from "@/lib/today/dates";
 import {
   BLUE_PRIMARY_BUTTON_CLASS,
@@ -63,6 +66,7 @@ import {
   SOLID_BUTTON_CLASS,
   SUBMIT_BUTTON_CLASS,
 } from "@/lib/ui/heroStyles";
+import { useOnceTrue } from "@/lib/ui/useOnceTrue";
 import { cn } from "@/lib/utils";
 
 type Row = { id: string; data: RoutineDoc };
@@ -128,17 +132,9 @@ export default function RoutinesTab({ inDialog = false }: { inDialog?: boolean }
       if (!trimmed || !uid || adding || weekdays.length === 0) return;
       setAdding(true);
       try {
-        // Offline, the routine is on this device at once and syncs later.
-        const write = addDoc(routinesPath(uid), {
-          name: trimmed,
-          weekdays: [...weekdays].sort(),
-          active: true,
-          done: {},
-          timeBlock: selectedBlock,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        } as unknown as RoutineDoc);
-        await waitForWriteAcknowledgement(write);
+        await waitForWriteAcknowledgement(
+          createRoutine(uid, { name: trimmed, weekdays, timeBlock: selectedBlock }),
+        );
         setName("");
         setWeekdays(DOW_PRESETS.daily);
         setSelectedBlock(FALLBACK_BLOCK_ID);
@@ -190,6 +186,8 @@ export default function RoutinesTab({ inDialog = false }: { inDialog?: boolean }
     </form>
   );
   const isEmpty = rows?.length === 0;
+  const showsStarters = useOnceTrue(isEmpty);
+  const names = (rows ?? []).map(({ data }) => data.name);
   const hint = isEmpty ? "Small things you want to do most days." : null;
 
   return (
@@ -235,6 +233,12 @@ export default function RoutinesTab({ inDialog = false }: { inDialog?: boolean }
           ) : null,
         )
       )}
+
+      {showsStarters && uid && ideasLeft(ROUTINE_IDEAS, names).length > 0 ? (
+        <Card id="routine-ideas" title="Routines to start with">
+          <RoutineStarter uid={uid} names={names} layout="rows" />
+        </Card>
+      ) : null}
 
       <button
         type="button"
